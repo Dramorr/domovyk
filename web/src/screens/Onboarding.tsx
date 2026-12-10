@@ -126,14 +126,20 @@ export function ConsentAndName({
 
 // ---------------------------------------------------------------- знайомство (ONB-0, FR-USR-7)
 
-type SlideKey = "welcome" | "tenant" | "landlord";
-type Slide = { key: SlideKey; icon?: IconName };
+type SlideKey = "welcome" | "cycle" | "trust";
 
-/** Слайди про можливості. Тексти — у uk.json (`onb_intro_<key>_title/_text`). */
-const SLIDES: Slide[] = [
-  { key: "welcome" },
-  { key: "tenant", icon: "search" },
-  { key: "landlord", icon: "building" },
+/** Слайди знайомства: хто я → коло оренди (ми надовго, не на один пошук) → чесні правила.
+ *  Тексти — у uk.json (`onb_intro_<key>_title/_text`). */
+const SLIDES: SlideKey[] = ["welcome", "cycle", "trust"];
+
+/** Коло оренди від пошуку до виїзду — по черзі підсвічуємо етапи. */
+const CYCLE: IconName[] = ["search", "home", "pen", "meter", "chat", "star"];
+
+/** Правила, на яких тримається довіра (ті самі, що на лендингу). */
+const TRUST: { icon: IconName; key: TextKey }[] = [
+  { icon: "shield", key: "onb_intro_trust_owner" },
+  { icon: "pen", key: "onb_intro_trust_sign" },
+  { icon: "key", key: "onb_intro_trust_money" },
 ];
 
 const SWIPE_PX = 48;
@@ -153,6 +159,68 @@ function SlideArt({ icon, lantern = false }: { icon?: IconName; lantern?: boolea
         </span>
       )}
     </div>
+  );
+}
+
+function CycleArt() {
+  return (
+    <div className="cycle-art" aria-hidden="true">
+      <span className="cycle-ring" />
+      <img className="cycle-mascot" src={`${BRAND}mascot.svg`} alt="" />
+      {CYCLE.map((icon, i) => {
+        const angle = ((i * 360) / CYCLE.length - 90) * (Math.PI / 180);
+        return (
+          <span
+            key={icon}
+            className="cycle-node"
+            style={{
+              left: `calc(50% + ${Math.cos(angle) * 42}%)`,
+              top: `calc(50% + ${Math.sin(angle) * 42}%)`,
+              animationDelay: `${i * 0.8}s`,
+            }}
+          >
+            <Icon name={icon} size={20} />
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function SlideBody({ slide }: { slide: SlideKey }) {
+  if (slide === "cycle") {
+    return (
+      <>
+        <CycleArt />
+        <h1>{t("onb_intro_cycle_title")}</h1>
+        <p>{t("onb_intro_cycle_text")}</p>
+      </>
+    );
+  }
+  if (slide === "trust") {
+    return (
+      <>
+        <SlideArt icon="shield" lantern />
+        <h1>{t("onb_intro_trust_title")}</h1>
+        <ul className="trust-list">
+          {TRUST.map((r) => (
+            <li key={r.key}>
+              <span className="trust-icon">
+                <Icon name={r.icon} size={20} />
+              </span>
+              {t(r.key)}
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  }
+  return (
+    <>
+      <SlideArt />
+      <h1>{t("onb_intro_welcome_title")}</h1>
+      <p>{t("onb_intro_welcome_text")}</p>
+    </>
   );
 }
 
@@ -196,7 +264,7 @@ export function Intro({
     go(to < from ? at + 1 : at - 1);
   }
 
-  const dots = [...SLIDES.map((sl) => sl.key as string), "final"];
+  const dots = [...SLIDES, "final"];
 
   return (
     <Screen>
@@ -213,15 +281,13 @@ export function Intro({
           <div className="intro-track" style={{ transform: `translateX(-${at * 100}%)` }}>
             {SLIDES.map((sl, i) => (
               <section
-                key={sl.key}
+                key={sl}
                 className="intro-slide"
                 aria-roledescription={t("onb_intro_slide")}
                 aria-hidden={i !== at}
                 {...inert(i !== at)}
               >
-                <SlideArt icon={sl.icon} />
-                <h1>{t(`onb_intro_${sl.key}_title` as TextKey)}</h1>
-                <p>{t(`onb_intro_${sl.key}_text` as TextKey)}</p>
+                <SlideBody slide={sl} />
               </section>
             ))}
             <section
@@ -230,7 +296,7 @@ export function Intro({
               aria-hidden={at !== last}
               {...inert(at !== last)}
             >
-              <SlideArt icon="shield" lantern />
+              <SlideArt icon="check" />
               <h1>{t("onb_intro_final_title")}</h1>
               <p>
                 <span className="badge">{t("onb_intro_beta")}</span> {t("onb_beta_note")}

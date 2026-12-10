@@ -19,7 +19,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
-import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, Screen } from "../ui";
+import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, PathSteps, Screen } from "../ui";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -160,6 +160,17 @@ export function LeaseRows({
   );
 }
 
+const LIVE_APPLICATION = new Set<string>(["pending", "approved", "showing_scheduled", "showing_done"]);
+
+/** Шлях орендаря на порожній головній. */
+const TENANT_PATH = [
+  { icon: "search", title: "path_t_search", sub: "path_t_search_sub" },
+  { icon: "home", title: "path_t_apply", sub: "path_t_apply_sub" },
+  { icon: "pen", title: "path_t_sign", sub: "path_t_sign_sub" },
+  { icon: "meter", title: "path_t_live", sub: "path_t_live_sub" },
+  { icon: "star", title: "path_t_end", sub: "path_t_end_sub" },
+] as const;
+
 /** Головна орендаря: банер і мої оренди (де я орендар чи співмешканець). */
 export function TenantHome({
   hero,
@@ -173,6 +184,7 @@ export function TenantHome({
   onSearch: () => void;
 }) {
   const [items, setItems] = useState<LeaseSummary[] | null>(null);
+  const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -180,6 +192,13 @@ export function TenantHome({
       .leases()
       .then((all) => setItems(all.filter((l) => l.my_role !== "landlord")))
       .catch((e: unknown) => setError(errorText(e)));
+    // Жива заявка — людина вже на кроці «Заявка й показ»; оренду створено — на «Договорі».
+    api
+      .myApplications()
+      .then((apps) =>
+        setStep(apps.some((a) => a.status === "lease_created") ? 2 : apps.some((a) => LIVE_APPLICATION.has(a.status)) ? 1 : 0),
+      )
+      .catch(() => setStep(0));
   }, []);
 
   return (
@@ -194,9 +213,12 @@ export function TenantHome({
         </>
       )}
       {items && items.length === 0 && (
-        <MascotTip>
-          <p>{t("home_tenant_tip")}</p>
-        </MascotTip>
+        <>
+          <MascotTip>
+            <p>{t("home_tenant_tip")}</p>
+          </MascotTip>
+          <PathSteps steps={TENANT_PATH} current={step} />
+        </>
       )}
       <div className="home-cta">
         <button className="button accent" onClick={onSearch}>

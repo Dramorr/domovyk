@@ -31,6 +31,7 @@ import {
   formatDate,
   ListRow,
   MascotTip,
+  PathSteps,
   Ring,
   roomsText,
   Screen,
@@ -96,6 +97,15 @@ function propertyError(e: unknown): string {
 
 // ------------------------------------------------------------------ PRP-LIST
 
+/** Шлях власника на порожній головній. */
+const LANDLORD_PATH = [
+  { icon: "plus", title: "path_l_add", sub: "path_l_add_sub" },
+  { icon: "shield", title: "path_l_verify", sub: "path_l_verify_sub" },
+  { icon: "users", title: "path_l_list", sub: "path_l_list_sub" },
+  { icon: "pen", title: "path_l_sign", sub: "path_l_sign_sub" },
+  { icon: "key", title: "path_l_live", sub: "path_l_live_sub" },
+] as const;
+
 /** Головна власника: банер, «Моя власність» зі станом оренди кожної квартири, кнопка «Додати». */
 export function PropertyList({
   hero,
@@ -130,9 +140,12 @@ export function PropertyList({
         </>
       )}
       {items && items.length === 0 && (
-        <MascotTip>
-          <p>{t("prp_list_empty")}</p>
-        </MascotTip>
+        <>
+          <MascotTip>
+            <p>{t("prp_list_empty")}</p>
+          </MascotTip>
+          <PathSteps steps={LANDLORD_PATH} current={0} />
+        </>
       )}
       {items?.map((p) => {
         const lease = leases.find((l) => l.property_id === p.id);

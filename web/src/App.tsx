@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { api, setInitData, type Attention, type Invite, type Lease, type Me, type Property, type User } from "./api/client";
 import { BOT_USERNAME, botLink } from "./config";
@@ -524,11 +524,12 @@ export function App() {
 function Hero({ user }: { user: User }) {
   const firstName = user.display_name.split(" ")[0];
   const art = useArt();
+  const landlord = useContext(NavContext)?.mode === "landlord";
   return (
     <section className="hero">
       {user.role !== "user" && <span className="role">{t(`role_${user.role}`)}</span>}
       <h1>{t("home_hello", { name: firstName })}</h1>
-      <p>{t("home_tagline")}</p>
+      <p>{t(landlord ? "home_tagline_landlord" : "home_tagline_tenant")}</p>
       <img className="hero-mascot" src={art("mascot")} alt="" />
     </section>
   );
