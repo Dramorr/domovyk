@@ -17,7 +17,8 @@ import { Profile } from "./screens/Profile";
 import { PropertyProfile } from "./screens/PropertyProfile";
 import { NewProperty, OwnershipScreen, PropertyCard, PropertyList } from "./screens/Properties";
 import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
-import { errorText, Mascot, type Mode, NavContext, Screen, type Tab, useArt } from "./ui";
+import { MascotArt } from "./mascot";
+import { errorText, Mascot, type Mode, NavContext, Screen, type Tab } from "./ui";
 
 type State =
   | { kind: "loading" }
@@ -248,7 +249,7 @@ export function App() {
   if (state.kind === "error") {
     return (
       <Screen center>
-        <Mascot lantern size="md" />
+        <Mascot pose="lantern" size="md" />
         <p>{state.message}</p>
         {state.retry && (
           <button className="button" onClick={load}>
@@ -261,7 +262,7 @@ export function App() {
   if (state.kind === "deleted") {
     return (
       <Screen center>
-        <Mascot lantern size="md" />
+        <Mascot pose="lantern" size="md" />
         <p>{t("prof_deleted")}</p>
       </Screen>
     );
@@ -523,14 +524,13 @@ export function App() {
 
 function Hero({ user }: { user: User }) {
   const firstName = user.display_name.split(" ")[0];
-  const art = useArt();
   const landlord = useContext(NavContext)?.mode === "landlord";
   return (
     <section className="hero">
       {user.role !== "user" && <span className="role">{t(`role_${user.role}`)}</span>}
       <h1>{t("home_hello", { name: firstName })}</h1>
       <p>{t(landlord ? "home_tagline_landlord" : "home_tagline_tenant")}</p>
-      <img className="hero-mascot" src={art("mascot")} alt="" />
+      <MascotArt className="hero-mascot" />
     </section>
   );
 }

@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "re
 
 import { t } from "../i18n";
 import { Icon, type IconName } from "../icons";
-import { Screen, useArt } from "../ui";
+import { MascotArt } from "../mascot";
+import { Screen } from "../ui";
 
 export type Step = {
   key: string;
@@ -54,7 +55,6 @@ export function Stepper({
   /** Усі кроки вже заповнені (зміна наявного): крапками й свайпом можна йти куди завгодно. */
   open?: boolean;
 }) {
-  const art = useArt();
   const touchX = useRef<number | null>(null);
   const [reached, setReached] = useState(open ? steps.length - 1 : at);
   useEffect(() => setReached((r) => Math.max(r, at)), [at]);
@@ -121,7 +121,7 @@ export function Stepper({
           </div>
           {error && <p className="error">{error}</p>}
           <div className="stepper-action">
-            <img key={at} className={`peek ${PEEK[at % PEEK.length]}`} src={art("mascot")} alt="" />
+            <MascotArt key={at} className={`peek ${PEEK[at % PEEK.length]}`} appear={false} />
             {action && (
               <button
                 className={action.secondary ? "button outline" : "button"}

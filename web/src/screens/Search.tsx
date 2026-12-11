@@ -10,7 +10,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { PROFILE_SECTIONS, type FieldSpec } from "../profileSpec";
 import { type WebApp } from "../telegram";
-import { Chip, errorText, Fold, formatAddress, formatDate, MascotTip, roomsText, Screen } from "../ui";
+import { Chip, EmptyState, errorText, Fold, formatAddress, formatDate, MascotTip, roomsText, Screen } from "../ui";
 import { ApplicationChip, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
 
@@ -413,7 +413,7 @@ export function SearchScreen({
         <>
           <p className="hint left small">{k(c.total > 0 ? "src_found" : "src_found_all", { n: String(page.total) })}</p>
           {items.length === 0 ? (
-            <MascotTip tone="calm">{c.total > 0 ? t("src_nothing") : t("src_nothing_all")}</MascotTip>
+            <EmptyState pose="search">{c.total > 0 ? t("src_nothing") : t("src_nothing_all")}</EmptyState>
           ) : (
             <div className="result-list">
               {items.map((x) => (

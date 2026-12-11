@@ -12,6 +12,7 @@ import {
   errorText,
   formatAddress,
   formatDate,
+  EmptyState,
   ListRow,
   MascotTip,
   Ring,
@@ -51,9 +52,9 @@ export function ModerationQueue({
       {error && <p className="error">{error}</p>}
       {!items && !error && <div className="skeleton" />}
       {items && items.length === 0 && (
-        <MascotTip>
+        <EmptyState pose="celebrate">
           <p>{t("mod_queue_empty")}</p>
-        </MascotTip>
+        </EmptyState>
       )}
       {items?.map((q) => (
         <ListRow

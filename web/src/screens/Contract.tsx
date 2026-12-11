@@ -8,7 +8,9 @@ import { botLink } from "../config";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { downloadFile, openLink, type WebApp, confirm } from "../telegram";
-import { errorCode, errorText, formatDate, MascotTip } from "../ui";
+import { errorCode, errorText, formatDate, Mascot, MascotTip } from "../ui";
+
+const FRESH_SIGNED_MS = 7 * 24 * 60 * 60 * 1000;
 
 const k = (key: string) => t(key as TextKey);
 
@@ -181,8 +183,11 @@ export function ContractBlock({
 
   // ------------------------------------------------------ підписано
   if (signed && c) {
+    // Перший тиждень після підписання Домовик радіє разом з усіма.
+    const fresh = c.signed_at !== null && c.signed_at !== undefined && Date.now() - new Date(c.signed_at).getTime() < FRESH_SIGNED_MS;
     return (
       <section className="card">
+        {fresh && <Mascot pose="celebrate" size="sm" />}
         {heading && <h2>{t("ct_title")}</h2>}
         <p>{c.signed_at ? t("ct_signed_on", { date: formatDate(c.signed_at) }) : t("ct_signed")}</p>
         {generated && s.parties.map((p) => <SignatureLine key={p.user_id} party={p} />)}

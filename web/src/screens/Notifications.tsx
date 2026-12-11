@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type NotificationItem } from "../api/client";
 import { t } from "../i18n";
 import { Icon } from "../icons";
-import { errorText, formatDateTime, MascotTip, Screen } from "../ui";
+import { EmptyState, errorText, formatDateTime, Screen } from "../ui";
 
 export function NotificationsScreen({
   onBack,
@@ -38,9 +38,9 @@ export function NotificationsScreen({
       {error && <p className="error">{error}</p>}
       {!items && !error && <div className="skeleton" />}
       {items && items.length === 0 && (
-        <MascotTip>
+        <EmptyState pose="sleep">
           <p>{t("ntf_feed_empty")}</p>
-        </MascotTip>
+        </EmptyState>
       )}
       {items && items.length > 0 && (
         <div className="feed">

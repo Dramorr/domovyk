@@ -4,14 +4,18 @@ import { createPortal } from "react-dom";
 import { api, ApiFailure } from "./api/client";
 import { t, type TextKey } from "./i18n";
 import { Icon, type IconName } from "./icons";
+import { MascotArt, type Pose } from "./mascot";
 import { getWebApp, nativeBackButton } from "./telegram";
 import { Townscape } from "./townscape";
 
 export const BRAND = `${import.meta.env.BASE_URL}../brand/`;
 
-type Art = "mascot" | "mascot-lantern" | "logo-mark" | "app-icon";
+export type { Pose } from "./mascot";
 
-/** Маскот і логотип у кольорах режиму: у власника Домовик синій, як і весь інтерфейс. */
+/** Логотип у файлах (голова на плитці). Сам маскот — живий компонент `MascotArt` (mascot.tsx). */
+type Art = "logo-mark" | "app-icon";
+
+/** Логотип у кольорах режиму: у власника він синій, як і весь інтерфейс. */
 export function useArt(): (name: Art) => string {
   const nav = useContext(NavContext);
   const landlord = nav?.mode === "landlord";
@@ -402,9 +406,24 @@ export function Avatar({
 
 // ------------------------------------------------------------- маскот
 
-export function Mascot({ lantern = false, size = "lg" }: { lantern?: boolean; size?: "lg" | "md" }) {
-  const art = useArt();
-  return <img className={`mascot ${size}`} src={art(lantern ? "mascot-lantern" : "mascot")} alt="" />;
+/** Великий маскот. Поза — під ситуацію: пошук, договір, спокій, сон, радість, підказка.
+ *  У критичних станах (бан, прострочення) маскота не показуємо зовсім (CLAUDE.md, голос). */
+export function Mascot({ pose = "wave", size = "lg" }: { pose?: Pose; size?: "lg" | "md" | "sm" }) {
+  return (
+    <span className={`mascot ${size}`}>
+      <MascotArt pose={pose} />
+    </span>
+  );
+}
+
+/** Порожній стан: маскот у позі й короткий текст під ним, по центру. */
+export function EmptyState({ pose, children }: { pose: Pose; children: ReactNode }) {
+  return (
+    <div className="empty-state">
+      <Mascot pose={pose} size="sm" />
+      <div className="empty-text">{children}</div>
+    </div>
+  );
 }
 
 /** Домовик підказує: голова маскота + бульбашка. Голос — тепло й коротко (CLAUDE.md). */

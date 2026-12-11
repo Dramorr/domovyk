@@ -6,7 +6,8 @@ import { api, ApiFailure, type Me, type User } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { openLink, requestContact, type WebApp } from "../telegram";
 import { Icon, type IconName } from "../icons";
-import { BRAND, errorText, Mascot, Screen } from "../ui";
+import { MascotArt } from "../mascot";
+import { errorText, Mascot, Screen, type Pose } from "../ui";
 
 const NAME_RE = /^\p{L}[\p{L} '’ʼ-]*$/u;
 
@@ -149,10 +150,11 @@ function inert(on: boolean): object {
   return on ? { inert: "" } : {};
 }
 
-function SlideArt({ icon, lantern = false }: { icon?: IconName; lantern?: boolean }) {
+/** Маскот слайда. Коли слайд стає видимим, Домовик проявляється заново (key). */
+function SlideArt({ icon, pose = "wave", active }: { icon?: IconName; pose?: Pose; active: boolean }) {
   return (
     <div className="intro-art">
-      <img src={`${BRAND}${lantern ? "mascot-lantern" : "mascot"}.svg`} alt="" />
+      <MascotArt key={active ? "on" : "off"} pose={pose} appear={active} />
       {icon && (
         <span className="intro-badge">
           <Icon name={icon} size={26} />
@@ -162,11 +164,11 @@ function SlideArt({ icon, lantern = false }: { icon?: IconName; lantern?: boolea
   );
 }
 
-function CycleArt() {
+function CycleArt({ active }: { active: boolean }) {
   return (
     <div className="cycle-art" aria-hidden="true">
       <span className="cycle-ring" />
-      <img className="cycle-mascot" src={`${BRAND}mascot.svg`} alt="" />
+      <MascotArt key={active ? "on" : "off"} className="cycle-mascot" appear={active} />
       {CYCLE.map((icon, i) => {
         const angle = ((i * 360) / CYCLE.length - 90) * (Math.PI / 180);
         return (
@@ -187,11 +189,11 @@ function CycleArt() {
   );
 }
 
-function SlideBody({ slide }: { slide: SlideKey }) {
+function SlideBody({ slide, active }: { slide: SlideKey; active: boolean }) {
   if (slide === "cycle") {
     return (
       <>
-        <CycleArt />
+        <CycleArt active={active} />
         <h1>{t("onb_intro_cycle_title")}</h1>
         <p>{t("onb_intro_cycle_text")}</p>
       </>
@@ -200,7 +202,7 @@ function SlideBody({ slide }: { slide: SlideKey }) {
   if (slide === "trust") {
     return (
       <>
-        <SlideArt icon="shield" lantern />
+        <SlideArt icon="shield" pose="lantern" active={active} />
         <h1>{t("onb_intro_trust_title")}</h1>
         <ul className="trust-list">
           {TRUST.map((r) => (
@@ -217,7 +219,7 @@ function SlideBody({ slide }: { slide: SlideKey }) {
   }
   return (
     <>
-      <SlideArt />
+      <SlideArt active={active} />
       <h1>{t("onb_intro_welcome_title")}</h1>
       <p>{t("onb_intro_welcome_text")}</p>
     </>
@@ -287,7 +289,7 @@ export function Intro({
                 aria-hidden={i !== at}
                 {...inert(i !== at)}
               >
-                <SlideBody slide={sl} />
+                <SlideBody slide={sl} active={i === at} />
               </section>
             ))}
             <section
@@ -296,7 +298,7 @@ export function Intro({
               aria-hidden={at !== last}
               {...inert(at !== last)}
             >
-              <SlideArt icon="check" />
+              <SlideArt pose="contract" active={at === last} />
               <h1>{t("onb_intro_final_title")}</h1>
               <p>
                 <span className="badge">{t("onb_intro_beta")}</span> {t("onb_beta_note")}
@@ -382,7 +384,7 @@ export function PhoneStep({ webApp, onDone }: { webApp: WebApp; onDone: (user: U
 
   return (
     <Screen>
-      <Mascot />
+      <Mascot pose="point" />
       <h1 className="center-text">{t("onb_phone_title")}</h1>
       <p className="center-text">{t("onb_phone_text")}</p>
       {state === "waiting" && <p className="hint">{t("onb_phone_waiting")}</p>}
@@ -431,13 +433,7 @@ export function ModeChoice({ onDone }: { onDone: (user: User) => void }) {
         {t(mode === "tenant" ? "mode_tenant_title" : "mode_landlord_title")}
         <span className="quick-sub">{t(mode === "tenant" ? "mode_tenant_sub" : "mode_landlord_sub")}</span>
       </span>
-      <img
-        className="mode-peek"
-        src={`${BRAND}${mode === "tenant" ? "mascot" : "mascot-landlord"}.svg`}
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-      />
+      <MascotArt className="mode-peek" tone={mode} appear={false} />
     </button>
   );
 
