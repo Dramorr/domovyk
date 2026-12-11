@@ -439,7 +439,16 @@ export function MascotTip({ children, tone = "default" }: { children: ReactNode;
 
 /** Шлях з Домовиком на порожній головній: усі етапи оренди, поточний — підсвічений.
  *  Показує, що застосунок потрібен і після пошуку (ADR 0023: одне коло життя). */
-export function PathSteps({ steps, current }: { steps: readonly { icon: IconName; title: TextKey; sub: TextKey }[]; current: number }) {
+export function PathSteps({
+  steps,
+  current,
+  go,
+}: {
+  steps: readonly { icon: IconName; title: TextKey; sub: TextKey }[];
+  current: number;
+  /** Кнопка на поточному кроці: куди йти далі. */
+  go?: { label: TextKey; onClick: () => void };
+}) {
   return (
     <section className="path">
       <h2 className="section-title">{t("path_title")}</h2>
@@ -455,6 +464,12 @@ export function PathSteps({ steps, current }: { steps: readonly { icon: IconName
                 {i === current && <span className="path-now">{t("path_now")}</span>}
               </b>
               <span>{t(s.sub)}</span>
+              {i === current && go && (
+                <button type="button" className="path-go" onClick={go.onClick}>
+                  {t(go.label)}
+                  <Icon name="chevron" size={16} />
+                </button>
+              )}
             </span>
           </li>
         ))}

@@ -144,7 +144,7 @@ export function PropertyList({
           <MascotTip>
             <p>{t("prp_list_empty")}</p>
           </MascotTip>
-          <PathSteps steps={LANDLORD_PATH} current={0} />
+          <PathSteps steps={LANDLORD_PATH} current={0} go={{ label: "path_go_add", onClick: onNew }} />
         </>
       )}
       {items?.map((p) => {

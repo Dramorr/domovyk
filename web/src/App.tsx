@@ -514,6 +514,7 @@ export function App() {
             webApp={webApp}
             onOpen={(id) => push({ name: "lease", id })}
             onSearch={() => nav.go("search")}
+            onApplications={() => push({ name: "applications" })}
           />
         );
       break;

@@ -177,11 +177,13 @@ export function TenantHome({
   webApp,
   onOpen,
   onSearch,
+  onApplications,
 }: {
   hero: ReactNode;
   webApp: WebApp;
   onOpen: (id: string) => void;
   onSearch: () => void;
+  onApplications: () => void;
 }) {
   const [items, setItems] = useState<LeaseSummary[] | null>(null);
   const [step, setStep] = useState(0);
@@ -192,11 +194,12 @@ export function TenantHome({
       .leases()
       .then((all) => setItems(all.filter((l) => l.my_role !== "landlord")))
       .catch((e: unknown) => setError(errorText(e)));
-    // Жива заявка — людина вже на кроці «Заявка й показ»; оренду створено — на «Договорі».
+    // Жива заявка — людина вже на кроці «Заявка й показ». Шлях видно лише без оренд, тож заявка
+    // «оренду створено» тут завжди стара (оренду скасовано чи завершено) і кроку не зсуває.
     api
       .myApplications()
       .then((apps) =>
-        setStep(apps.some((a) => a.status === "lease_created") ? 2 : apps.some((a) => LIVE_APPLICATION.has(a.status)) ? 1 : 0),
+        setStep(apps.some((a) => LIVE_APPLICATION.has(a.status)) ? 1 : 0),
       )
       .catch(() => setStep(0));
   }, []);
@@ -217,7 +220,11 @@ export function TenantHome({
           <MascotTip>
             <p>{t("home_tenant_tip")}</p>
           </MascotTip>
-          <PathSteps steps={TENANT_PATH} current={step} />
+          <PathSteps
+            steps={TENANT_PATH}
+            current={step}
+            go={step === 1 ? { label: "path_go_apps", onClick: onApplications } : { label: "path_go_search", onClick: onSearch }}
+          />
         </>
       )}
       <div className="home-cta">

@@ -2148,6 +2148,25 @@ ul.plain li {
   color: var(--brand-ink);
 }
 
+.path-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  justify-self: start;
+  margin-top: 8px;
+  padding: 8px 12px 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font: 700 14px/1.2 Manrope, sans-serif;
+  cursor: pointer;
+}
+
+.path-go:active {
+  background: var(--brand-700);
+}
+
 .path-now {
   padding: 2px 8px;
   border-radius: 999px;
