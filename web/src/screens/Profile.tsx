@@ -166,7 +166,6 @@ export function Profile({
 
   async function deleteAccount() {
     if (!(await confirm(webApp, t("prof_delete_confirm")))) return;
-    if (!(await confirm(webApp, t("prof_delete_confirm2")))) return;
     setBusy(true);
     try {
       await api.deleteAccount();

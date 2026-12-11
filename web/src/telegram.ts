@@ -54,10 +54,17 @@ export function requestContact(app: WebApp): Promise<boolean> {
   });
 }
 
+/** Підтвердження дії. Два вікна поспіль не викликай: Telegram не відкриває друге одразу після
+ *  першого, а SDK вважає його відкритим — і кожен наступний виклик кидає WebAppPopupOpened. */
 export function confirm(app: WebApp | null, message: string): Promise<boolean> {
   return new Promise((resolve) => {
-    if (app?.showConfirm && app.isVersionAtLeast("6.2")) app.showConfirm(message, resolve);
-    else resolve(window.confirm(message));
+    if (app?.showConfirm && app.isVersionAtLeast("6.2")) {
+      try {
+        app.showConfirm(message, resolve);
+      } catch {
+        resolve(false);
+      }
+    } else resolve(window.confirm(message));
   });
 }
 
