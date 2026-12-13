@@ -563,10 +563,14 @@ function answerText(spec: FieldSpec, value: unknown, details: Record<string, unk
     case "text":
       return null; // опис показуємо окремо
     case "decimal":
-      return Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 });
-    case "int":
-      // Комуналка — приблизна сума за місяць (підпис уже каже «приблизна»).
-      return spec.key.endsWith("_uah") ? `${Number(value).toLocaleString("uk-UA")} ${t("pf_per_month")}` : String(value);
+    case "int": {
+      // Одиниця (м², ₴/міс) — з анкети; рік побудови без пробілу між тисячами.
+      const num =
+        spec.kind === "decimal" || spec.unit
+          ? Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 })
+          : String(value);
+      return spec.unit ? `${num} ${k(spec.unit)}` : num;
+    }
     default:
       return String(value);
   }

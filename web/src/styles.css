@@ -5386,6 +5386,77 @@ a.button {
   margin-top: 8px;
 }
 
+/* Довгий перелік (техніка, зручності) — плитки у дві колонки: іконка над назвою,
+   вибране видно з рамки й заливки, тож галочку ховаємо. */
+.pq-options.pq-wide {
+  grid-template-columns: 1fr 1fr;
+}
+
+.pq-wide .pq-option {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 72px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.pq-wide .pq-check {
+  display: none;
+}
+
+.pq-wide .pq-option-text {
+  flex: none;
+}
+
+/* «Нічого з переліку» — на весь рядок під сіткою. */
+.pq-wide .pq-none {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  min-height: 52px;
+}
+
+/* Лічильник −/+ для малих чисел. */
+.pq-counter {
+  display: grid;
+  grid-template-columns: 56px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+}
+
+.pq-counter-btn {
+  display: grid;
+  place-items: center;
+  height: 56px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--brand-ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pq-counter-btn:active {
+  background: var(--brand-50);
+}
+
+.pq-counter-btn:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.pq-counter-value {
+  color: var(--text);
+  font: 700 26px/1 Rubik, sans-serif;
+  text-align: center;
+}
+
+.pq-counter-value.empty {
+  color: var(--text-3);
+}
+
 /* «Свій варіант» під плитками, коли обрано «інше». */
 .pq-other {
   margin-top: 0;

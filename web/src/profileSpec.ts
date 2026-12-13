@@ -6,10 +6,13 @@ export type FieldSpec =
   | { key: string; kind: "choice"; options: string[] }
   | { key: string; kind: "multi"; options: string[] }
   | { key: string; kind: "bool" }
-  /** group — сусідні поля з однаковою групою питаємо на одному кроці (комуналка взимку й влітку). */
-  | { key: string; kind: "int"; min: number; max: number; group?: string }
-  | { key: string; kind: "decimal"; min: number; max: number }
+  | ({ key: string; kind: "int"; min: number; max: number } & NumberExtras)
+  | ({ key: string; kind: "decimal"; min: number; max: number } & NumberExtras)
   | { key: string; kind: "text"; max: number };
+
+/** Для чисел: group — сусідні поля з однією групою питаємо на одному кроці (площі, комуналка);
+ *  unit — ключ одиниці в uk.json, показується в полі й у відповіді (м², ₴/міс). */
+type NumberExtras = { group?: string; unit?: string };
 
 export type SectionSpec = { key: string; fields: FieldSpec[] };
 
@@ -18,8 +21,8 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     key: "utilities",
     fields: [
       { key: "heating", kind: "choice", options: ["central", "building_boiler", "individual_gas", "individual_electric", "other"] },
-      { key: "utilities_winter_uah", kind: "int", min: 0, max: 100000, group: "utilities" },
-      { key: "utilities_summer_uah", kind: "int", min: 0, max: 100000, group: "utilities" },
+      { key: "utilities_winter_uah", kind: "int", min: 0, max: 100000, group: "utilities", unit: "pf_per_month" },
+      { key: "utilities_summer_uah", kind: "int", min: 0, max: 100000, group: "utilities", unit: "pf_per_month" },
       { key: "meters", kind: "multi", options: ["electricity", "water", "gas", "heat"] },
       { key: "hot_water", kind: "choice", options: ["central", "heating_boiler", "electric_boiler", "gas_heater"] },
       { key: "stove", kind: "choice", options: ["gas", "electric", "induction"] },
@@ -43,8 +46,8 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
         options: ["austrian_polish", "stalinka", "khrushchovka", "czech", "soviet_panel", "gostynka", "new_build", "private_house", "other"],
       },
       { key: "wall_material", kind: "choice", options: ["brick", "panel", "monolith_frame", "block", "wood", "other"] },
-      { key: "year_built", kind: "int", min: 1700, max: 2035 },
-      { key: "floors_total", kind: "int", min: 1, max: 60 },
+      { key: "year_built", kind: "int", min: 1700, max: 2035, group: "house" },
+      { key: "floors_total", kind: "int", min: 1, max: 60, group: "house" },
       { key: "has_elevator", kind: "bool" },
       { key: "parking", kind: "choice", options: ["none", "street", "yard", "underground", "garage"] },
       {
@@ -60,9 +63,9 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
       { key: "repair", kind: "choice", options: ["designer", "euro", "cosmetic", "livable", "needs_repair"] },
       { key: "layout", kind: "choice", options: ["separate", "adjacent", "mixed", "studio", "kitchen_studio", "multilevel"] },
       { key: "bathroom", kind: "choice", options: ["separate", "combined", "several"] },
-      { key: "area_living", kind: "decimal", min: 1, max: 1000 },
-      { key: "area_kitchen", kind: "decimal", min: 1, max: 200 },
-      { key: "ceiling_height", kind: "decimal", min: 2, max: 8 },
+      { key: "area_living", kind: "decimal", min: 1, max: 1000, group: "areas", unit: "pf_unit_m2" },
+      { key: "area_kitchen", kind: "decimal", min: 1, max: 200, group: "areas", unit: "pf_unit_m2" },
+      { key: "ceiling_height", kind: "decimal", min: 2, max: 8, group: "areas", unit: "pf_unit_m" },
       { key: "balconies", kind: "int", min: 0, max: 6 },
       { key: "windows_view", kind: "choice", options: ["yard", "street", "both"] },
       { key: "first_rental", kind: "bool" },
@@ -100,6 +103,16 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     fields: [{ key: "description", kind: "text", max: 3000 }],
   },
 ];
+
+/** Мале ціле (балкони, скільки людей) — лічильником −/+, а не клавіатурою. */
+export const isCounter = (spec: FieldSpec): boolean => spec.kind === "int" && spec.max - spec.min <= 20;
+
+/** Довгий перелік коротких назв (техніка, зручності) — плитками у дві колонки. */
+export const isWideList = (spec: FieldSpec): boolean => spec.kind === "multi" && spec.options.length > 6;
+
+/** Одиниця числа (м², ₴/міс) — ключ у uk.json; без одиниці — undefined. */
+export const unitOf = (spec: FieldSpec): string | undefined =>
+  spec.kind === "int" || spec.kind === "decimal" ? spec.unit : undefined;
 
 /** Довжина свого варіанта до «інше» (як OTHER_MAX на бекенді). */
 export const OTHER_MAX = 80;

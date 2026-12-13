@@ -12,7 +12,7 @@ import { Icon } from "../icons";
 import { t, type TextKey } from "../i18n";
 import { formatMoneyInput, MoneyInput } from "../money";
 import { OptionIcon } from "../optionIcons";
-import { hasOther, OTHER_MAX, type FieldSpec, type SectionSpec } from "../profileSpec";
+import { hasOther, isCounter, isWideList, OTHER_MAX, unitOf, type FieldSpec, type SectionSpec } from "../profileSpec";
 import { Sheet, SheetHead } from "../ui";
 
 export type Values = Record<string, unknown>;
@@ -46,8 +46,11 @@ function summary(spec: FieldSpec, values: Values): string | null {
       return list.length ? list.map((o) => label(`pf_${spec.key}__${o}`)).join(", ") : t("pf_none_of_these");
     }
     case "int":
-    case "decimal":
-      return isMoney(spec) ? `${formatMoneyInput(String(v))} ${t("pf_per_month")}` : String(v);
+    case "decimal": {
+      const unit = unitOf(spec);
+      const num = isMoney(spec) ? formatMoneyInput(String(v)) : String(v).replace(".", ",");
+      return unit ? `${num} ${label(unit)}` : num;
+    }
     case "text":
       return String(v);
   }
@@ -128,7 +131,7 @@ export function Answer({
         onChange(base.includes(o) ? base.filter((x) => x !== o) : [...base, o]);
       };
       return (
-        <div className="pq-options" aria-label={label(`pf_${spec.key}`)}>
+        <div className={`pq-options${isWideList(spec) ? " pq-wide" : ""}`} aria-label={label(`pf_${spec.key}`)}>
           {spec.options.map((o) => {
             const on = !!selected?.includes(o);
             return (
@@ -169,24 +172,30 @@ export function Answer({
               value={value === null || value === undefined ? "" : String(value)}
               onChange={(raw) => onChange(raw ? Number(raw) : null)}
             />
-            <span aria-hidden>{t("pf_per_month")}</span>
+            <span aria-hidden>{label(unitOf(spec) ?? "pf_per_month")}</span>
           </div>
         );
       }
+      if (spec.kind === "int" && isCounter(spec)) {
+        return <Counter spec={spec} value={value as number | null | undefined} onChange={onChange} />;
+      }
       return (
-        <input
-          className="input"
-          autoFocus={autoFocus}
-          aria-label={label(`pf_${spec.key}`)}
-          inputMode={spec.kind === "int" ? "numeric" : "decimal"}
-          value={value === null || value === undefined ? "" : String(value)}
-          onChange={(e) => {
-            const raw = e.target.value.trim().replace(",", ".");
-            if (!raw) return onChange(null);
-            const n = Number(raw);
-            if (Number.isFinite(n)) onChange(spec.kind === "int" ? Math.trunc(n) : raw);
-          }}
-        />
+        <div className="pq-unit">
+          <input
+            className="input"
+            autoFocus={autoFocus}
+            aria-label={label(`pf_${spec.key}`)}
+            inputMode={spec.kind === "int" ? "numeric" : "decimal"}
+            value={value === null || value === undefined ? "" : String(value)}
+            onChange={(e) => {
+              const raw = e.target.value.trim().replace(",", ".");
+              if (!raw) return onChange(null);
+              const n = Number(raw);
+              if (Number.isFinite(n)) onChange(spec.kind === "int" ? Math.trunc(n) : raw);
+            }}
+          />
+          {unitOf(spec) && <span aria-hidden>{label(unitOf(spec) as string)}</span>}
+        </div>
       );
     case "text":
       return (
@@ -204,6 +213,35 @@ export function Answer({
         </>
       );
   }
+}
+
+/** Лічильник −/+ для малих цілих: без клавіатури, одним пальцем. «—» — ще не відповіли. */
+function Counter({
+  spec,
+  value,
+  onChange,
+}: {
+  spec: Extract<FieldSpec, { kind: "int" }>;
+  value: number | null | undefined;
+  onChange: (v: unknown) => void;
+}) {
+  const has = value !== null && value !== undefined;
+  // Перший тап «+» — одиниця (а не нуль), перший «−» — найменше («немає» для балконів).
+  const plus = () => onChange(has ? Math.min(spec.max, value + 1) : Math.max(spec.min, 1));
+  const minus = () => onChange(has ? Math.max(spec.min, value - 1) : spec.min);
+  return (
+    <div className="pq-counter" role="group" aria-label={label(`pf_${spec.key}`)}>
+      <button type="button" className="pq-counter-btn" aria-label="−" onClick={minus} disabled={has && value <= spec.min}>
+        <Icon name="minus" size={22} />
+      </button>
+      <output className={`pq-counter-value${has ? "" : " empty"}`} aria-live="polite">
+        {has ? value : "—"}
+      </output>
+      <button type="button" className="pq-counter-btn" aria-label="+" onClick={plus} disabled={has && value >= spec.max}>
+        <Icon name="plus" size={22} />
+      </button>
+    </div>
+  );
 }
 
 /** Відповідь на поле разом зі «своїм варіантом»: обрали «інше» — під плитками поле для тексту. */
@@ -248,12 +286,14 @@ function FieldAnswer({
 }
 
 /** Кроки розділу: сусідні поля з однією групою (комуналка взимку й влітку) — на одному кроці. */
+const groupOf = (f: FieldSpec) => (f.kind === "int" || f.kind === "decimal" ? f.group : undefined);
+
 function stepsOf(section: SectionSpec): FieldSpec[][] {
   const steps: FieldSpec[][] = [];
   for (const f of section.fields) {
-    const group = "group" in f ? f.group : undefined;
+    const group = groupOf(f);
     const prev = steps[steps.length - 1];
-    const prevGroup = prev && "group" in prev[0] ? prev[0].group : undefined;
+    const prevGroup = prev ? groupOf(prev[0]) : undefined;
     if (group && prev && prevGroup === group) prev.push(f);
     else steps.push([f]);
   }
