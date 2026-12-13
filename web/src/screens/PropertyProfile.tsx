@@ -4,17 +4,12 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, type Photo, type Property, type PropertyDetails } from "../api/client";
-import { Icon } from "../icons";
 import { t, type TextKey } from "../i18n";
-import { MoneyInput } from "../money";
-import { PROFILE_SECTIONS, type FieldSpec } from "../profileSpec";
+import { PROFILE_KEYS, PROFILE_SECTIONS } from "../profileSpec";
 import { PHOTO_MAX, PhotoManager } from "./Photos";
+import { answered, SectionQuestions, type Values } from "./ProfileQuestions";
 import type { WebApp } from "../telegram";
 import { Chip, errorCode, errorField, errorText, Fold, formatAddress, Ring, Screen } from "../ui";
-
-type Values = Record<string, unknown>;
-
-const DESCRIPTION_MIN = 80; // як domain/property_profile.py
 
 function label(key: string): string {
   return t(key as TextKey);
@@ -46,176 +41,19 @@ export function PublishHint({ p }: { p: Property }) {
   );
 }
 
-function Field({
-  spec,
-  value,
-  onChange,
-  important = false,
-}: {
-  spec: FieldSpec;
-  value: unknown;
-  onChange: (v: unknown) => void;
-  /** Важливе поле без відповіді — підсвічене, щоб було видно, чого бракує для довіри. */
-  important?: boolean;
-}) {
-  const field = <FieldInput spec={spec} value={value} onChange={onChange} />;
-  if (!important) return field;
-  return (
-    <div className="field-important">
-      <span className="need-tag">{t("pf_important_tag")}</span>
-      {field}
-    </div>
-  );
-}
-
-function FieldInput({ spec, value, onChange }: { spec: FieldSpec; value: unknown; onChange: (v: unknown) => void }) {
-  const name = label(`pf_${spec.key}`);
-  switch (spec.kind) {
-    case "choice":
-      if (spec.options.length <= 6) {
-        return (
-          <div className="field">
-            {name}
-            <div className="chips">
-              {spec.options.map((o) => (
-                <button
-                  key={o}
-                  type="button"
-                  className={`chip${value === o ? " active" : ""}`}
-                  aria-pressed={value === o}
-                  onClick={() => onChange(value === o ? null : o)}
-                >
-                  {label(`pf_${spec.key}__${o}`)}
-                </button>
-              ))}
-            </div>
-          </div>
-        );
-      }
-      return (
-        <label className="field">
-          {name}
-          <select className="input" value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value || null)}>
-            <option value="">— {t("pf_unset")} —</option>
-            {spec.options.map((o) => (
-              <option key={o} value={o}>
-                {label(`pf_${spec.key}__${o}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-      );
-    case "bool":
-      return (
-        <div className="field">
-          {name}
-          <div className="chips">
-            {([true, false] as const).map((b) => (
-              <button
-                key={String(b)}
-                type="button"
-                className={`chip${value === b ? " active" : ""}`}
-                aria-pressed={value === b}
-                onClick={() => onChange(value === b ? null : b)}
-              >
-                {b ? t("pf_yes") : t("pf_no")}
-              </button>
-            ))}
-          </div>
-        </div>
-      );
-    case "int":
-    case "decimal":
-      // Суми в гривнях (комуналка) — з пробілами між тисячами, як і всі ціни.
-      if (spec.kind === "int" && spec.key.endsWith("_uah")) {
-        return (
-          <label className="field">
-            {name}
-            <MoneyInput
-              maxDigits={6}
-              value={value === null || value === undefined ? "" : String(value)}
-              onChange={(raw) => onChange(raw ? Number(raw) : null)}
-            />
-          </label>
-        );
-      }
-      return (
-        <label className="field">
-          {name}
-          <input
-            className="input"
-            inputMode={spec.kind === "int" ? "numeric" : "decimal"}
-            value={value === null || value === undefined ? "" : String(value)}
-            onChange={(e) => {
-              const raw = e.target.value.trim().replace(",", ".");
-              if (!raw) return onChange(null);
-              const n = Number(raw);
-              if (Number.isFinite(n)) onChange(spec.kind === "int" ? Math.trunc(n) : raw);
-            }}
-          />
-        </label>
-      );
-    case "text":
-      return (
-        <label className="field">
-          {name}
-          <textarea
-            className="input"
-            rows={5}
-            maxLength={spec.max}
-            value={(value as string) ?? ""}
-            onChange={(e) => onChange(e.target.value || null)}
-          />
-          <span className="hint small">{t("pf_desc_hint", { min: String(DESCRIPTION_MIN) })}</span>
-        </label>
-      );
-    case "multi": {
-      const selected = (value as string[] | null | undefined) ?? null;
-      const toggle = (o: string) => {
-        const base = selected ?? [];
-        onChange(base.includes(o) ? base.filter((x) => x !== o) : [...base, o]);
-      };
-      return (
-        <div className="field">
-          {name}
-          <div className="chips">
-            {spec.options.map((o) => {
-              const on = !!selected?.includes(o);
-              return (
-                <button key={o} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => toggle(o)}>
-                  {on && <Icon name="check" size={16} />}
-                  {label(`pf_${spec.key}__${o}`)}
-                </button>
-              );
-            })}
-          </div>
-          {selected === null ? (
-            <button type="button" className="link small" onClick={() => onChange([])}>
-              {t("pf_none_of_these")}
-            </button>
-          ) : (
-            selected.length === 0 && <span className="hint small">{t("pf_none_selected")}</span>
-          )}
-        </div>
-      );
-    }
-  }
-}
-
-/** Чи є відповідь на поле (порожній список «нічого з цього» — теж відповідь). */
-function answered(v: unknown): boolean {
-  return v !== null && v !== undefined && v !== "";
-}
-
 function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
 function saveError(e: unknown): { text: string; section?: string } {
-  const field = errorField(e);
+  // «heating_other» — свій варіант до «Опалення»: підпис і розділ — як у самого поля.
+  const raw = errorField(e);
+  const field = raw?.replace(/_other$/, "");
   const text =
     errorCode(e) === "contacts_in_text"
-      ? t("pf_contacts_in_text")
+      ? raw !== field
+        ? t("pf_contacts_in_other")
+        : t("pf_contacts_in_text")
       : field
         ? t("prp_bad_field", { field: label(`pf_${field}`) })
         : errorText(e);
@@ -250,7 +88,7 @@ export function ProfileSections({
   const [error, setError] = useState<string | null>(null);
 
   const saved = (p.details ?? {}) as Values;
-  const dirty = PROFILE_SECTIONS.some((s) => s.fields.some((f) => !sameValue(values[f.key], saved[f.key])));
+  const dirty = PROFILE_KEYS.some((key) => !sameValue(values[key], saved[key]));
   const missing = p.completeness?.missing_important ?? [];
 
   // Автозбереження при виході: останні значення — в ref, бо прибирання ефекту бачить лише перший рендер.
@@ -313,19 +151,15 @@ export function ProfileSections({
             }}
             className="pf-section"
           >
-            <p className="hint small">{t("pf_section_progress", { n: String(done), total: String(s.fields.length) })}</p>
-            {s.fields.map((f) => (
-              <Field
-                key={f.key}
-                spec={f}
-                value={values[f.key]}
-                important={missing.includes(f.key) && !answered(values[f.key])}
-                onChange={(v) => {
-                  setMessage(null);
-                  setValues((x) => ({ ...x, [f.key]: v }));
-                }}
-              />
-            ))}
+            <SectionQuestions
+              section={s}
+              values={values}
+              missing={missing}
+              onChange={(key, v) => {
+                setMessage(null);
+                setValues((x) => ({ ...x, [key]: v }));
+              }}
+            />
           </Fold>
         );
       })}
@@ -396,7 +230,6 @@ export function PropertyProfile({
 
   const section = only ? PROFILE_SECTIONS.find((s) => s.key === only) : undefined;
   if (section) {
-    const done = section.fields.filter((f) => answered(values[f.key])).length;
     const missing = prop.completeness?.missing_important ?? [];
     const save = async () => {
       setBusy(true);
@@ -413,17 +246,13 @@ export function PropertyProfile({
     return (
       <Screen onBack={onBack} title={t("pf_title")}>
         <h2>{label(`pf_section_${section.key}`)}</h2>
-        <p className="hint small">{t("pf_section_progress", { n: String(done), total: String(section.fields.length) })}</p>
         <section className="card">
-          {section.fields.map((f) => (
-            <Field
-              key={f.key}
-              spec={f}
-              value={values[f.key]}
-              important={missing.includes(f.key) && !answered(values[f.key])}
-              onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))}
-            />
-          ))}
+          <SectionQuestions
+            section={section}
+            values={values}
+            missing={missing}
+            onChange={(key, v) => setValues((x) => ({ ...x, [key]: v }))}
+          />
         </section>
         <div className="sticky-actions">
           {error && <p className="error">{error}</p>}

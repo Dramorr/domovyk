@@ -6,7 +6,8 @@ export type FieldSpec =
   | { key: string; kind: "choice"; options: string[] }
   | { key: string; kind: "multi"; options: string[] }
   | { key: string; kind: "bool" }
-  | { key: string; kind: "int"; min: number; max: number }
+  /** group — сусідні поля з однаковою групою питаємо на одному кроці (комуналка взимку й влітку). */
+  | { key: string; kind: "int"; min: number; max: number; group?: string }
   | { key: string; kind: "decimal"; min: number; max: number }
   | { key: string; kind: "text"; max: number };
 
@@ -17,8 +18,8 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     key: "utilities",
     fields: [
       { key: "heating", kind: "choice", options: ["central", "building_boiler", "individual_gas", "individual_electric", "other"] },
-      { key: "utilities_winter_uah", kind: "int", min: 0, max: 100000 },
-      { key: "utilities_summer_uah", kind: "int", min: 0, max: 100000 },
+      { key: "utilities_winter_uah", kind: "int", min: 0, max: 100000, group: "utilities" },
+      { key: "utilities_summer_uah", kind: "int", min: 0, max: 100000, group: "utilities" },
       { key: "meters", kind: "multi", options: ["electricity", "water", "gas", "heat"] },
       { key: "hot_water", kind: "choice", options: ["central", "heating_boiler", "electric_boiler", "gas_heater"] },
       { key: "stove", kind: "choice", options: ["gas", "electric", "induction"] },
@@ -99,3 +100,14 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     fields: [{ key: "description", kind: "text", max: 3000 }],
   },
 ];
+
+/** Довжина свого варіанта до «інше» (як OTHER_MAX на бекенді). */
+export const OTHER_MAX = 80;
+
+/** Поле з варіантом «інше» має ще й текст `<поле>_other` — свій варіант. */
+export const hasOther = (spec: FieldSpec): boolean => spec.kind === "choice" && spec.options.includes("other");
+
+/** Усі ключі анкети, разом зі «своїми варіантами» — щоб помічати незбережені зміни. */
+export const PROFILE_KEYS: string[] = PROFILE_SECTIONS.flatMap((s) =>
+  s.fields.flatMap((f) => (hasOther(f) ? [f.key, `${f.key}_other`] : [f.key])),
+);

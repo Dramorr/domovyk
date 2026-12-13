@@ -111,6 +111,18 @@ def test_details_validation() -> None:
     assert d.appliances == ["fridge", "tv"]
 
 
+def test_other_text_lives_only_with_other() -> None:
+    d = PropertyDetails(heating="other", heating_other="  тепловий насос ")  # type: ignore[arg-type]
+    assert d.heating_other == "тепловий насос"
+    # обрали інший варіант — свій текст зникає
+    d = PropertyDetails(heating="central", heating_other="тепловий насос")  # type: ignore[arg-type]
+    assert d.heating_other is None
+    blank = PropertyDetails(wall_material="other", wall_material_other="   ")  # type: ignore[arg-type]
+    assert blank.wall_material_other is None
+    with pytest.raises(ValidationError):
+        PropertyDetails(building_type="other", building_type_other="х" * 81)  # type: ignore[arg-type]
+
+
 @pytest.fixture
 async def env() -> tuple[Services, FakeDb]:
     s, db = make_fake_services(clock=FixedClock(datetime(2026, 11, 6, 12, tzinfo=UTC)))
@@ -145,7 +157,7 @@ async def test_profile_saved_and_scored(env: tuple[Services, FakeDb]) -> None:
     assert updated.completeness.percent == 100
     assert updated.details.heating == "central"
     stored = next(iter(db.prop.properties.values())).details
-    assert stored["v"] == 1 and "smoking" in stored
+    assert stored["v"] == 2 and "smoking" in stored
     listed = await s.properties.list_mine(OWNER)
     assert listed[0].completeness is not None and listed[0].completeness.percent == 100
 
@@ -203,6 +215,17 @@ async def test_contacts_in_description_rejected(env: tuple[Services, FakeDb]) ->
     text = "Затишна квартира біля парку, тихі сусіди, все нове. Телефонуйте 067 123 45 67, Ірина."
     with pytest.raises(ContactsInText):
         await s.properties.update_profile(OWNER, prop.id, PropertyDetails(description=text))  # type: ignore[attr-defined]
+
+
+async def test_contacts_in_other_text_rejected(env: tuple[Services, FakeDb]) -> None:
+    s, _ = env
+    prop = await _flat(s)
+    bad = PropertyDetails(heating="other", heating_other="дзвоніть 067 123 45 67")  # type: ignore[arg-type]
+    with pytest.raises(ContactsInText):
+        await s.properties.update_profile(OWNER, prop.id, bad)  # type: ignore[attr-defined]
+    ok = PropertyDetails(heating="other", heating_other="тепловий насос")  # type: ignore[arg-type]
+    saved = await s.properties.update_profile(OWNER, prop.id, ok)  # type: ignore[attr-defined]
+    assert saved.details.heating_other == "тепловий насос"
 
 
 async def test_require_listable(env: tuple[Services, FakeDb]) -> None:

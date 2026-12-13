@@ -548,11 +548,14 @@ function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: 
   );
 }
 
-function answerText(spec: FieldSpec, value: unknown): string | null {
+function answerText(spec: FieldSpec, value: unknown, details: Record<string, unknown>): string | null {
   if (value === null || value === undefined) return null;
   switch (spec.kind) {
-    case "choice":
-      return k(`pf_${spec.key}__${String(value)}`);
+    case "choice": {
+      // «Інше» зі своїм варіантом — показуємо сам варіант.
+      const other = details[`${spec.key}_other`];
+      return value === "other" && typeof other === "string" && other ? other : k(`pf_${spec.key}__${String(value)}`);
+    }
     case "multi":
       return Array.isArray(value) && value.length ? value.map((v) => k(`pf_${spec.key}__${String(v)}`)).join(", ") : null;
     case "bool":
@@ -561,6 +564,9 @@ function answerText(spec: FieldSpec, value: unknown): string | null {
       return null; // опис показуємо окремо
     case "decimal":
       return Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 });
+    case "int":
+      // Комуналка — приблизна сума за місяць (підпис уже каже «приблизна»).
+      return spec.key.endsWith("_uah") ? `${Number(value).toLocaleString("uk-UA")} ${t("pf_per_month")}` : String(value);
     default:
       return String(value);
   }
@@ -600,7 +606,7 @@ export function ListingView({
   const details = card.details as Record<string, unknown>;
   const sections = PROFILE_SECTIONS.map((s) => ({
     key: s.key,
-    rows: s.fields.map((f) => [f.key, answerText(f, details[f.key])] as const).filter(([, v]) => v !== null),
+    rows: s.fields.map((f) => [f.key, answerText(f, details[f.key], details)] as const).filter(([, v]) => v !== null),
   })).filter((s) => s.rows.length > 0);
 
   return (

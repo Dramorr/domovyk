@@ -4776,6 +4776,18 @@
               }
             ]
           },
+          "building_type_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Building Type Other"
+          },
           "ceiling_height": {
             "anyOf": [
               {
@@ -4883,6 +4895,18 @@
                 "type": "null"
               }
             ]
+          },
+          "heating_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heating Other"
           },
           "hot_water": {
             "anyOf": [
@@ -5047,6 +5071,18 @@
                 "type": "null"
               }
             ]
+          },
+          "wall_material_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wall Material Other"
           },
           "windows_view": {
             "anyOf": [
@@ -5201,6 +5237,18 @@
               }
             ]
           },
+          "building_type_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Building Type Other"
+          },
           "ceiling_height": {
             "anyOf": [
               {
@@ -5303,6 +5351,18 @@
                 "type": "null"
               }
             ]
+          },
+          "heating_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heating Other"
           },
           "hot_water": {
             "anyOf": [
@@ -5467,6 +5527,18 @@
                 "type": "null"
               }
             ]
+          },
+          "wall_material_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wall Material Other"
           },
           "windows_view": {
             "anyOf": [

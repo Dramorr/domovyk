@@ -66,6 +66,7 @@ from domovyk.modules.properties.repository import (
     StoredPhoto,
 )
 from domovyk.modules.properties.schemas import (
+    OTHER_TEXT_FIELDS,
     AddressCandidate,
     CityOut,
     CompletenessOut,
@@ -1144,6 +1145,11 @@ def _check_profile(prop: PropertyOut, d: PropertyDetails) -> None:
             raise InvalidInput("Порожній опис", field="description")
         if find_contacts(d.description):
             raise ContactsInText("Контакти в описі", field="description")
+    # Свій варіант до «інше» видно в оголошенні — контактів там теж не може бути.
+    for key in OTHER_TEXT_FIELDS:
+        other = getattr(d, f"{key}_other")
+        if other and find_contacts(other):
+            raise ContactsInText("Контакти у своєму варіанті", field=f"{key}_other")
 
 
 def _valid_house(house_number: str) -> bool:

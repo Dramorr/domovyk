@@ -3738,6 +3738,8 @@ export interface components {
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
+            /** Building Type Other */
+            building_type_other?: string | null;
             /** Ceiling Height */
             ceiling_height?: number | string | null;
             children?: components["schemas"]["ChildrenPolicy"] | null;
@@ -3753,6 +3755,8 @@ export interface components {
             /** Has Elevator */
             has_elevator?: boolean | null;
             heating?: components["schemas"]["Heating"] | null;
+            /** Heating Other */
+            heating_other?: string | null;
             hot_water?: components["schemas"]["HotWater"] | null;
             internet?: components["schemas"]["Internet"] | null;
             layout?: components["schemas"]["Layout"] | null;
@@ -3773,6 +3777,8 @@ export interface components {
             /** Utilities Winter Uah */
             utilities_winter_uah?: number | null;
             wall_material?: components["schemas"]["WallMaterial"] | null;
+            /** Wall Material Other */
+            wall_material_other?: string | null;
             windows_view?: components["schemas"]["WindowsView"] | null;
             /** Year Built */
             year_built?: number | null;
@@ -3802,6 +3808,8 @@ export interface components {
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
+            /** Building Type Other */
+            building_type_other?: string | null;
             /** Ceiling Height */
             ceiling_height?: string | null;
             children?: components["schemas"]["ChildrenPolicy"] | null;
@@ -3817,6 +3825,8 @@ export interface components {
             /** Has Elevator */
             has_elevator?: boolean | null;
             heating?: components["schemas"]["Heating"] | null;
+            /** Heating Other */
+            heating_other?: string | null;
             hot_water?: components["schemas"]["HotWater"] | null;
             internet?: components["schemas"]["Internet"] | null;
             layout?: components["schemas"]["Layout"] | null;
@@ -3837,6 +3847,8 @@ export interface components {
             /** Utilities Winter Uah */
             utilities_winter_uah?: number | null;
             wall_material?: components["schemas"]["WallMaterial"] | null;
+            /** Wall Material Other */
+            wall_material_other?: string | null;
             windows_view?: components["schemas"]["WindowsView"] | null;
             /** Year Built */
             year_built?: number | null;

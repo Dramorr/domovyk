@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from domovyk.domain.properties import (
     OwnershipStatus,
@@ -109,6 +109,11 @@ class RoomIn(BaseModel):
     area: Decimal | None = None
 
 
+OTHER_MAX = 80  # «інше: свій варіант» — коротко, одним рядком
+# Поля з варіантом «інше», до яких можна дописати свій (`<поле>_other`).
+OTHER_TEXT_FIELDS = ("heating", "building_type", "wall_material")
+
+
 class PropertyDetails(BaseModel):
     """Анкета об'єкта (FR-PRP-8, ADR 0003). Усе необов'язкове: None — «ще не відповів».
 
@@ -119,7 +124,9 @@ class PropertyDetails(BaseModel):
     description: str | None = Field(default=None, max_length=3000)
     # будинок
     building_type: BuildingType | None = None
+    building_type_other: str | None = Field(default=None, max_length=OTHER_MAX)
     wall_material: WallMaterial | None = None
+    wall_material_other: str | None = Field(default=None, max_length=OTHER_MAX)
     year_built: int | None = Field(default=None, ge=1700, le=2035)
     floors_total: int | None = Field(default=None, ge=1, le=60)
     has_elevator: bool | None = None
@@ -138,6 +145,7 @@ class PropertyDetails(BaseModel):
     first_rental: bool | None = None
     # інженерія й комуналка
     heating: Heating | None = None
+    heating_other: str | None = Field(default=None, max_length=OTHER_MAX)
     hot_water: HotWater | None = None
     stove: Stove | None = None
     internet: Internet | None = None
@@ -170,6 +178,18 @@ class PropertyDetails(BaseModel):
     @classmethod
     def _two_decimals(cls, value: Decimal | None) -> Decimal | None:
         return value.quantize(Decimal("0.01")) if value is not None else None
+
+    @model_validator(mode="after")
+    def _other_only_with_other(self) -> PropertyDetails:
+        """Свій варіант живе лише при «інше»: обрали інший варіант — текст зникає."""
+        for key in OTHER_TEXT_FIELDS:
+            text = getattr(self, f"{key}_other")
+            if text is not None:
+                text = text.strip() or None
+            if getattr(self, key) != "other":
+                text = None
+            setattr(self, f"{key}_other", text)
+        return self
 
 
 class CompletenessOut(BaseModel):
