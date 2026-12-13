@@ -18,6 +18,7 @@ import {
   type PropertyOverview,
 } from "../api/client";
 import { botLink, DIIA_URL } from "../config";
+import { useHelper } from "../helper";
 import { t, type TextKey } from "../i18n";
 import { confirm, openLink, openTelegramLink, type WebApp } from "../telegram";
 import { Icon, type IconName } from "../icons";
@@ -43,7 +44,7 @@ import { isOpenLease, LeaseRows, LeaseStatusChip, rentText } from "./Leases";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseSection } from "./LeaseCard";
 import { ListingChip, ListingScreen } from "./Listing";
-import { NowCard, type NowTarget } from "./NowCard";
+import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
 import { ProfileSections } from "./PropertyProfile";
 import { ShowingsBlock } from "./Showings";
@@ -129,6 +130,21 @@ export function PropertyList({
       .catch(() => setLeases([]));
   }, []);
 
+  // Домовик у кутку: перша квартира, а далі — непідтверджена власність, яку легко забути.
+  const unverified = items?.find((p) => p.ownership_status === "unverified" || p.ownership_status === "rejected");
+  useHelper(
+    items?.length === 0
+      ? { key: "home:add-first", text: t("helper_home_add"), tone: "action", button: { label: t("path_go_add"), onClick: onNew } }
+      : unverified
+        ? {
+            key: `home:verify:${unverified.id}`,
+            text: t("helper_home_verify", { address: formatAddress(unverified) }),
+            tone: "action",
+            button: { label: t("helper_btn_open"), onClick: () => onOpen(unverified.id) },
+          }
+        : null,
+  );
+
   return (
     <Screen>
       {hero}
@@ -141,12 +157,7 @@ export function PropertyList({
         </>
       )}
       {items && items.length === 0 && (
-        <>
-          <MascotTip>
-            <p>{t("prp_list_empty")}</p>
-          </MascotTip>
-          <PathSteps steps={LANDLORD_PATH} current={0} go={{ label: "path_go_add", onClick: onNew }} />
-        </>
+        <PathSteps steps={LANDLORD_PATH} current={0} go={{ label: "path_go_add", onClick: onNew }} />
       )}
       {items?.map((p) => {
         const lease = leases.find((l) => l.property_id === p.id);
@@ -695,6 +706,11 @@ export function PropertyCard({
       .catch(() => setPhotos([]));
   }, [id, reload]);
 
+  // «Зараз» каже Домовик у кутку на всіх вкладках. Поки оформлюємо (signing), поточний крок —
+  // у картках кроків на «Огляді», без дубля. Обробник кнопки — нижче (goTarget), через ref.
+  const targetRef = useRef<(target: NowTarget) => void>(() => undefined);
+  useNowHelper(ov && ov.stage !== "signing" ? ov.now : null, `property:${id}`, (target) => targetRef.current(target));
+
   async function run(action: () => Promise<Property | void>) {
     setBusy(true);
     setError(null);
@@ -764,6 +780,7 @@ export function PropertyCard({
     else if (target === "contract") setTab("contract");
     else if (target === "invite") void invite();
   };
+  targetRef.current = goTarget;
 
   const ownership = (
     <section className={verified ? "card" : "card accent"}>
@@ -771,11 +788,6 @@ export function PropertyCard({
         <h2 style={{ margin: 0, flex: 1 }}>{t("prp_card_ownership")}</h2>
         <OwnershipChip status={prop.ownership_status} />
       </div>
-      {prop.ownership_status === "pending" ? (
-        <p className="hint small">{t("prp_card_pending_hint")}</p>
-      ) : (
-        !verified && <p className="hint small">{t("prp_card_verify_hint")}</p>
-      )}
       <button className={verified ? "button secondary" : "button"} onClick={onOwnership}>
         <Icon name="shield" size={20} />
         {prop.ownership_status === "unverified" ? t("prp_card_verify") : t("prp_card_verify_status")}
@@ -800,8 +812,8 @@ export function PropertyCard({
 
   const overview = (
     <>
-      {/* Поки оформлюємо, «Зараз» — це поточний крок у картках кроків нижче, без дубля. */}
-      {ov && ov.stage !== "signing" && <NowCard now={ov.now} onTarget={goTarget} />}
+      {/* Звичайний крок каже Домовик у кутку; на сторінці лишається лише критичне. */}
+      {ov && ov.stage !== "signing" && isCriticalNow(ov.now) && <NowCard now={ov.now} onTarget={goTarget} />}
       {withLease ? (
         leaseBody("overview")
       ) : (

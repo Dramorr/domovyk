@@ -1,0 +1,147 @@
+// Домовик-підказка «що робити зараз»: один на весь застосунок, у правому нижньому куті.
+//
+// Згорнутий — з-за полички визирає ковпак і махає піднята рука (дух дому на люди виходить
+// неохоче). Чекаємо дії — світиться помпон на кінчику ковпака.
+// Тап — і його витягують за ковпак: ковпак тягнеться, тіло впирається, вискакує,
+// обтрушується, кланяється й люб'язно розповідає, що робити далі. Тап поза бульбашкою — ховається.
+//
+// Крок задає екран через useHelper(...): ключ, текст, тон і кнопка дії. Новий ключ один раз
+// розкриває бульбашку сам, щоб новий крок не пропустили; далі — лише за тапом.
+// Критичне (прострочення тощо) сюди не кладемо: воно лишається карткою на сторінці, без маскота.
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { t } from "./i18n";
+import { Icon } from "./icons";
+import { MascotArt } from "./mascot";
+
+export type HelperStep = {
+  /** Що за крок. Інший ключ — новий крок: один раз розкриється сам. */
+  key: string;
+  text: string;
+  /** action — чекаємо дії від людини (світиться помпон), wait/ok — спокійно. */
+  tone: "action" | "wait" | "ok";
+  button?: { label: string; onClick: () => void };
+};
+
+let listener: ((s: HelperStep | null) => void) | null = null;
+let current: HelperStep | null = null;
+
+function publish(step: HelperStep | null) {
+  current = step;
+  listener?.(step);
+}
+
+/** Екран каже Домовику свій поточний крок; null — підказки немає (Домовика не видно). */
+export function useHelper(step: HelperStep | null): void {
+  const ref = useRef(step);
+  ref.current = step;
+  const sig = step ? [step.key, step.text, step.tone, step.button?.label ?? ""].join("|") : "";
+  useEffect(() => {
+    const s = ref.current;
+    if (!s) return;
+    // Кнопка кличе найсвіжіший обробник екрана, а не той, що був при першому рендері.
+    const onClick = () => ref.current?.button?.onClick();
+    publish({ ...s, button: s.button && { label: s.button.label, onClick } });
+    return () => publish(null);
+  }, [sig]);
+}
+
+const SEEN_KEY = "domovyk.helper.seen";
+const SEEN_MAX = 60;
+
+function seenList(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]") as unknown;
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** true, якщо крок уже показували; інакше запам'ятовує його. */
+function markSeen(key: string): boolean {
+  const list = seenList();
+  if (list.includes(key)) return true;
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...list, key].slice(-SEEN_MAX)));
+  } catch {
+    // приватний режим тощо — тоді просто щоразу розкриваємось
+  }
+  return false;
+}
+
+/** in — сидить за поличкою; out — витягнули, говорить; back — щойно сховався (анімація назад). */
+type Phase = "in" | "out" | "back";
+
+const AUTO_OPEN_MS = 700;
+
+export function Helper() {
+  const [step, setStep] = useState<HelperStep | null>(current);
+  const [phase, setPhase] = useState<Phase>("in");
+
+  useEffect(() => {
+    listener = setStep;
+    setStep(current);
+    return () => {
+      listener = null;
+    };
+  }, []);
+
+  const key = step?.key ?? null;
+  useEffect(() => {
+    setPhase("in");
+    if (!key) return;
+    const timer = window.setTimeout(() => {
+      if (!markSeen(key)) setPhase("out");
+    }, AUTO_OPEN_MS);
+    return () => window.clearTimeout(timer);
+  }, [key]);
+
+  if (!step) return null;
+  const out = phase === "out";
+  const hide = () => setPhase("back");
+
+  return createPortal(
+    <>
+      {out && <div className="helper-backdrop" onClick={hide} />}
+      <div key={step.key} className={`helper tone-${step.tone} is-${phase}`}>
+        {out && (
+          <div className="helper-bubble" role="dialog" aria-label={t("now_label")}>
+            <span className="now-label">{t("now_label")}</span>
+            <p className="helper-text">{step.text}</p>
+            {step.button && (
+              <button
+                className={step.tone === "action" ? "button" : "button secondary"}
+                onClick={() => {
+                  hide();
+                  step.button?.onClick();
+                }}
+              >
+                {step.button.label}
+                <Icon name="chevron" size={18} />
+              </button>
+            )}
+          </div>
+        )}
+        <button
+          type="button"
+          className="helper-gnome"
+          aria-expanded={out}
+          aria-label={t("helper_open")}
+          onClick={() => (out ? hide() : setPhase("out"))}
+        >
+          <span className="helper-clip">
+            <span className="helper-pull">
+              <span className="helper-bow">
+                <MascotArt pose="wave" appear={false} />
+              </span>
+            </span>
+          </span>
+          <span className="helper-ledge" />
+        </button>
+      </div>
+    </>,
+    document.body,
+  );
+}

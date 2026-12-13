@@ -18,6 +18,7 @@ import { PropertyProfile } from "./screens/PropertyProfile";
 import { NewProperty, OwnershipScreen, PropertyCard, PropertyList } from "./screens/Properties";
 import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
 import { MascotArt } from "./mascot";
+import { Helper } from "./helper";
 import { errorText, Mascot, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
 
 type State =
@@ -523,6 +524,7 @@ export function App() {
   return (
     <NavContext.Provider value={nav}>
       {screen}
+      <Helper />
       <Toaster />
     </NavContext.Provider>
   );

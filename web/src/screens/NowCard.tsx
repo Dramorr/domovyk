@@ -1,13 +1,42 @@
-// Картка «Зараз» (ADR 0023): одна наступна дія, яку рахує бекенд (domain/overview.py).
+// «Зараз» (ADR 0023): одна наступна дія, яку рахує бекенд (domain/overview.py).
+// Зазвичай її каже Домовик у кутку (useNowHelper, web/src/helper.tsx); картка на сторінці —
+// лише для критичного (прострочення), там маскота немає.
 // Кнопка — лише коли дія в іншому місці; якщо вона прямо нижче на «Огляді», кнопки немає.
 
 import type { NowOut } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { MascotArt } from "../mascot";
+import { useHelper } from "../helper";
 import { formatDate, type Pose } from "../ui";
 
 export type NowTarget = NowOut["target"];
+
+/** Критичне не ховаємо в Домовика: воно лишається карткою на сторінці, без маскота. */
+export const isCriticalNow = (now: NowOut) => now.code === "rent_overdue";
+
+function nowText(now: NowOut): string {
+  const date = now.on ? formatDate(now.on) : "";
+  // Без дати — коротший варіант тексту (напр. «Усе гаразд.» без «наступна оплата …»).
+  const key = (now.on || now.code !== "all_good" ? `now_${now.code}` : "now_all_good_plain") as TextKey;
+  return t(key, { count: String(now.count ?? 0), date });
+}
+
+/** Крок «Зараз» — у Домовика в кутку. `scope` відрізняє квартири й оренди між собою. */
+export function useNowHelper(now: NowOut | null | undefined, scope: string, onTarget: (target: NowTarget) => void): void {
+  const shown = now && !isCriticalNow(now) ? now : null;
+  useHelper(
+    shown && {
+      key: `${scope}:${shown.code}:${shown.count ?? ""}`,
+      text: nowText(shown),
+      tone: shown.tone,
+      button:
+        shown.target !== "none" && shown.target !== "overview"
+          ? { label: t(`now_btn_${shown.target}` as TextKey), onClick: () => onTarget(shown.target) }
+          : undefined,
+    },
+  );
+}
 
 /** Маскот у картці «Зараз»: спокійний з чаєм, коли все гаразд чи чекаємо іншу сторону,
  *  з договором — на кроках договору. На тривожних кодах (прострочення тощо) — без маскота. */
@@ -18,10 +47,7 @@ function nowPose(code: string): Pose | null {
 }
 
 export function NowCard({ now, onTarget }: { now: NowOut; onTarget: (target: NowTarget) => void }) {
-  const date = now.on ? formatDate(now.on) : "";
-  // Без дати — коротший варіант тексту (напр. «Усе гаразд.» без «наступна оплата …»).
-  const key = (now.on || now.code !== "all_good" ? `now_${now.code}` : "now_all_good_plain") as TextKey;
-  const text = t(key, { count: String(now.count ?? 0), date });
+  const text = nowText(now);
   const button = now.target !== "none" && now.target !== "overview";
   const pose = nowPose(now.code);
   return (

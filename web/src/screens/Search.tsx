@@ -14,6 +14,7 @@ import { Chip, EmptyState, errorText, Fold, formatAddress, formatDate, MascotTip
 import { ApplicationChip, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
 import { MoneyInput } from "../money";
+import { useHelper } from "../helper";
 
 const OPEN_APP: Application["status"][] = ["pending", "approved", "showing_scheduled"];
 
@@ -138,6 +139,13 @@ export function SearchScreen({
 
   // Фільтр — глобальний: кожна зміна одразу лягає на пристрій (це локальний запис, без мережі).
   useEffect(() => saveFilter(filter), [filter]);
+
+  // Домовик у кутку підказує, з чого почати пошук (лише на списку, не у фільтрах).
+  useHelper(
+    view === "results"
+      ? { key: "search:start", text: t("helper_search"), tone: "ok", button: { label: t("helper_btn_filter"), onClick: () => setView("filter") } }
+      : null,
+  );
 
   useEffect(() => {
     lastSession = page && shownKey ? { key: shownKey, page, items } : null;

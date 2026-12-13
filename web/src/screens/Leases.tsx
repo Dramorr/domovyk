@@ -19,6 +19,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
+import { useHelper } from "../helper";
 import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, PathSteps, Screen } from "../ui";
 import { MoneyInput } from "../money";
 
@@ -205,6 +206,12 @@ export function TenantHome({
       .catch(() => setStep(0));
   }, []);
 
+  useHelper(
+    items?.length === 0
+      ? { key: "home:tenant-start", text: t("helper_tenant_start"), tone: "action", button: { label: t("path_go_search"), onClick: onSearch } }
+      : null,
+  );
+
   return (
     <Screen>
       {hero}
@@ -218,9 +225,6 @@ export function TenantHome({
       )}
       {items && items.length === 0 && (
         <>
-          <MascotTip>
-            <p>{t("home_tenant_tip")}</p>
-          </MascotTip>
           <PathSteps
             steps={TENANT_PATH}
             current={step}

@@ -13,7 +13,7 @@ import { agreementSides, AgreementSheet } from "./AgreementBar";
 import { ContractBlock } from "./Contract";
 import { leaseAddress, LeaseStatusChip, TerminationBlock, termsLines } from "./Leases";
 import { PaymentsBlock } from "./Payments";
-import { NowCard } from "./NowCard";
+import { isCriticalNow, NowCard, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
 
 const k = (key: string) => t(key as TextKey);
@@ -659,6 +659,10 @@ export function LeaseCard({
       .catch(() => setPhotos([]));
   }, [id, reload]);
 
+  // «Зараз» — у Домовика в кутку. Поки оренда оформлюється, крок і так у картках кроків нижче.
+  const helperNow = l && !["draft", "awaiting_tenant", "awaiting_signatures", "cancelled", "ended"].includes(l.status) ? now : null;
+  useNowHelper(helperNow, `lease:${id}`, (target) => target === "contract" && setTab("contract"));
+
   const landlordOpen = !!l && l.my_role === "landlord" && !["cancelled", "ended"].includes(l.status);
   useEffect(() => {
     if (l && landlordOpen) onLandlord(l.property_id);
@@ -696,7 +700,7 @@ export function LeaseCard({
           { label: t("lf_until"), value: formatDate(l.end_date) },
         ]}
       />
-      {open && tab === "overview" && now && !["draft", "awaiting_tenant", "awaiting_signatures"].includes(l.status) && (
+      {open && tab === "overview" && now && isCriticalNow(now) && !["draft", "awaiting_tenant", "awaiting_signatures"].includes(l.status) && (
         <NowCard now={now} onTarget={(target) => target === "contract" && setTab("contract")} />
       )}
       <LeaseBody
