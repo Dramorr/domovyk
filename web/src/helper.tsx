@@ -1,10 +1,10 @@
 // Домовик-підказка «що робити зараз»: один на весь застосунок, у правому нижньому куті.
 //
-// Згорнутий — з-за полички визирає ковпак і махає піднята рука (дух дому на люди виходить
-// неохоче). Чекаємо дії — світиться помпон на кінчику ковпака.
-// Тап — Домовик пірнає за поличку, на її місці з'являється бульбашка, і його витягують
+// Згорнутий — з-за нижньої панелі сторінки (де її немає — з-за краю екрана) визирає лише
+// ковпак: дух дому на люди виходить неохоче. Чекаємо дії — світиться помпон на кінчику.
+// Тап — Домовик пірнає за край, над ним з'являється бульбашка, і його витягують
 // за ковпак на верхній край: ковпак тягнеться, тіло впирається, вискакує, сідає й бовтає
-// ногами — і люб'язно підказує, що робити далі. Тап поза бульбашкою — ховається назад.
+// ногами — і люб'язно підказує, що робити далі. Хрестик, тап поза бульбашкою чи Esc — ховається назад.
 //
 // Крок задає екран через useHelper(...): ключ, текст, тон і кнопка дії. Новий ключ один раз
 // розкриває бульбашку сам, щоб новий крок не пропустили; далі — лише за тапом.
@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "./i18n";
+import { Icon } from "./icons";
 import { MascotArt } from "./mascot";
 
 export type HelperStep = {
@@ -71,7 +72,7 @@ function markSeen(key: string): boolean {
   return false;
 }
 
-/** in — сидить за поличкою; out — витягнули, говорить; back — щойно сховався (анімація назад). */
+/** in — сидить за краєм; out — витягнули, говорить; back — щойно сховався (анімація назад). */
 type Phase = "in" | "out" | "back";
 
 const AUTO_OPEN_MS = 700;
@@ -99,8 +100,16 @@ export function Helper() {
     return () => window.clearTimeout(timer);
   }, [key]);
 
-  if (!step) return null;
   const out = phase === "out";
+  // Esc теж ховає бульбашку.
+  useEffect(() => {
+    if (!out) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPhase("back");
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [out]);
+
+  if (!step) return null;
   const hide = () => setPhase("back");
 
   return createPortal(
@@ -114,7 +123,12 @@ export function Helper() {
                 <MascotArt pose="wave" appear={false} sit />
               </span>
             </span>
-            <span className="now-label">{t("now_label")}</span>
+            <div className="helper-head">
+              <span className="now-label">{t("now_label")}</span>
+              <button type="button" className="icon-button" aria-label={t("helper_close")} onClick={hide}>
+                <Icon name="close" size={18} />
+              </button>
+            </div>
             <p className="helper-text">{step.text}</p>
             {step.button && (
               <button
@@ -141,7 +155,6 @@ export function Helper() {
               <MascotArt pose="wave" appear={false} />
             </span>
           </span>
-          <span className="helper-ledge" />
         </button>
       </div>
     </>,

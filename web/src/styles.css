@@ -2,6 +2,8 @@
    Своя світла тема, не залежить від теми Telegram. Акценти — зелений домовика. */
 
 :root {
+  /* висота нижньої панелі розділів без safe-area (.page-tabs); з-за неї визирає Домовик */
+  --page-tabs-h: 71px;
   /* шрифти: Unbounded — лише логотип «Домовик», заголовки — Rubik, текст — Manrope */
   --font-logo: Unbounded, Rubik, sans-serif;
   --font-head: Rubik, Manrope, sans-serif;
@@ -5386,27 +5388,29 @@ a.button {
 
 /* --------------------------------------------- Домовик-підказка «що робити зараз» */
 
-/* Згорнутий: з-за полички визирає ковпак і махає піднята рука. Тап — Домовик пірнає,
-   з'являється бульбашка, і його витягують за ковпак на її край: сідає, бовтає ногами
-   й люб'язно підказує. Розмітка — web/src/helper.tsx. */
+/* Згорнутий: з-за нижньої панелі сторінки (а де її немає — з-за нижнього краю екрана)
+   визирає лише ковпак. Тап — Домовик пірнає, з'являється бульбашка, і його витягують
+   за ковпак на її край: сідає, бовтає ногами й люб'язно підказує. Розмітка — web/src/helper.tsx. */
 .helper {
+  --helper-edge: env(safe-area-inset-bottom);
   position: fixed;
   right: max(18px, calc(50% - 262px));
-  bottom: calc(12px + env(safe-area-inset-bottom));
+  bottom: var(--helper-edge);
   z-index: 41;
 }
 
+/* Є нижня панель — ховається за її верхнім краєм. */
 :root:has(.app.with-tabs) .helper {
-  bottom: calc(78px + env(safe-area-inset-bottom));
+  --helper-edge: calc(var(--page-tabs-h) + env(safe-area-inset-bottom));
 }
 
 /* Домовик не затуляє кінця сторінки. */
 :root:has(.helper) .screen {
-  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  padding-bottom: calc(64px + env(safe-area-inset-bottom));
 }
 
 :root:has(.helper) .app.with-tabs .screen {
-  padding-bottom: calc(160px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--page-tabs-h) + 64px + env(safe-area-inset-bottom));
 }
 
 .helper-backdrop {
@@ -5418,8 +5422,8 @@ a.button {
 .helper-gnome {
   position: relative;
   display: block;
-  width: 92px;
-  height: 100px;
+  width: 72px;
+  height: 46px;
   padding: 0;
   border: 0;
   background: none;
@@ -5427,21 +5431,23 @@ a.button {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Усе, що нижче середини полички, сховано: там Домовик сидить, поки не кличуть. */
+/* Усе, що нижче краю, сховано: там Домовик сидить, поки не кличуть. */
 .helper-clip {
   position: absolute;
-  inset: -240px -60px 12px;
+  inset: -240px -60px 0;
   overflow: hidden;
   pointer-events: none;
 }
 
+/* Видно лише ковпак зі смугою: очі під ним, обличчя за краєм. */
 .helper-pull {
   position: absolute;
   bottom: 0;
   left: 60px;
   width: 92px;
   height: 92px;
-  transform: translateY(34%);
+  margin-left: -10px;
+  transform: translateY(52%);
 }
 
 .helper-pull .m {
@@ -5450,15 +5456,10 @@ a.button {
   height: 100%;
 }
 
-.helper-ledge {
-  position: absolute;
-  bottom: 4px;
-  left: 2px;
-  width: 88px;
-  height: 16px;
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
+/* Поки сховався, рук не видно й не махає. */
+.helper-pull .m-arm-r,
+.helper-pull .m-wave-lines {
+  display: none;
 }
 
 /* Чекаємо дії — світиться помпон на кінчику ковпака. */
@@ -5478,56 +5479,12 @@ a.button {
   }
 }
 
-/* Поки сидить за поличкою, рука піднята вище, ніж зазвичай, щоб її було видно
-   поруч із ковпаком, і махає частіше; жовті риски махання — над нею. */
-.helper:not(.is-out) .m-arm-r {
-  animation: helper-peek-wave 3.2s ease-in-out 0.9s infinite;
-  transform: translate(-2px, -42px) rotate(4deg);
-}
-
-.helper:not(.is-out) .m-wave-lines {
-  animation: helper-peek-lines 3.2s ease-in-out 0.9s infinite;
-  transform: translate(2px, -46px);
-  stroke-width: 5;
-}
-
-@keyframes helper-peek-wave {
-  0%,
-  60%,
-  100% {
-    transform: translate(-2px, -42px) rotate(4deg);
-  }
-  10%,
-  30% {
-    transform: translate(-2px, -42px) rotate(-10deg);
-  }
-  20%,
-  40% {
-    transform: translate(-2px, -42px) rotate(12deg);
-  }
-  50% {
-    transform: translate(-2px, -42px) rotate(0deg);
-  }
-}
-
-@keyframes helper-peek-lines {
-  0%,
-  62%,
-  100% {
-    opacity: 0;
-  }
-  8%,
-  48% {
-    opacity: 1;
-  }
-}
-
-/* Новий крок: ковпак визирає з-за полички. */
+/* Новий крок: ковпак визирає з-за краю. */
 .helper.is-in .helper-pull {
   animation: helper-peek 0.6s cubic-bezier(0.3, 1.4, 0.5, 1) 0.25s both;
 }
 
-/* Сховався з бульбашки — ковпак знову визирає з-за полички. */
+/* Сховався з бульбашки — ковпак знову визирає. */
 .helper.is-back .helper-pull {
   animation: helper-peek 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
@@ -5537,35 +5494,30 @@ a.button {
     transform: translateY(100%);
   }
   to {
-    transform: translateY(34%);
+    transform: translateY(52%);
   }
 }
 
-/* Тап: Домовик пірнає за поличку, а виринає вже на верхньому краю бульбашки. */
+/* Тап: Домовик пірнає за край, а виринає вже на верхньому краю бульбашки. */
 .helper.is-out .helper-pull {
   animation: helper-duck 0.22s ease-in both;
   transform: translateY(100%);
 }
 
-.helper.is-out .helper-ledge {
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
 @keyframes helper-duck {
   from {
-    transform: translateY(34%);
+    transform: translateY(52%);
   }
   to {
     transform: translateY(100%);
   }
 }
 
-/* Бульбашка в куті, на місці полички; Домовик сидить на її верхньому краю. */
+/* Бульбашка в куті, над краєм; Домовик сидить на її верхньому краю. */
 .helper-bubble {
   position: absolute;
   right: -10px;
-  bottom: -4px;
+  bottom: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -5595,6 +5547,21 @@ a.button {
   color: var(--amber-700);
 }
 
+/* Підпис і хрестик в одному рядку; Домовик сидить між ними, ноги не чіпають хрестика. */
+.helper-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -8px -10px -6px 0;
+}
+
+.helper-head .icon-button {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  color: var(--text-2);
+}
+
 .helper-text {
   margin: 0;
   font-weight: 600;
@@ -5610,7 +5577,7 @@ a.button {
 .helper-seat {
   position: absolute;
   top: -70px;
-  right: 20px;
+  right: 52px;
   width: 84px;
   height: 70px;
   pointer-events: none;
