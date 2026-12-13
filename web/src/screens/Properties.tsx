@@ -35,6 +35,7 @@ import {
   Ring,
   roomsText,
   Screen,
+  toast,
   useStoredTab,
   type PageTab,
 } from "../ui";
@@ -170,7 +171,7 @@ export function PropertyList({
                 </>
               )
             }
-            right={lease && lease.unread > 0 ? <span className="count">{lease.unread}</span> : p.completeness && <Ring percent={p.completeness.percent} size={44} />}
+            right={lease && lease.unread > 0 ? <span className="count">{lease.unread}</span> : p.completeness && <Ring percent={p.completeness.percent} size={44} warn={!p.completeness.publishable} />}
             onClick={() => onOpen(p.id)}
           />
         );
@@ -1111,6 +1112,22 @@ export function OwnershipScreen({ id, webApp, onBack }: { id: string; webApp: We
     await run(() => api.uploadDocument(id, blob, file.name || "document.pdf"));
   }
 
+  // Окремого екрана «надіслано» немає: тост із галочкою й назад до квартири,
+  // де картка власності вже показує «на перевірці».
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.submitOwnership(id);
+      toast(t("own_submitted_toast"));
+      onBack();
+    } catch (e) {
+      setError(errorText(e));
+      load();
+      setBusy(false);
+    }
+  }
+
   if (!prop || !own) {
     return (
       <Screen onBack={onBack}>
@@ -1177,7 +1194,7 @@ export function OwnershipScreen({ id, webApp, onBack }: { id: string; webApp: We
             </button>
             <p className="hint small">{t("own_file_limits", { mb: String(own.max_document_mb) })}</p>
             {draftDocs.length > 0 && (
-              <button className="button" disabled={busy} onClick={() => run(() => api.submitOwnership(id))}>
+              <button className="button" disabled={busy} onClick={() => void submit()}>
                 <Icon name="send" size={20} />
                 {t("own_submit")}
               </button>

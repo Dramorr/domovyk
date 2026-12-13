@@ -17,6 +17,7 @@
   --amber: #f2a93b;
   --amber-100: #fdecc9;
   --amber-700: #8a5a0c;
+  --on-amber: #1e4d3b; /* текст на суцільному акценті */
 
   /* поверхні й текст */
   --bg: #f6f4ee;
@@ -210,7 +211,7 @@ button {
   padding: 0 5px;
   border-radius: 999px;
   background: var(--amber);
-  color: var(--brand-ink);
+  color: var(--on-amber);
   font-size: 11px;
   font-weight: 800;
   line-height: 18px;
@@ -1213,7 +1214,7 @@ p {
   display: inline-block;
   font-size: 12px;
   font-weight: 700;
-  color: var(--brand-ink);
+  color: var(--on-amber);
   background: var(--amber);
   padding: 3px 10px;
   border-radius: 999px;
@@ -1392,16 +1393,12 @@ p {
   transition: stroke-dashoffset 0.4s ease;
 }
 
-.ring.low .ring-fill {
-  stroke: #d2a65a;
-}
-
-.ring.medium .ring-fill {
-  stroke: var(--amber);
-}
-
-.ring.high .ring-fill {
+.ring-fill {
   stroke: var(--brand);
+}
+
+.ring.warn .ring-fill {
+  stroke: var(--amber);
 }
 
 .ring text {
@@ -2065,7 +2062,7 @@ ul.plain li {
   border: 4px solid var(--bg);
   border-radius: 50%;
   background: var(--amber);
-  color: var(--brand-ink);
+  color: var(--on-amber);
 }
 
 /* ---- Шлях з Домовиком на порожній головній ---- */
@@ -3707,6 +3704,13 @@ label.file-button {
   --brand-50: #eef4fa;
   --brand-ink: #2f5878;
   --on-brand: #ffffff;
+  /* Акцент «увага» — бузок замість бурштину: сусід синього на колі кольорів, тож
+     компонується з ним, і не плутається з червоною помилкою (кораловий плутався).
+     Змінні лишаються --amber*, щоб правила не розгалужувати за режимом. */
+  --amber: #8f7ccf;
+  --amber-100: #ebe6f8;
+  --amber-700: #4e3c94;
+  --on-amber: #1e1640; /* темний текст на суцільному бузку: 4,8:1 (білий дав би 3,5:1) */
 }
 
 /* Кнопка меню — більша ціль для пальця. */
@@ -5200,20 +5204,21 @@ a.button {
   margin: 0;
 }
 
-/* Важливе поле анкети без відповіді — бурштинова смужка зліва й мітка «важливо». */
+/* Важливе поле анкети без відповіді — смужка кольору режиму зліва й мітка «важливо».
+   Не бурштин: це підказка, а не тривога, і на синьому персикові плями лише заважали. */
 .field-important {
   position: relative;
   margin: 0 -10px 14px;
   padding: 8px 10px 2px;
-  border-left: 3px solid var(--amber);
+  border-left: 3px solid var(--brand-500);
   border-radius: 0 10px 10px 0;
-  background: rgb(242 169 59 / 8%);
+  background: var(--brand-50);
 }
 
 .field-important .need-tag {
   float: right;
   margin-left: 8px;
-  color: var(--amber-700);
+  color: var(--brand-ink);
   font-size: 12px;
   font-weight: 700;
 }
@@ -5328,4 +5333,53 @@ a.button {
 
 .own-badge.tone-info {
   color: var(--text-2);
+}
+
+/* ------------------------------------------------------------- тост */
+
+/* Коротке «готово» з галочкою зверху: внизу живуть таббар і MainButton Телеграма. */
+.toast {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: max-content;
+  max-width: min(520px, calc(100% - 32px));
+  padding: 12px 16px 12px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-weight: 600;
+  line-height: 1.35;
+  transform: translateX(-50%);
+  animation: toast-in 0.28s ease-out;
+}
+
+.toast-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
 }

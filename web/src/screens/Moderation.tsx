@@ -69,7 +69,7 @@ export function ModerationQueue({
               {q.owner.risk_signals > 0 && <Chip tone="bad">{t("mod_risk", { n: String(q.owner.risk_signals) })}</Chip>}
             </>
           }
-          right={q.property.completeness && <Ring percent={q.property.completeness.percent} size={44} />}
+          right={q.property.completeness && <Ring percent={q.property.completeness.percent} size={44} warn={!q.property.completeness.publishable} />}
           onClick={() => onOpen(q.verification_id)}
         />
       ))}

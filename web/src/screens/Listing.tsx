@@ -11,6 +11,7 @@ import { Chip, errorCode, errorText, formatAddress, formatDate, MascotTip, Scree
 import { IncomingApplications } from "./Applications";
 import { Chips } from "./Leases";
 import { ShowingsBlock } from "./Showings";
+import { MoneyInput } from "../money";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
@@ -225,7 +226,7 @@ export function ListingScreen({
           <h2>{t("lst_terms")}</h2>
           <label className="field">
             {t("lst_price")}
-            <input className="input" inputMode="numeric" value={form.price} maxLength={9} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+            <MoneyInput value={form.price} onChange={(price) => setForm({ ...form, price })} />
           </label>
           <div className="field">
             {t("lst_utilities")}
@@ -239,7 +240,7 @@ export function ListingScreen({
           <div className="pair">
             <label className="field">
               {t("lst_deposit")}
-              <input className="input" inputMode="numeric" value={form.deposit} maxLength={9} onChange={(e) => setForm({ ...form, deposit: e.target.value })} />
+              <MoneyInput value={form.deposit} onChange={(deposit) => setForm({ ...form, deposit })} />
             </label>
             <label className="field">
               {t("lst_term")}

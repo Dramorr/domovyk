@@ -20,6 +20,7 @@ import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
 import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, PathSteps, Screen } from "../ui";
+import { MoneyInput } from "../money";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -570,13 +571,7 @@ export function LeaseForm({
         <section className="card">
           <label className="field">
             {t("ls_rent")}
-            <input
-              className="input"
-              inputMode="numeric"
-              value={f.rent}
-              placeholder="15000"
-              onChange={(e) => set({ rent: e.target.value.replace(/\D/g, "") })}
-            />
+            <MoneyInput value={f.rent} placeholder="15 000" onChange={(rent) => set({ rent })} />
           </label>
           <p className="field">{t("ls_due_day")}</p>
           <Segmented<number> name={t("ls_due_day")} value={f.dueDay} options={[1, 5, 10, 15, 20, 25]} label={String} onChange={(n) => set({ dueDay: n })} />
@@ -591,7 +586,7 @@ export function LeaseForm({
           {f.depositMode === "custom" && (
             <label className="field">
               {t("ls_deposit_sum")}
-              <input className="input" inputMode="numeric" value={f.deposit} onChange={(e) => set({ deposit: e.target.value.replace(/\D/g, "") })} />
+              <MoneyInput value={f.deposit} onChange={(deposit) => set({ deposit })} />
             </label>
           )}
         </section>

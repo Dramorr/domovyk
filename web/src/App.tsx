@@ -18,7 +18,7 @@ import { PropertyProfile } from "./screens/PropertyProfile";
 import { NewProperty, OwnershipScreen, PropertyCard, PropertyList } from "./screens/Properties";
 import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
 import { MascotArt } from "./mascot";
-import { errorText, Mascot, type Mode, NavContext, Screen, type Tab } from "./ui";
+import { errorText, Mascot, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
 
 type State =
   | { kind: "loading" }
@@ -520,7 +520,12 @@ export function App() {
       break;
   }
 
-  return <NavContext.Provider value={nav}>{screen}</NavContext.Provider>;
+  return (
+    <NavContext.Provider value={nav}>
+      {screen}
+      <Toaster />
+    </NavContext.Provider>
+  );
 }
 
 function Hero({ user }: { user: User }) {

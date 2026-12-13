@@ -9,6 +9,7 @@ import { Icon } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
 import { Chip, errorText, formatDate, formatDateTime, Sheet } from "../ui";
 import { PdfViewer } from "./PdfViewer";
+import { MoneyInput } from "../money";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -95,7 +96,7 @@ function UtilitySheet({
             </div>
             <label className="field">
               {t("pay_util_amount")}
-              <input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <MoneyInput decimals value={amount} onChange={setAmount} />
             </label>
             <label className="field">
               {t("pay_util_due")}
@@ -251,7 +252,7 @@ function PaySheet({
           <section className="card">
             <label className="field">
               {t("pay_paid_amount")}
-              <input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(",", "."))} />
+              <MoneyInput decimals value={amount} onChange={setAmount} />
             </label>
             {!cashOnly && (
               <label className={`button file-button${busy ? " disabled" : ""}`}>

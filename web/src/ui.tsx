@@ -437,6 +437,43 @@ export function MascotTip({ children, tone = "default" }: { children: ReactNode;
   );
 }
 
+// ------------------------------------------------------------- тост
+
+/** Коротке підтвердження з галочкою поверх екрана, без окремої сторінки «готово».
+ *  Живе поза стеком екранів: можна показати й одразу повернутися назад. */
+type ToastMsg = { id: number; text: string };
+let toastListener: ((m: ToastMsg) => void) | null = null;
+let toastSeq = 0;
+
+export function toast(text: string): void {
+  toastListener?.({ id: ++toastSeq, text });
+}
+
+export function Toaster() {
+  const [msg, setMsg] = useState<ToastMsg | null>(null);
+  useEffect(() => {
+    toastListener = setMsg;
+    return () => {
+      toastListener = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!msg) return;
+    const timer = window.setTimeout(() => setMsg(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [msg]);
+  if (!msg) return null;
+  return createPortal(
+    <div key={msg.id} className="toast" role="status" aria-live="polite" onClick={() => setMsg(null)}>
+      <span className="toast-check">
+        <Icon name="check" size={20} />
+      </span>
+      <span>{msg.text}</span>
+    </div>,
+    document.body,
+  );
+}
+
 /** Шлях з Домовиком на порожній головній: усі етапи оренди, поточний — підсвічений.
  *  Показує, що застосунок потрібен і після пошуку (ADR 0023: одне коло життя). */
 export function PathSteps({
@@ -567,12 +604,13 @@ export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone
   return <span className={`chip-status ${tone}`}>{children}</span>;
 }
 
-export function Ring({ percent, size = 56 }: { percent: number; size?: number }) {
+/** Кільце заповненості. Колір режиму; бурштин (`warn`) — лише коли ще не вистачає до порогу
+ *  публікації: «увага» має означати дію, а не просто неповну анкету. */
+export function Ring({ percent, size = 56, warn = false }: { percent: number; size?: number; warn?: boolean }) {
   const r = 22;
   const c = 2 * Math.PI * r;
-  const level = percent >= 75 ? "high" : percent >= 40 ? "medium" : "low";
   return (
-    <svg className={`ring ${level}`} width={size} height={size} viewBox="0 0 52 52" role="img" aria-label={`${percent}%`}>
+    <svg className={`ring${warn ? " warn" : ""}`} width={size} height={size} viewBox="0 0 52 52" role="img" aria-label={`${percent}%`}>
       <circle className="ring-track" cx="26" cy="26" r={r} />
       <circle
         className="ring-fill"

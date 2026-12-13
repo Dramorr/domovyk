@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Photo, type Property, type PropertyDetails } from "../api/client";
 import { Icon } from "../icons";
 import { t, type TextKey } from "../i18n";
+import { MoneyInput } from "../money";
 import { PROFILE_SECTIONS, type FieldSpec } from "../profileSpec";
 import { PHOTO_MAX, PhotoManager } from "./Photos";
 import type { WebApp } from "../telegram";
@@ -24,7 +25,7 @@ export function CompletenessBar({ p }: { p: Property }) {
   if (!c) return null;
   return (
     <div className="completeness">
-      <Ring percent={c.percent} />
+      <Ring percent={c.percent} warn={!c.publishable} />
       <div className="completeness-text">
         <strong>{label(`pf_level_${c.level}`)}</strong>
         <span className="hint small">{t("pf_answered", { n: String(c.answered), total: String(c.total) })}</span>
@@ -125,6 +126,19 @@ function FieldInput({ spec, value, onChange }: { spec: FieldSpec; value: unknown
       );
     case "int":
     case "decimal":
+      // Суми в гривнях (комуналка) — з пробілами між тисячами, як і всі ціни.
+      if (spec.kind === "int" && spec.key.endsWith("_uah")) {
+        return (
+          <label className="field">
+            {name}
+            <MoneyInput
+              maxDigits={6}
+              value={value === null || value === undefined ? "" : String(value)}
+              onChange={(raw) => onChange(raw ? Number(raw) : null)}
+            />
+          </label>
+        );
+      }
       return (
         <label className="field">
           {name}

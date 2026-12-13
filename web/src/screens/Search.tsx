@@ -13,6 +13,7 @@ import { type WebApp } from "../telegram";
 import { Chip, EmptyState, errorText, Fold, formatAddress, formatDate, MascotTip, roomsText, Screen } from "../ui";
 import { ApplicationChip, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
+import { MoneyInput } from "../money";
 
 const OPEN_APP: Application["status"][] = ["pending", "approved", "showing_scheduled"];
 
@@ -316,11 +317,11 @@ export function SearchScreen({
           <div className="pair">
             <label className="field">
               {t("src_price_min")}
-              <input className="input" inputMode="numeric" maxLength={9} value={filter.price_min ?? ""} onChange={(e) => patch({ price_min: numOrNull(e.target.value) })} />
+              <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
             </label>
             <label className="field">
               {t("src_price_max")}
-              <input className="input" inputMode="numeric" maxLength={9} value={filter.price_max ?? ""} onChange={(e) => patch({ price_max: numOrNull(e.target.value) })} />
+              <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
             </label>
           </div>
         </Fold>
