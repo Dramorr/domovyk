@@ -20,6 +20,7 @@ class NotificationType(StrEnum):
     MODERATION_ALERT = "moderation_alert"  # підозріла дія — перевірити одразу
     OWNERSHIP_VERIFIED = "ownership_verified"
     OWNERSHIP_REJECTED = "ownership_rejected"
+    PROPERTY_CLOSED = "property_closed"  # неперевірений об'єкт прибрано (ADR 0024)
     CHAT_MESSAGE = "chat_message"
     LEASE_UPDATE = "lease_update"  # приєднався орендар, погоджено умови, прохання змін тощо
     PAYMENT = "payment"  # нагадування про оплату, «оплатив», підтвердження (M5)

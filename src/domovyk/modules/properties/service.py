@@ -11,7 +11,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import PurePath
 
 from domovyk.adapters.geocoder.base import Geocoder, GeocoderError
@@ -128,6 +128,9 @@ class PropertiesConfig:
     max_photo_bytes: int = 15 * 1024 * 1024
     # Ті самі фото в чужому об'єкті (FR-LST-5): відстань Геммінга між pHash, біт.
     photo_twin_max_distance: int = 6
+    # Неперевірений (чи відхилений) об'єкт без нових документів стільки днів —
+    # прибираємо, щоб ніхто не тримав чужу адресу (ADR 0024).
+    unverified_ttl_days: int = 7
 
 
 class PropertiesService:
@@ -231,7 +234,8 @@ class PropertiesService:
         *,
         source: EventSource = EventSource.MINI_APP,
     ) -> PropertyOut:
-        """PRP-NEW (FR-PRP-1..3). Дубль адреси блокує створення й дає сигнал модератору."""
+        """PRP-NEW (FR-PRP-1..3). Адресу тримає лише підтверджена власність (ADR 0024):
+        чужий неперевірений об'єкт не заважає, а дубль підтвердженої — блок і сигнал модератору."""
         user = await self.require_owner_account(telegram_uid)
         city = (await self._active_city(data.address.city_code)).code
         street = clean_street(data.address.street)
@@ -253,11 +257,12 @@ class PropertiesService:
             repo = self._repo(tx)
             building_id = await repo.find_building(key)
             if building_id is not None:
-                existing = await repo.find_property_at(building_id, apartment_norm)
-                if existing is not None:
-                    if existing[1] == user.id:
-                        raise PropertyAlreadyYours("Цей об'єкт уже є у твоєму списку")
-                    duplicate_of = existing[0]
+                claims = await repo.claims_at(building_id, apartment_norm)
+                if any(c.owner_user_id == user.id for c in claims):
+                    raise PropertyAlreadyYours("Цей об'єкт уже є у твоєму списку")
+                verified = [c for c in claims if c.ownership_status is OwnershipStatus.VERIFIED]
+                if verified:
+                    duplicate_of = verified[0].property_id
             if duplicate_of is None:
                 if building_id is None:
                     building_id = await repo.create_building(
@@ -295,7 +300,7 @@ class PropertiesService:
                 )
                 return await self._must_get(repo, property_id)
 
-        # Дубль чужої адреси: факт пишемо як доказ і одразу кличемо модераторів —
+        # Дубль чужої підтвердженої адреси: факт пишемо як доказ і одразу кличемо модераторів —
         # підозрілий акаунт перевіряють негайно, а не чекають накопичення сигналів.
         staff = await self._users.staff_ids()
         async with self._tx.begin() as tx:
@@ -652,6 +657,7 @@ class PropertiesService:
                     decided_at=now,
                 )
             await repo.set_ownership(property_id, OwnershipStatus.VERIFIED, now)
+            files = await self._close_rivals(tx, repo, prop, user.id)
             await self._moderation.audit(
                 tx, user.id, AuditAction.OWNERSHIP_DEV_BYPASS, "property", str(property_id)
             )
@@ -662,7 +668,10 @@ class PropertiesService:
                 source=EventSource.MINI_APP,
                 props={"dev_bypass": True},
             )
-            return await self._ownership_out(repo, await self._must_get(repo, property_id))
+            out = await self._ownership_out(repo, await self._must_get(repo, property_id))
+        for key in files:
+            await self._delete_file(key)
+        return out
 
     # ---------------------------------------------------- власність: модератор
 
@@ -689,6 +698,7 @@ class PropertiesService:
                         owner=await self._owner_summary(tx, repo, row.user_id),
                         submitted_at=row.submitted_at,
                         documents_count=row.documents_count,
+                        rival_claims=len(await repo.rival_claims(prop.id)),
                     )
                 )
             return items
@@ -748,6 +758,7 @@ class PropertiesService:
                 owner_name_in_doc=owner_name,
             )
             await repo.set_ownership(prop.id, OwnershipStatus.VERIFIED, now)
+            files = await self._close_rivals(tx, repo, prop, staff.id)
             await self._moderation.audit(
                 tx,
                 staff.id,
@@ -766,7 +777,10 @@ class PropertiesService:
                 _address_payload(prop),
                 dedupe_key=f"ownership_verified:{v.id}",
             )
-            return await self._case(tx, repo, v.id)
+            case = await self._case(tx, repo, v.id)
+        for key in files:
+            await self._delete_file(key)
+        return case
 
     async def reject(
         self, telegram_uid: int, verification_id: uuid.UUID, reason: str
@@ -808,6 +822,31 @@ class PropertiesService:
             return await self._case(tx, repo, v.id)
 
     # ------------------------------------------------------------------ воркер
+
+    async def expire_unverified(self) -> int:
+        """ADR 0024: об'єкт без поданих документів N днів — прибираємо й кажемо власнику.
+
+        Неперевірений рахуємо від створення, відхилений — від рішення модератора.
+        Ті, що чекають на модератора (pending), не чіпаємо.
+        """
+        now = self._clock.now()
+        cutoff = now - timedelta(days=self._config.unverified_ttl_days)
+        async with self._tx.begin() as tx:
+            ids = await self._repo(tx).stale_unverified(cutoff)
+        closed = 0
+        for property_id in ids:
+            async with self._tx.begin() as tx:
+                repo = self._repo(tx)
+                prop = await repo.get_property(property_id)
+                if prop is None or prop.ownership_status not in _CLOSABLE:
+                    continue
+                files = await self._close(
+                    tx, repo, prop, None, reason="expired", days=self._config.unverified_ttl_days
+                )
+            for key in files:
+                await self._delete_file(key)
+            closed += 1
+        return closed
 
     async def purge_documents(self) -> int:
         """FR-PRP-4, п. 4: файли видаляються через N днів після рішення."""
@@ -983,12 +1022,77 @@ class PropertiesService:
         if v.user_id == staff.id and not self._config.allow_self_review:
             raise PermissionDenied("Не можна перевіряти власний об'єкт")
 
+    def _expires_at(self, prop: PropertyOut, current: VerificationOut | None) -> datetime | None:
+        """Коли неперевірений об'єкт приберемо (ADR 0024); None — поки чекає модератора."""
+        ttl = timedelta(days=self._config.unverified_ttl_days)
+        if prop.ownership_status is OwnershipStatus.UNVERIFIED:
+            return prop.created_at + ttl
+        if prop.ownership_status is OwnershipStatus.REJECTED:
+            decided = current.decided_at if current is not None else None
+            return (decided or prop.created_at) + ttl
+        return None
+
+    async def _close_rivals(
+        self, tx: Tx, repo: PropertiesRepository, prop: PropertyOut, actor_id: uuid.UUID
+    ) -> list[str]:
+        """Власність підтверджено — інші заявки на ту саму адресу знімаємо (ADR 0024).
+
+        Повертає ключі файлів: їх видаляють після транзакції.
+        """
+        rivals = await repo.rival_claims(prop.id)
+        if any(r.ownership_status is OwnershipStatus.VERIFIED for r in rivals):
+            raise Conflict("Цю адресу вже підтвердив інший власник", field="ownership")
+        files: list[str] = []
+        for rival in rivals:
+            other = await repo.get_property(rival.property_id)
+            if other is not None:
+                files += await self._close(tx, repo, other, actor_id, reason="claimed")
+        return files
+
+    async def _close(
+        self,
+        tx: Tx,
+        repo: PropertiesRepository,
+        prop: PropertyOut,
+        actor_id: uuid.UUID | None,
+        *,
+        reason: str,
+        days: int | None = None,
+    ) -> list[str]:
+        """Прибрати неперевірений об'єкт системою: без оренд і оголошень він порожній.
+
+        Слід — в audit_log (ID і причина), власнику — сповіщення з адресою (це його об'єкт).
+        """
+        files = [d.storage_key for d in await repo.all_documents_of_property(prop.id)]
+        files += [p.storage_key for p in await repo.list_photos(prop.id)]
+        await repo.delete_property(prop.id)
+        await self._moderation.audit(
+            tx,
+            actor_id,
+            AuditAction.PROPERTY_CLOSE,
+            "property",
+            str(prop.id),
+            {"reason": reason, "ownership_status": prop.ownership_status.value},
+        )
+        payload: dict[str, str | int | None] = {**_address_payload(prop), "reason": reason}
+        if days is not None:
+            payload["days"] = days
+        await self._notifications.enqueue(
+            tx,
+            prop.owner_user_id,
+            NotificationType.PROPERTY_CLOSED,
+            payload,
+            dedupe_key=f"property_closed:{prop.id}",
+        )
+        return files
+
     async def _ownership_out(self, repo: PropertiesRepository, prop: PropertyOut) -> OwnershipOut:
         current = await repo.open_verification(prop.id) or await repo.latest_verification(prop.id)
         return OwnershipOut(
             property_id=prop.id,
             ownership_status=prop.ownership_status,
             verification=current,
+            expires_at=self._expires_at(prop, current),
             dev_bypass_available=self._config.dev_skip_ownership_check,
             max_documents=self._config.max_documents,
             max_document_mb=self._config.max_document_bytes // (1024 * 1024),
@@ -1016,6 +1120,7 @@ class PropertiesService:
             verification=v,
             property=await self._must_get(repo, v.property_id),
             owner=await self._owner_summary(tx, repo, v.user_id),
+            rival_claims=len(await repo.rival_claims(v.property_id)),
         )
 
     async def _delete_file(self, key: str) -> None:
@@ -1057,6 +1162,10 @@ def _safe_filename(filename: str) -> str:
     if len(name) > 100:
         name = name[:96] + ".pdf"
     return name
+
+
+# Що система може прибрати сама: лише без підтвердженої власності й не в черзі модератора.
+_CLOSABLE = frozenset({OwnershipStatus.UNVERIFIED, OwnershipStatus.REJECTED})
 
 
 def _address_payload(prop: PropertyOut) -> dict[str, str | None]:

@@ -84,6 +84,15 @@ class StoredPhoto:
 
 
 @dataclass(frozen=True)
+class AddressClaim:
+    """Живий об'єкт на адресі: хто на неї претендує і чи підтвердив власність (ADR 0024)."""
+
+    property_id: uuid.UUID
+    owner_user_id: uuid.UUID
+    ownership_status: OwnershipStatus
+
+
+@dataclass(frozen=True)
 class PendingRow:
     verification_id: uuid.UUID
     property_id: uuid.UUID
@@ -105,9 +114,19 @@ class PropertiesRepository(Protocol):
     ) -> dict[uuid.UUID, uuid.UUID]: ...
     async def find_building(self, normalized_key: str) -> uuid.UUID | None: ...
     async def create_building(self, building: NewBuilding) -> uuid.UUID: ...
-    async def find_property_at(
+    async def claims_at(
         self, building_id: uuid.UUID, apartment_norm: str | None
-    ) -> tuple[uuid.UUID, uuid.UUID] | None: ...
+    ) -> list[AddressClaim]:
+        """Усі живі об'єкти на цій адресі (неперевірених може бути кілька, ADR 0024)."""
+        ...
+
+    async def rival_claims(self, property_id: uuid.UUID) -> list[AddressClaim]:
+        """Інші живі об'єкти на тій самій адресі, що й цей."""
+        ...
+
+    async def stale_unverified(self, before: datetime) -> list[uuid.UUID]:
+        """Неперевірені, створені до `before`, і відхилені з рішенням до `before`."""
+        ...
 
     async def create_property(self, data: NewProperty) -> uuid.UUID: ...
     async def get_property(
@@ -319,19 +338,55 @@ class SqlPropertiesRepository:
 
     # -------------------------------------------------------------- об'єкти
 
-    async def find_property_at(
+    async def claims_at(
         self, building_id: uuid.UUID, apartment_norm: str | None
-    ) -> tuple[uuid.UUID, uuid.UUID] | None:
-        row = (
+    ) -> list[AddressClaim]:
+        rows = await self._s.execute(
+            select(PropertyRow.id, PropertyRow.owner_user_id, PropertyRow.ownership_status)
+            .where(
+                PropertyRow.building_id == building_id,
+                func.coalesce(PropertyRow.apartment_number_norm, "") == (apartment_norm or ""),
+                PropertyRow.archived_at.is_(None),
+            )
+            .order_by(PropertyRow.created_at)
+        )
+        return [AddressClaim(r[0], r[1], r[2]) for r in rows]
+
+    async def rival_claims(self, property_id: uuid.UUID) -> list[AddressClaim]:
+        me = (
             await self._s.execute(
-                select(PropertyRow.id, PropertyRow.owner_user_id).where(
-                    PropertyRow.building_id == building_id,
-                    func.coalesce(PropertyRow.apartment_number_norm, "") == (apartment_norm or ""),
-                    PropertyRow.archived_at.is_(None),
+                select(PropertyRow.building_id, PropertyRow.apartment_number_norm).where(
+                    PropertyRow.id == property_id
                 )
             )
         ).first()
-        return (row[0], row[1]) if row else None
+        if me is None:
+            return []
+        return [c for c in await self.claims_at(me[0], me[1]) if c.property_id != property_id]
+
+    async def stale_unverified(self, before: datetime) -> list[uuid.UUID]:
+        last_decision = (
+            select(func.max(VerificationRow.decided_at))
+            .where(
+                VerificationRow.property_id == PropertyRow.id,
+                VerificationRow.kind == OWNERSHIP_KIND,
+            )
+            .scalar_subquery()
+        )
+        rows = await self._s.scalars(
+            select(PropertyRow.id).where(
+                PropertyRow.archived_at.is_(None),
+                (
+                    (PropertyRow.ownership_status == OwnershipStatus.UNVERIFIED)
+                    & (PropertyRow.created_at < before)
+                )
+                | (
+                    (PropertyRow.ownership_status == OwnershipStatus.REJECTED)
+                    & (func.coalesce(last_decision, PropertyRow.created_at) < before)
+                ),
+            )
+        )
+        return list(rows)
 
     async def create_property(self, data: NewProperty) -> uuid.UUID:
         row = PropertyRow(

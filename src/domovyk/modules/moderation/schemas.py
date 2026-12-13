@@ -21,6 +21,7 @@ class AuditAction(StrEnum):
     OWNERSHIP_REJECT = "ownership.reject"
     OWNERSHIP_DEV_BYPASS = "ownership.dev_bypass"
     PROPERTY_DELETE = "property.delete"
+    PROPERTY_CLOSE = "property.close"  # система прибрала неперевірений об'єкт (ADR 0024)
     SIGNATURE_APPROVE = "signature.approve"
     SIGNATURE_REJECT = "signature.reject"
 

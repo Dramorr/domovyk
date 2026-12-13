@@ -61,8 +61,8 @@ async def test_full_ownership_cycle(
     prop = await s.properties.add_room(OWNER, prop.id, RoomIn(name="Кімната з балконом"))
     assert len(prop.units) == 2
 
-    with pytest.raises(DuplicateAddress):
-        await s.properties.create_property(OTHER, _flat(house="12"))
+    # ADR 0024: неперевірений об'єкт адресу не тримає — інший може заявити ту саму квартиру.
+    rival = await s.properties.create_property(OTHER, _flat(house="12"))
 
     await s.properties.upload_document(OWNER, prop.id, "довідка.pdf", PDF)
     await s.properties.upload_document(OWNER, prop.id, "довіреність.pdf", PDF)
@@ -76,12 +76,17 @@ async def test_full_ownership_cycle(
 
     case = await s.properties.approve(ADMIN_TG, vid, "Шевченко Тарас Григорович")
     assert case.property.ownership_status is OwnershipStatus.VERIFIED
+    # Підтвердили — заявку конкурента знято, а нова на ту саму адресу вже блокується.
+    assert [p.id for p in await s.properties.list_mine(OTHER)] == []
+    assert rival.id not in [p.id for p in await s.properties.list_mine(OWNER)]
+    with pytest.raises(DuplicateAddress):
+        await s.properties.create_property(OTHER, _flat(house="12"))
 
     notifier = FakeNotifier()
     sent = await s.notifications.send_pending(make_renderer("https://x.test/app/"), notifier)
-    # модератору — тривога про дубль адреси й черга, власнику — результат
-    assert sent == 3
-    assert {m.chat_id for m in notifier.messages} == {ADMIN_TG, OWNER}
+    # модератору — черга й тривога про дубль, власнику — результат, конкуренту — «прибрано»
+    assert sent == 4
+    assert {m.chat_id for m in notifier.messages} == {ADMIN_TG, OWNER, OTHER}
 
     # Стрічка (дзвіночок): власник бачить своє доставлене, після відкриття — прочитане.
     feed = await s.notifications.feed(OWNER)
@@ -114,6 +119,9 @@ async def test_full_ownership_cycle(
 
 async def test_db_constraints(services: Services, engine: AsyncEngine) -> None:
     await _user(services, OWNER)
+    await _user(services, OTHER)
+    other_user = await services.users.find_by_telegram(OTHER)
+    assert other_user is not None
     prop = await services.properties.create_property(OWNER, _flat())
     async with engine.connect() as conn:
         # Квартира без номера — CHECK.
@@ -140,6 +148,33 @@ async def test_db_constraints(services: Services, engine: AsyncEngine) -> None:
         await conn.execute(insert, {"u": prop.owner_user_id, "p": prop.id})
         with pytest.raises(IntegrityError):
             await conn.execute(insert, {"u": prop.owner_user_id, "p": prop.id})
+        await conn.rollback()
+        # ADR 0024: той самий власник на тій самій адресі двічі — унікальний індекс.
+        copy = text(
+            "INSERT INTO properties (owner_user_id, kind, building_id, apartment_number, "
+            "apartment_number_norm, rooms, ownership_status) "
+            "SELECT :owner, kind, building_id, apartment_number, apartment_number_norm, 1, "
+            "CAST(:status AS ownership_status) FROM properties WHERE id = :p"
+        )
+        with pytest.raises(IntegrityError):
+            await conn.execute(
+                copy, {"owner": prop.owner_user_id, "status": "unverified", "p": prop.id}
+            )
+        await conn.rollback()
+        # Чужий неперевірений на тій самій адресі — можна; дві підтверджені — ні.
+        other = other_user.id
+        await conn.execute(copy, {"owner": other, "status": "unverified", "p": prop.id})
+        await conn.execute(
+            text("UPDATE properties SET ownership_status = 'verified' WHERE id = :p"),
+            {"p": prop.id},
+        )
+        with pytest.raises(IntegrityError):
+            await conn.execute(
+                text(
+                    "UPDATE properties SET ownership_status = 'verified' WHERE owner_user_id = :o"
+                ),
+                {"o": other},
+            )
         await conn.rollback()
 
 

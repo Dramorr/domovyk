@@ -245,6 +245,8 @@ class OwnershipOut(BaseModel):
     ownership_status: OwnershipStatus
     # Відкрита (draft/pending) або остання вирішена перевірка.
     verification: VerificationOut | None
+    # Коли об'єкт приберуть, якщо не надіслати документи (ADR 0024); None — не приберуть.
+    expires_at: datetime | None = None
     dev_bypass_available: bool
     max_documents: int
     max_document_mb: int
@@ -266,12 +268,15 @@ class QueueItem(BaseModel):
     owner: OwnerSummary
     submitted_at: datetime | None
     documents_count: int
+    # Інші живі заявки на ту саму адресу: модератор вирішує, чия квартира (ADR 0024).
+    rival_claims: int = 0
 
 
 class VerificationCase(BaseModel):
     verification: VerificationOut
     property: PropertyOut
     owner: OwnerSummary
+    rival_claims: int = 0
 
 
 class PhotoOut(BaseModel):

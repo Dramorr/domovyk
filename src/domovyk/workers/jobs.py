@@ -30,6 +30,9 @@ async def purge_ownership_documents(services: Services) -> int:
     leases = await services.leases.purge_cancelled()  # FR-LSE-9
     if leases:
         log.info("Видалено скасованих оренд: %s", leases)
+    closed = await services.properties.expire_unverified()  # ADR 0024
+    if closed:
+        log.info("Прибрано неперевірених об'єктів: %s", closed)
     purged = await services.properties.purge_documents()
     if purged:
         log.info("Видалено документів власності: %s", purged)

@@ -3440,6 +3440,8 @@ export interface components {
         OwnershipOut: {
             /** Dev Bypass Available */
             dev_bypass_available: boolean;
+            /** Expires At */
+            expires_at?: string | null;
             /** Max Document Mb */
             max_document_mb: number;
             /** Max Documents */
@@ -4011,6 +4013,11 @@ export interface components {
             documents_count: number;
             owner: components["schemas"]["OwnerSummary"];
             property: components["schemas"]["PropertyOut"];
+            /**
+             * Rival Claims
+             * @default 0
+             */
+            rival_claims: number;
             /** Submitted At */
             submitted_at: string | null;
             /**
@@ -4691,6 +4698,11 @@ export interface components {
         VerificationCase: {
             owner: components["schemas"]["OwnerSummary"];
             property: components["schemas"]["PropertyOut"];
+            /**
+             * Rival Claims
+             * @default 0
+             */
+            rival_claims: number;
             verification: components["schemas"]["VerificationOut"];
         };
         /** VerificationOut */

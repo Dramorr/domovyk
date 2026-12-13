@@ -210,8 +210,13 @@ CREATE TABLE properties (
     updated_at              timestamptz NOT NULL DEFAULT now(),
     CHECK (kind = 'house' OR apartment_number_norm IS NOT NULL)
 );
+-- Адресу тримає лише підтверджена власність: неперевірених заявок на одну адресу
+-- може бути кілька, модератор вирішує, чия квартира (ADR 0024).
 CREATE UNIQUE INDEX uq_property_address
     ON properties(building_id, COALESCE(apartment_number_norm, ''))
+    WHERE archived_at IS NULL AND ownership_status = 'verified';
+CREATE UNIQUE INDEX uq_property_owner_address
+    ON properties(owner_user_id, building_id, COALESCE(apartment_number_norm, ''))
     WHERE archived_at IS NULL;
 CREATE INDEX idx_properties_owner ON properties(owner_user_id);
 CREATE TRIGGER trg_properties_updated BEFORE UPDATE ON properties

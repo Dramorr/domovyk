@@ -191,6 +191,16 @@ def make_renderer(base_url: str) -> Renderer:
                     uk.NOTIFY_OWNERSHIP_VERIFIED.format(address=format_address(p)),
                     property_button(p),
                 )
+            case NotificationType.PROPERTY_CLOSED:
+                # Об'єкта вже немає — без кнопки.
+                template = (
+                    uk.NOTIFY_PROPERTY_CLOSED_CLAIMED
+                    if p.get("reason") == "claimed"
+                    else uk.NOTIFY_PROPERTY_CLOSED_EXPIRED
+                )
+                return RenderedMessage(
+                    template.format(address=format_address(p), days=int(p.get("days") or 0))
+                )
             case NotificationType.OWNERSHIP_REJECTED:
                 return RenderedMessage(
                     uk.NOTIFY_OWNERSHIP_REJECTED.format(

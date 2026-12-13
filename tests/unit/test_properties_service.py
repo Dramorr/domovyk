@@ -119,12 +119,26 @@ async def test_only_active_cities(env: tuple[Services, FakeDb]) -> None:
     assert [c.code for c in await s.properties.cities()] == ["lviv", "kyiv"]
 
 
-async def test_duplicate_address_of_other_owner_gives_risk_signal(
+async def test_unverified_claim_does_not_hold_address(env: tuple[Services, FakeDb]) -> None:
+    """ADR 0024: чужий неперевірений об'єкт на адресі не заважає — без сигналу й тривоги."""
+    s, db = env
+    first = await s.properties.create_property(OWNER, _flat(house="12а"))
+    second = await s.properties.create_property(OTHER, _flat(street="Шевченка", house="12 А"))
+    assert second.id != first.id
+    assert db.risk_signals == []
+    assert [n for n in db.prop.notifications if n.type == "moderation_alert"] == []
+
+
+async def test_duplicate_of_verified_address_gives_risk_signal(
     env: tuple[Services, FakeDb],
 ) -> None:
     """FR-PRP-2: «Шевченка, 12а, кв. 5» і «вул. Шевченка 12 А, кв. 5» — та сама квартира."""
     s, db = env
     first = await s.properties.create_property(OWNER, _flat(house="12а"))
+    await s.properties.upload_document(OWNER, first.id, "довідка.pdf", PDF)
+    out = await s.properties.submit_ownership(OWNER, first.id)
+    assert out.verification is not None
+    await s.properties.approve(ADMIN_TG, out.verification.id, "Тарас Шевченко")
     with pytest.raises(DuplicateAddress):
         await s.properties.create_property(OTHER, _flat(street="Шевченка", house="12 А"))
     other = await s.users.find_by_telegram(OTHER)
@@ -139,6 +153,64 @@ async def test_duplicate_address_of_other_owner_gives_risk_signal(
     assert alert.payload["reason"] == "duplicate_address"
     # Інша квартира того ж будинку — можна.
     await s.properties.create_property(OTHER, _flat(house="12а", apt="6"))
+
+
+async def test_approve_closes_rival_claims(env: tuple[Services, FakeDb]) -> None:
+    """ADR 0024: підтвердили одного — інші заявки на адресу зникають, їхнім власникам — лист."""
+    s, db = env
+    squatter = await s.properties.create_property(OTHER, _flat())
+    await s.properties.upload_document(OTHER, squatter.id, "фейк.pdf", PDF)
+    await s.properties.submit_ownership(OTHER, squatter.id)
+    prop, verification = await _submitted(s)
+
+    queue = await s.properties.verification_queue(ADMIN_TG)
+    assert {q.property.id: q.rival_claims for q in queue} == {squatter.id: 1, prop.id: 1}
+
+    case = await s.properties.approve(ADMIN_TG, verification.id, "Тарас Шевченко")
+    assert case.rival_claims == 0
+    assert await s.properties.list_mine(OTHER) == []
+    assert [q.property.id for q in await s.properties.verification_queue(ADMIN_TG)] == []
+    other = await s.users.find_by_telegram(OTHER)
+    assert other is not None
+    (closed,) = [n for n in db.prop.notifications if n.type == "property_closed"]
+    assert closed.user_id == other.id and closed.payload["reason"] == "claimed"
+    assert len(db.storage.files) == 1  # лишилась тільки довідка підтвердженого власника
+    assert {"action": "property.close", "entity_id": str(squatter.id)}.items() <= next(
+        a for a in db.audit if a["action"] == "property.close"
+    ).items()
+
+
+async def test_expire_unverified_after_ttl(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    """ADR 0024: без документів 7 днів — об'єкт прибрано; той, що на перевірці, — ні."""
+    s, db = env
+    idle = await s.properties.create_property(OTHER, _flat(apt="7"))
+    own = await s.properties.ownership(OTHER, idle.id)
+    assert own.expires_at == idle.created_at + timedelta(days=7)
+    pending, _ = await _submitted(s)
+    assert (await s.properties.ownership(OWNER, pending.id)).expires_at is None
+
+    clock.advance(timedelta(days=6))
+    assert await s.properties.expire_unverified() == 0
+    clock.advance(timedelta(days=2))
+    assert await s.properties.expire_unverified() == 1
+    assert await s.properties.list_mine(OTHER) == []
+    assert [p.id for p in await s.properties.list_mine(OWNER)] == [pending.id]
+    (closed,) = [n for n in db.prop.notifications if n.type == "property_closed"]
+    assert closed.payload["reason"] == "expired" and closed.payload["days"] == 7
+
+
+async def test_rejected_expires_from_decision(
+    env: tuple[Services, FakeDb], clock: FixedClock
+) -> None:
+    s, _ = env
+    prop, verification = await _submitted(s)
+    clock.advance(timedelta(days=10))
+    await s.properties.reject(ADMIN_TG, verification.id, "Довідка нечитабельна")
+    own = await s.properties.ownership(OWNER, prop.id)
+    assert own.expires_at == clock.now() + timedelta(days=7)
+    assert await s.properties.expire_unverified() == 0
+    clock.advance(timedelta(days=8))
+    assert await s.properties.expire_unverified() == 1
 
 
 async def test_same_owner_duplicate_is_friendly(env: tuple[Services, FakeDb]) -> None:

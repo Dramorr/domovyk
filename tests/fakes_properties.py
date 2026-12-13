@@ -18,6 +18,7 @@ from domovyk.domain.properties import OwnershipStatus, PropertyKind, UnitKind, V
 from domovyk.modules.notifications.repository import GIVE_UP_ATTEMPTS
 from domovyk.modules.notifications.schemas import FeedEntry, PendingNotification
 from domovyk.modules.properties.repository import (
+    AddressClaim,
     NewBuilding,
     NewProperty,
     PendingRow,
@@ -159,17 +160,40 @@ class FakePropertiesRepository:
     def _building(self, building_id: uuid.UUID) -> _Building:
         return next(b for b in self.db.buildings.values() if b.id == building_id)
 
-    async def find_property_at(
+    async def claims_at(
         self, building_id: uuid.UUID, apartment_norm: str | None
-    ) -> tuple[uuid.UUID, uuid.UUID] | None:
+    ) -> list[AddressClaim]:
+        return [
+            AddressClaim(p.id, p.data.owner_user_id, p.ownership)
+            for p in sorted(self.db.properties.values(), key=lambda p: p.created_at)
+            if p.data.building_id == building_id
+            and p.data.apartment_norm == apartment_norm
+            and p.archived_at is None
+        ]
+
+    async def rival_claims(self, property_id: uuid.UUID) -> list[AddressClaim]:
+        me = self.db.properties.get(property_id)
+        if me is None:
+            return []
+        claims = await self.claims_at(me.data.building_id, me.data.apartment_norm)
+        return [c for c in claims if c.property_id != property_id]
+
+    async def stale_unverified(self, before: datetime) -> list[uuid.UUID]:
+        out = []
         for p in self.db.properties.values():
-            if (
-                p.data.building_id == building_id
-                and p.data.apartment_norm == apartment_norm
-                and p.archived_at is None
-            ):
-                return p.id, p.data.owner_user_id
-        return None
+            if p.archived_at is not None:
+                continue
+            if p.ownership is OwnershipStatus.UNVERIFIED and p.created_at < before:
+                out.append(p.id)
+            elif p.ownership is OwnershipStatus.REJECTED:
+                decided = [
+                    v.decided_at
+                    for v in self.db.verifications.values()
+                    if v.property_id == p.id and v.decided_at is not None
+                ]
+                if max(decided, default=p.created_at) < before:
+                    out.append(p.id)
+        return out
 
     async def create_property(self, data: NewProperty) -> uuid.UUID:
         p = _Property(uuid.uuid4(), data, data.entrance, data.floor, data.rooms, data.area)

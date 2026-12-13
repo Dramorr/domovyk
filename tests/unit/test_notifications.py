@@ -86,6 +86,28 @@ def test_rejected_text_escapes_reason() -> None:
     assert render(PendingNotification(2, uuid.uuid4(), "unknown", {})) is None
 
 
+def test_property_closed_texts_without_button() -> None:
+    """ADR 0024: об'єкта вже немає — кнопки на нього немає; дві причини — два тексти."""
+    render = make_renderer(APP)
+    base = {"property_id": "p", "street": "вул. Зелена", "house_number": "40", "apartment": "3"}
+    claimed = render(
+        PendingNotification(
+            4, uuid.uuid4(), NotificationType.PROPERTY_CLOSED, {**base, "reason": "claimed"}
+        )
+    )
+    expired = render(
+        PendingNotification(
+            5,
+            uuid.uuid4(),
+            NotificationType.PROPERTY_CLOSED,
+            {**base, "reason": "expired", "days": 7},
+        )
+    )
+    assert claimed is not None and expired is not None
+    assert "інший користувач" in claimed.text and claimed.buttons == []
+    assert "за 7 дн." in expired.text and expired.buttons == []
+
+
 def test_moderation_alert_text_has_ban_hint() -> None:
     render = make_renderer(APP)
     msg = render(

@@ -67,6 +67,7 @@ export function ModerationQueue({
               <span>· {t("mod_docs", { n: String(q.documents_count) })}</span>
               <span>· {formatDate(q.submitted_at)}</span>
               {q.owner.risk_signals > 0 && <Chip tone="bad">{t("mod_risk", { n: String(q.owner.risk_signals) })}</Chip>}
+              {q.rival_claims > 0 && <Chip tone="warn">{t("mod_rivals_short", { n: String(q.rival_claims) })}</Chip>}
             </>
           }
           right={q.property.completeness && <Ring percent={q.property.completeness.percent} size={44} warn={!q.property.completeness.publishable} />}
@@ -135,6 +136,12 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
         {p.area && ` · ${t("sqm", { area: p.area })}`}
         {p.district && ` · ${p.district}`}
       </p>
+
+      {item.rival_claims > 0 && (
+        <section className="card accent">
+          <p className="small">{t("mod_rivals", { n: String(item.rival_claims) })}</p>
+        </section>
+      )}
 
       <section className="card">
         <h2>{t("mod_owner")}</h2>

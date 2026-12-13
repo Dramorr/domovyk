@@ -1158,6 +1158,7 @@ export function OwnershipScreen({ id, webApp, onBack }: { id: string; webApp: We
           <MascotTip>
             <p>{t("own_intro")}</p>
           </MascotTip>
+          {own.expires_at && <p className="hint small">{t("own_expires", { date: formatDate(own.expires_at) })}</p>}
           <section className="card">
             <ol className="steps">
               <li>{t("own_step1")}</li>

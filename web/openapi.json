@@ -3809,6 +3809,18 @@
             "title": "Dev Bypass Available",
             "type": "boolean"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "max_document_mb": {
             "title": "Max Document Mb",
             "type": "integer"
@@ -5962,6 +5974,11 @@
           "property": {
             "$ref": "#/components/schemas/PropertyOut"
           },
+          "rival_claims": {
+            "default": 0,
+            "title": "Rival Claims",
+            "type": "integer"
+          },
           "submitted_at": {
             "anyOf": [
               {
@@ -7595,6 +7612,11 @@
           },
           "property": {
             "$ref": "#/components/schemas/PropertyOut"
+          },
+          "rival_claims": {
+            "default": 0,
+            "title": "Rival Claims",
+            "type": "integer"
           },
           "verification": {
             "$ref": "#/components/schemas/VerificationOut"
