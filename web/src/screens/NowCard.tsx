@@ -32,7 +32,7 @@ export function useNowHelper(now: NowOut | null | undefined, scope: string, onTa
       tone: shown.tone,
       button:
         shown.target !== "none" && shown.target !== "overview"
-          ? { label: t(`now_btn_${shown.target}` as TextKey), onClick: () => onTarget(shown.target) }
+          ? { label: t("helper_btn"), onClick: () => onTarget(shown.target) }
           : undefined,
     },
   );

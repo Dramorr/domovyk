@@ -2,8 +2,9 @@
 //
 // Згорнутий — з-за полички визирає ковпак і махає піднята рука (дух дому на люди виходить
 // неохоче). Чекаємо дії — світиться помпон на кінчику ковпака.
-// Тап — і його витягують за ковпак: ковпак тягнеться, тіло впирається, вискакує,
-// обтрушується, кланяється й люб'язно розповідає, що робити далі. Тап поза бульбашкою — ховається.
+// Тап — Домовик пірнає за поличку, на її місці з'являється бульбашка, і його витягують
+// за ковпак на верхній край: ковпак тягнеться, тіло впирається, вискакує, сідає й бовтає
+// ногами — і люб'язно підказує, що робити далі. Тап поза бульбашкою — ховається назад.
 //
 // Крок задає екран через useHelper(...): ключ, текст, тон і кнопка дії. Новий ключ один раз
 // розкриває бульбашку сам, щоб новий крок не пропустили; далі — лише за тапом.
@@ -12,7 +13,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "./i18n";
-import { Icon } from "./icons";
 import { MascotArt } from "./mascot";
 
 export type HelperStep = {
@@ -76,6 +76,7 @@ type Phase = "in" | "out" | "back";
 
 const AUTO_OPEN_MS = 700;
 
+
 export function Helper() {
   const [step, setStep] = useState<HelperStep | null>(current);
   const [phase, setPhase] = useState<Phase>("in");
@@ -108,6 +109,11 @@ export function Helper() {
       <div key={step.key} className={`helper tone-${step.tone} is-${phase}`}>
         {out && (
           <div className="helper-bubble" role="dialog" aria-label={t("now_label")}>
+            <span className="helper-seat">
+              <span className="helper-sitter">
+                <MascotArt pose="wave" appear={false} sit />
+              </span>
+            </span>
             <span className="now-label">{t("now_label")}</span>
             <p className="helper-text">{step.text}</p>
             {step.button && (
@@ -119,7 +125,6 @@ export function Helper() {
                 }}
               >
                 {step.button.label}
-                <Icon name="chevron" size={18} />
               </button>
             )}
           </div>
@@ -133,9 +138,7 @@ export function Helper() {
         >
           <span className="helper-clip">
             <span className="helper-pull">
-              <span className="helper-bow">
-                <MascotArt pose="wave" appear={false} />
-              </span>
+              <MascotArt pose="wave" appear={false} />
             </span>
           </span>
           <span className="helper-ledge" />

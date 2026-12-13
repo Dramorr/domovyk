@@ -5386,9 +5386,9 @@ a.button {
 
 /* --------------------------------------------- Домовик-підказка «що робити зараз» */
 
-/* Згорнутий: з-за полички визирає ковпак і махає піднята рука. Тап — Домовика витягують за ковпак:
-   ковпак тягнеться, тіло впирається, вискакує, обтрушується, кланяється — і люб'язно
-   підказує. Розмітка — web/src/helper.tsx. */
+/* Згорнутий: з-за полички визирає ковпак і махає піднята рука. Тап — Домовик пірнає,
+   з'являється бульбашка, і його витягують за ковпак на її край: сідає, бовтає ногами
+   й люб'язно підказує. Розмітка — web/src/helper.tsx. */
 .helper {
   position: fixed;
   right: max(18px, calc(50% - 262px));
@@ -5444,14 +5444,7 @@ a.button {
   transform: translateY(34%);
 }
 
-.helper-bow {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform-origin: 50% 94%;
-}
-
-.helper-bow .m {
+.helper-pull .m {
   display: block;
   width: 100%;
   height: 100%;
@@ -5534,6 +5527,11 @@ a.button {
   animation: helper-peek 0.6s cubic-bezier(0.3, 1.4, 0.5, 1) 0.25s both;
 }
 
+/* Сховався з бульбашки — ковпак знову визирає з-за полички. */
+.helper.is-back .helper-pull {
+  animation: helper-peek 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+
 @keyframes helper-peek {
   from {
     transform: translateY(100%);
@@ -5543,36 +5541,137 @@ a.button {
   }
 }
 
-/* Витягують за ковпак. */
+/* Тап: Домовик пірнає за поличку, а виринає вже на верхньому краю бульбашки. */
 .helper.is-out .helper-pull {
-  animation: helper-pull 0.95s cubic-bezier(0.3, 0.7, 0.4, 1) both;
-  transform: none;
+  animation: helper-duck 0.22s ease-in both;
+  transform: translateY(100%);
 }
 
-@keyframes helper-pull {
-  0% {
+.helper.is-out .helper-ledge {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+@keyframes helper-duck {
+  from {
     transform: translateY(34%);
   }
-  24% {
-    /* ковпак уже тягнуть, а тіло ще впирається */
-    transform: translateY(28%);
+  to {
+    transform: translateY(100%);
   }
-  44% {
-    transform: translateY(-14%) scale(0.94, 1.08);
+}
+
+/* Бульбашка в куті, на місці полички; Домовик сидить на її верхньому краю. */
+.helper-bubble {
+  position: absolute;
+  right: -10px;
+  bottom: -4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 16px));
+  padding: 14px 16px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  transform-origin: calc(100% - 56px) 100%;
+  animation: helper-bubble 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.12s both;
+}
+
+@keyframes helper-bubble {
+  from {
+    opacity: 0;
+    transform: scale(0.6) translateY(10px);
+  }
+}
+
+.helper.tone-action .helper-bubble {
+  box-shadow:
+    inset 0 0 0 1.5px var(--amber),
+    var(--shadow-lg);
+}
+
+.helper.tone-action .now-label {
+  color: var(--amber-700);
+}
+
+.helper-text {
+  margin: 0;
+  font-weight: 600;
+}
+
+.helper-bubble .button {
+  margin: 4px 0 0;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+
+/* Сидіння: усе нижче краю бульбашки сховано, поки Домовик вилазить; потім видно ноги. */
+.helper-seat {
+  position: absolute;
+  top: -70px;
+  right: 20px;
+  width: 84px;
+  height: 70px;
+  pointer-events: none;
+  animation: helper-seat-open 1.1s 0.3s both;
+}
+
+@keyframes helper-seat-open {
+  0%,
+  58% {
+    clip-path: inset(-200px -60px 0 -60px);
+  }
+  59%,
+  100% {
+    clip-path: inset(-200px -60px -60px -60px);
+  }
+}
+
+/* Його витягують за ковпак: ковпак тягнеться, тіло впирається, вискакує й сідає. */
+.helper-sitter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 84px;
+  height: 84px;
+  animation: helper-climb 1.1s cubic-bezier(0.3, 0.7, 0.4, 1) 0.3s both;
+}
+
+.helper-sitter .m {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.helper-sitter .m-shadow {
+  display: none;
+}
+
+@keyframes helper-climb {
+  0% {
+    transform: translateY(100%);
+  }
+  26% {
+    /* ковпак уже над краєм, тіло ще впирається */
+    transform: translateY(78%);
+  }
+  46% {
+    transform: translateY(-18%) scale(0.94, 1.08);
   }
   60% {
-    transform: translateY(2%) scale(1.06, 0.94);
+    transform: translateY(0) scale(1.08, 0.9);
   }
   76% {
-    transform: translateY(-3%);
+    transform: translateY(-2%);
   }
   100% {
     transform: none;
   }
 }
 
-.helper.is-out .m-hat-enter {
-  animation: helper-hat-stretch 0.95s ease-out both;
+.helper-sitter .m-hat-enter {
+  animation: helper-hat-stretch 1.1s ease-out 0.3s both;
 }
 
 @keyframes helper-hat-stretch {
@@ -5596,117 +5695,42 @@ a.button {
   }
 }
 
-/* Приземлився: обтрушується, поправляє себе й чемно кланяється. */
-.helper.is-out .helper-bow {
-  animation: helper-bow 1s ease-in-out 0.95s both;
+/* Ноги випадають за край у мить, коли сів, і далі бовтаються — кожна по-своєму. */
+.helper-sitter .m-legs {
+  transform-origin: 100px 180px;
+  animation: helper-legs-in 1.1s 0.3s both;
 }
 
-@keyframes helper-bow {
+.helper-sitter .m-leg-l {
+  transform-origin: 86px 180px;
+  animation: helper-swing 1.7s ease-in-out 1.4s infinite;
+}
+
+.helper-sitter .m-leg-r {
+  transform-origin: 114px 180px;
+  animation: helper-swing 1.7s ease-in-out 2.25s infinite;
+}
+
+@keyframes helper-legs-in {
+  0%,
+  58% {
+    transform: scaleY(0);
+  }
+  74% {
+    transform: scaleY(1.15);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes helper-swing {
   0%,
   100% {
-    transform: none;
+    transform: rotate(0);
   }
-  10% {
-    transform: rotate(-5deg);
-  }
-  22% {
-    transform: rotate(5deg);
-  }
-  34% {
-    transform: rotate(-3deg);
-  }
-  44% {
-    transform: none;
-  }
-  64% {
-    transform: translateY(4px) scale(1.03, 0.9);
-  }
-  80% {
-    transform: none;
-  }
-}
-
-/* Сховався назад: тіло вниз, ковпак ще мить лишається вгорі. */
-.helper.is-back .helper-pull {
-  animation: helper-hide 0.42s cubic-bezier(0.5, 0, 0.7, 0.4) both;
-}
-
-.helper.is-back .m-hat-enter {
-  animation: helper-hat-lag 0.42s ease-out both;
-}
-
-@keyframes helper-hide {
-  from {
-    transform: none;
-  }
-  to {
-    transform: translateY(34%);
-  }
-}
-
-@keyframes helper-hat-lag {
-  0% {
-    transform: none;
-  }
-  40% {
-    transform: scale(0.94, 1.18);
-  }
-  100% {
-    transform: none;
-  }
-}
-
-.helper-bubble {
-  position: absolute;
-  right: 0;
-  bottom: 110px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(320px, calc(100vw - 24px));
-  padding: 14px 16px 16px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  transform-origin: calc(100% - 46px) 100%;
-  animation: helper-bubble 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.55s both;
-}
-
-/* Хвостик бульбашки — до Домовика. */
-.helper-bubble::after {
-  position: absolute;
-  right: 38px;
-  bottom: -7px;
-  width: 16px;
-  height: 16px;
-  background: var(--surface);
-  content: "";
-  transform: rotate(45deg);
-}
-
-.helper.tone-action .helper-bubble {
-  box-shadow:
-    inset 0 0 0 1.5px var(--amber),
-    var(--shadow-lg);
-}
-
-.helper.tone-action .now-label {
-  color: var(--amber-700);
-}
-
-.helper-text {
-  margin: 0;
-  font-weight: 600;
-}
-
-.helper-bubble .button {
-  margin: 4px 0 0;
-}
-
-@keyframes helper-bubble {
-  from {
-    opacity: 0;
-    transform: scale(0.6) translateY(10px);
+  50% {
+    transform: rotate(-22deg);
   }
 }
 
@@ -5714,9 +5738,5 @@ a.button {
   .helper *,
   .helper .m * {
     animation: none !important;
-  }
-
-  .helper.is-out .helper-pull {
-    transform: none;
   }
 }

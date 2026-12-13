@@ -140,7 +140,7 @@ export function PropertyList({
             key: `home:verify:${unverified.id}`,
             text: t("helper_home_verify", { address: formatAddress(unverified) }),
             tone: "action",
-            button: { label: t("helper_btn_open"), onClick: () => onOpen(unverified.id) },
+            button: { label: t("helper_btn"), onClick: () => onOpen(unverified.id) },
           }
         : null,
   );
