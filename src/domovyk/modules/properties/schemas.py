@@ -123,18 +123,14 @@ class PropertyDetails(BaseModel):
     description: str | None = Field(default=None, max_length=3000)
     # будинок
     building_type: BuildingType | None = None
-    year_built: int | None = Field(default=None, ge=1700, le=2035)
     floors_total: int | None = Field(default=None, ge=1, le=60)
-    has_elevator: bool | None = None
     parking: Parking | None = None
     shelter: Shelter | None = None
     building_features: list[BuildingFeature] | None = None
     # квартира
-    area_living: Decimal | None = Field(default=None, gt=0, le=1000)
     area_kitchen: Decimal | None = Field(default=None, gt=0, le=200)
     layout: Layout | None = None
     bathroom: BathroomType | None = None
-    ceiling_height: Decimal | None = Field(default=None, ge=2, le=8)
     balconies: int | None = Field(default=None, ge=0, le=6)
     windows_view: WindowsView | None = None
     repair: Repair | None = None
@@ -170,7 +166,7 @@ class PropertyDetails(BaseModel):
     def _unique(cls, value: list[str] | None) -> list[str] | None:
         return list(dict.fromkeys(value)) if value is not None else None
 
-    @field_validator("area_living", "area_kitchen", "ceiling_height")
+    @field_validator("area_kitchen")
     @classmethod
     def _two_decimals(cls, value: Decimal | None) -> Decimal | None:
         return value.quantize(Decimal("0.01")) if value is not None else None

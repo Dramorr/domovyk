@@ -112,7 +112,7 @@ export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Prop
 
   return (
     <>
-      <section className="card">
+      <section className="card" id="profile">
         <h2>{t("pf_title")}</h2>
         <CompletenessBar p={p} />
         <PublishHint p={p} />

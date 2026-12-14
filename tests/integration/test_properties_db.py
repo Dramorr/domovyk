@@ -185,15 +185,15 @@ async def test_profile_jsonb_roundtrip(services: Services) -> None:
     prop = await services.properties.create_property(OWNER, _flat())
     details = PropertyDetails(
         heating="individual_gas",
-        ceiling_height=Decimal("2.75"),
+        area_kitchen=Decimal("9.75"),
         appliances=["fridge", "dishwasher"],
-        has_elevator=False,
+        building_features=[],
     )
     saved = await services.properties.update_profile(OWNER, prop.id, details)
     again = await services.properties.get_mine(OWNER, prop.id)
     assert again.details == saved.details
-    assert again.details.ceiling_height == Decimal("2.75")
-    assert again.details.has_elevator is False
+    assert again.details.area_kitchen == Decimal("9.75")
+    assert again.details.building_features == []  # «нічого з переліку» — теж відповідь
     assert again.completeness is not None and again.completeness.percent > 0
 
 

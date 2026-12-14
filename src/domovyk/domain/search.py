@@ -33,6 +33,11 @@ class Amenity(StrEnum):
     PARKING = "parking"
 
 
+def _elevator(d: Mapping[str, object]) -> bool:
+    """Ліфт — плитка в «Про будинок»; до версії 4 анкети — окреме has_elevator."""
+    return _has("building_features", "elevator")(d) or d.get("has_elevator") is True
+
+
 def _has(key: str, value: str) -> Callable[[Mapping[str, object]], bool]:
     def check(d: Mapping[str, object]) -> bool:
         items = d.get(key)
@@ -53,7 +58,7 @@ AMENITY_CHECKS: dict[Amenity, Callable[[Mapping[str, object]], bool]] = {
     Amenity.INTERNET: _not_none("internet"),
     Amenity.BACKUP_POWER: _not_none("apartment_backup_power"),
     Amenity.SHELTER: _not_none("shelter"),
-    Amenity.ELEVATOR: lambda d: d.get("has_elevator") is True,
+    Amenity.ELEVATOR: _elevator,
     Amenity.PARKING: lambda d: d.get("parking") in ("yard", "underground", "garage"),
 }
 

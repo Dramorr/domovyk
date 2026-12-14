@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
 from domovyk.domain.properties import OwnershipStatus, PropertyKind, UnitKind, VerificationStatus
-from domovyk.domain.property_profile import upgrade_building_type
+from domovyk.domain.property_profile import upgrade_details
 from domovyk.modules.properties.models import (
     BuildingRow,
     CityRow,
@@ -230,11 +230,9 @@ def _city(row: CityRow) -> CityOut:
 def _details(raw: dict[str, Any] | None) -> PropertyDetails:
     """Анкета з БД. Невідомі (старі) ключі ігноруються, "v" — службове.
 
-    Старі типи будинку (до версії 3: «хрущовка», «чешка»…) зводяться до нових.
+    Старі версії анкети спершу доводяться до поточної (`upgrade_details`).
     """
-    data = {k: v for k, v in (raw or {}).items() if k in PropertyDetails.model_fields}
-    if "building_type" in data:
-        data["building_type"] = upgrade_building_type(data["building_type"])
+    data = {k: v for k, v in upgrade_details(raw).items() if k in PropertyDetails.model_fields}
     return PropertyDetails.model_validate(data)
 
 

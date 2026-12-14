@@ -21,6 +21,7 @@ from domovyk.domain.property_profile import (
     find_contacts,
     is_answered,
     upgrade_building_type,
+    upgrade_details,
 )
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate, PropertyDetails
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
@@ -32,17 +33,13 @@ FULL = PropertyDetails(
     description="Світла квартира в тихому дворі, вікна на парк. Поруч зупинка, школа й ринок. "
     "Сусіди спокійні, будинок доглянутий.",
     building_type="soviet",
-    year_built=1985,
     floors_total=9,
-    has_elevator=True,
     parking="yard",
     shelter="basement",
-    building_features=[],
-    area_living=Decimal("32"),
+    building_features=["elevator"],
     area_kitchen=Decimal("9"),
     layout="separate",
     bathroom="separate",
-    ceiling_height=Decimal("2.6"),
     balconies=1,
     windows_view="yard",
     repair="cosmetic",
@@ -70,7 +67,7 @@ FULL = PropertyDetails(
 
 def test_answered_semantics() -> None:
     assert not is_answered("heating", None)
-    assert is_answered("has_elevator", False)  # «ні» — теж відповідь
+    assert is_answered("first_rental", False)  # «ні» — теж відповідь
     assert is_answered("comfort", [])  # «нічого з переліку»
     assert is_answered("utilities_summer_uah", 0)
     assert not is_answered("description", "Здам квартиру")
@@ -97,9 +94,9 @@ def test_completeness_levels_and_important_first() -> None:
 
 
 def test_important_questions_weigh_more() -> None:
-    """Опалення й комуналка взимку важать більше за вид з вікна й рік побудови."""
+    """Опалення й комуналка взимку важать більше за вид з вікна й балкони."""
     important = completeness({"heating": "central", "utilities_winter_uah": 3000}, **LEVELS)
-    minor = completeness({"windows_view": "yard", "year_built": 1985}, **LEVELS)
+    minor = completeness({"windows_view": "yard", "balconies": 1}, **LEVELS)
     assert important.percent > minor.percent
 
 
@@ -107,7 +104,7 @@ def test_details_validation() -> None:
     with pytest.raises(ValidationError):
         PropertyDetails(heating="firewood")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
-        PropertyDetails(year_built=1500)
+        PropertyDetails(floors_total=0)
     d = PropertyDetails(appliances=["fridge", "fridge", "tv"])  # type: ignore[list-item]
     assert d.appliances == ["fridge", "tv"]
 
@@ -122,6 +119,24 @@ def test_other_text_lives_only_with_other() -> None:
     assert blank.heating_other is None
     with pytest.raises(ValidationError):
         PropertyDetails(heating="other", heating_other="х" * 81)  # type: ignore[arg-type]
+
+
+def test_legacy_profile_upgraded() -> None:
+    old = {
+        "layout": "kitchen_studio",
+        "has_elevator": True,
+        "building_features": ["intercom"],
+        "year_built": 1985,
+    }
+    new = upgrade_details(old)
+    assert new["layout"] == "studio"
+    assert new["building_features"] == ["elevator", "intercom"]
+    assert "has_elevator" not in new
+    assert upgrade_details({"layout": "mixed"})["layout"] == "adjacent"
+    assert upgrade_details({"layout": "multilevel"})["layout"] is None
+    # «ні» про ліфт нічого не додає: не вказаний ліфт — не відповідь «немає»
+    assert "building_features" not in upgrade_details({"has_elevator": False})
+    assert old["has_elevator"] is True  # оригінал не чіпаємо
 
 
 @pytest.mark.parametrize(
@@ -185,8 +200,8 @@ async def test_profile_consistency_checks(env: tuple[Services, FakeDb]) -> None:
     prop = await _flat(s)
     pid = prop.id  # type: ignore[attr-defined]
     with pytest.raises(InvalidInput) as exc:
-        await s.properties.update_profile(OWNER, pid, PropertyDetails(area_living=Decimal(80)))
-    assert exc.value.details["field"] == "area_living"
+        await s.properties.update_profile(OWNER, pid, PropertyDetails(area_kitchen=Decimal(80)))
+    assert exc.value.details["field"] == "area_kitchen"
     with pytest.raises(InvalidInput):
         await s.properties.update_profile(OWNER, pid, PropertyDetails(floors_total=2))
     with pytest.raises(NotFound):

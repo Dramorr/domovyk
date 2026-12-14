@@ -1133,11 +1133,8 @@ class PropertiesService:
 
 def _check_profile(prop: PropertyOut, d: PropertyDetails) -> None:
     """Узгодженість анкети з карткою об'єкта."""
-    if prop.area is not None:
-        if d.area_living is not None and d.area_living > prop.area:
-            raise InvalidInput("Житлова площа більша за загальну", field="area_living")
-        if d.area_kitchen is not None and d.area_kitchen > prop.area:
-            raise InvalidInput("Кухня більша за загальну площу", field="area_kitchen")
+    if prop.area is not None and d.area_kitchen is not None and d.area_kitchen > prop.area:
+        raise InvalidInput("Кухня більша за загальну площу", field="area_kitchen")
     if d.floors_total is not None and prop.floor is not None and prop.floor > d.floors_total:
         raise InvalidInput("Поверх вищий за поверховість будинку", field="floors_total")
     if d.description is not None:

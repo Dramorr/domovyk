@@ -2298,7 +2298,7 @@ export interface components {
          * BuildingFeature
          * @enum {string}
          */
-        BuildingFeature: "closed_territory" | "video_surveillance" | "concierge" | "playground" | "bicycle_storage" | "intercom";
+        BuildingFeature: "elevator" | "closed_territory" | "video_surveillance" | "concierge" | "playground" | "bicycle_storage" | "intercom";
         /**
          * BuildingType
          * @description Тип будинку — чотири впізнавані епохи, без серій і матеріалу стін.
@@ -2682,9 +2682,10 @@ export interface components {
         };
         /**
          * Layout
+         * @description Планування — три зрозумілі варіанти замість ріелторських шести.
          * @enum {string}
          */
-        Layout: "separate" | "adjacent" | "mixed" | "studio" | "kitchen_studio" | "multilevel";
+        Layout: "separate" | "adjacent" | "studio";
         /**
          * LeaseConditions
          * @description Умови, які власник задає й може змінювати до активації.
@@ -3731,8 +3732,6 @@ export interface components {
             appliances?: components["schemas"]["Appliance"][] | null;
             /** Area Kitchen */
             area_kitchen?: number | string | null;
-            /** Area Living */
-            area_living?: number | string | null;
             /** Balconies */
             balconies?: number | null;
             bathroom?: components["schemas"]["BathroomType"] | null;
@@ -3741,8 +3740,6 @@ export interface components {
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
-            /** Ceiling Height */
-            ceiling_height?: number | string | null;
             children?: components["schemas"]["ChildrenPolicy"] | null;
             /** Comfort */
             comfort?: components["schemas"]["Comfort"][] | null;
@@ -3753,8 +3750,6 @@ export interface components {
             /** Floors Total */
             floors_total?: number | null;
             furnishing?: components["schemas"]["Furnishing"] | null;
-            /** Has Elevator */
-            has_elevator?: boolean | null;
             heating?: components["schemas"]["Heating"] | null;
             /** Heating Other */
             heating_other?: string | null;
@@ -3778,8 +3773,6 @@ export interface components {
             /** Utilities Winter Uah */
             utilities_winter_uah?: number | null;
             windows_view?: components["schemas"]["WindowsView"] | null;
-            /** Year Built */
-            year_built?: number | null;
         };
         /**
          * PropertyDetails
@@ -3796,8 +3789,6 @@ export interface components {
             appliances?: components["schemas"]["Appliance"][] | null;
             /** Area Kitchen */
             area_kitchen?: string | null;
-            /** Area Living */
-            area_living?: string | null;
             /** Balconies */
             balconies?: number | null;
             bathroom?: components["schemas"]["BathroomType"] | null;
@@ -3806,8 +3797,6 @@ export interface components {
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
-            /** Ceiling Height */
-            ceiling_height?: string | null;
             children?: components["schemas"]["ChildrenPolicy"] | null;
             /** Comfort */
             comfort?: components["schemas"]["Comfort"][] | null;
@@ -3818,8 +3807,6 @@ export interface components {
             /** Floors Total */
             floors_total?: number | null;
             furnishing?: components["schemas"]["Furnishing"] | null;
-            /** Has Elevator */
-            has_elevator?: boolean | null;
             heating?: components["schemas"]["Heating"] | null;
             /** Heating Other */
             heating_other?: string | null;
@@ -3843,8 +3830,6 @@ export interface components {
             /** Utilities Winter Uah */
             utilities_winter_uah?: number | null;
             windows_view?: components["schemas"]["WindowsView"] | null;
-            /** Year Built */
-            year_built?: number | null;
         };
         /**
          * PropertyKind

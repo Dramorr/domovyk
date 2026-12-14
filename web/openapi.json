@@ -807,6 +807,7 @@
       },
       "BuildingFeature": {
         "enum": [
+          "elevator",
           "closed_territory",
           "video_surveillance",
           "concierge",
@@ -1798,13 +1799,11 @@
         "type": "object"
       },
       "Layout": {
+        "description": "Планування — три зрозумілі варіанти замість ріелторських шести.",
         "enum": [
           "separate",
           "adjacent",
-          "mixed",
-          "studio",
-          "kitchen_studio",
-          "multilevel"
+          "studio"
         ],
         "title": "Layout",
         "type": "string"
@@ -4693,23 +4692,6 @@
             ],
             "title": "Area Kitchen"
           },
-          "area_living": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 1000.0,
-                "type": "number"
-              },
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Area Living"
-          },
           "balconies": {
             "anyOf": [
               {
@@ -4770,23 +4752,6 @@
                 "type": "null"
               }
             ]
-          },
-          "ceiling_height": {
-            "anyOf": [
-              {
-                "maximum": 8.0,
-                "minimum": 2.0,
-                "type": "number"
-              },
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ceiling Height"
           },
           "children": {
             "anyOf": [
@@ -4857,17 +4822,6 @@
                 "type": "null"
               }
             ]
-          },
-          "has_elevator": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Has Elevator"
           },
           "heating": {
             "anyOf": [
@@ -5054,19 +5008,6 @@
                 "type": "null"
               }
             ]
-          },
-          "year_built": {
-            "anyOf": [
-              {
-                "maximum": 2035.0,
-                "minimum": 1700.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year Built"
           }
         },
         "title": "PropertyDetails",
@@ -5125,18 +5066,6 @@
             ],
             "title": "Area Kitchen"
           },
-          "area_living": {
-            "anyOf": [
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Area Living"
-          },
           "balconies": {
             "anyOf": [
               {
@@ -5197,18 +5126,6 @@
                 "type": "null"
               }
             ]
-          },
-          "ceiling_height": {
-            "anyOf": [
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ceiling Height"
           },
           "children": {
             "anyOf": [
@@ -5279,17 +5196,6 @@
                 "type": "null"
               }
             ]
-          },
-          "has_elevator": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Has Elevator"
           },
           "heating": {
             "anyOf": [
@@ -5476,19 +5382,6 @@
                 "type": "null"
               }
             ]
-          },
-          "year_built": {
-            "anyOf": [
-              {
-                "maximum": 2035.0,
-                "minimum": 1700.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year Built"
           }
         },
         "title": "PropertyDetails",

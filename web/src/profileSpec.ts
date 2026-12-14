@@ -65,14 +65,12 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
         // Чотири епохи замість дрібних серій (ADR 0026): орендарю важить, що з них випливає.
         options: ["old", "soviet", "new_build", "private_house"],
       },
-      { key: "year_built", kind: "int", min: 1700, max: 2035, group: "house" },
       { key: "floors_total", kind: "int", min: 1, max: 60, group: "house" },
-      { key: "has_elevator", kind: "bool" },
       { key: "parking", kind: "choice", options: ["none", "street", "yard", "underground", "garage"] },
       {
         key: "building_features",
         kind: "multi",
-        options: ["closed_territory", "video_surveillance", "concierge", "playground", "bicycle_storage", "intercom"],
+        options: ["elevator", "closed_territory", "video_surveillance", "concierge", "playground", "bicycle_storage", "intercom"],
       },
     ],
   },
@@ -80,11 +78,9 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     key: "apartment",
     fields: [
       { key: "repair", kind: "choice", options: ["designer", "euro", "cosmetic", "livable", "needs_repair"] },
-      { key: "layout", kind: "choice", options: ["separate", "adjacent", "mixed", "studio", "kitchen_studio", "multilevel"] },
+      { key: "layout", kind: "choice", options: ["separate", "adjacent", "studio"] },
       { key: "bathroom", kind: "choice", options: ["separate", "combined", "several"] },
-      { key: "area_living", kind: "decimal", min: 1, max: 1000, group: "areas", unit: "pf_unit_m2" },
       { key: "area_kitchen", kind: "decimal", min: 1, max: 200, group: "areas", unit: "pf_unit_m2" },
-      { key: "ceiling_height", kind: "decimal", min: 2, max: 8, group: "areas", unit: "pf_unit_m" },
       { key: "balconies", kind: "int", min: 0, max: 6 },
       { key: "windows_view", kind: "choice", options: ["yard", "street", "both"] },
       { key: "first_rental", kind: "bool" },

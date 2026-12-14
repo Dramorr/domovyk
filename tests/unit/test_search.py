@@ -63,6 +63,10 @@ def test_matches_floors_rules_and_amenities() -> None:
     good = frozenset({Amenity.WASHING_MACHINE, Amenity.ELEVATOR, Amenity.SHELTER})
     assert matches(Criteria(amenities=good), _x())
     assert not matches(Criteria(amenities=frozenset({Amenity.DISHWASHER})), _x())
+    # Ліфт зі старої анкети (до версії 4 — окреме has_elevator) теж рахується.
+    lift = Criteria(amenities=frozenset({Amenity.ELEVATOR}))
+    assert matches(lift, _x(details={"has_elevator": True}))
+    assert not matches(lift, _x(details={"has_elevator": False}))
     # Не відповів в анкеті — для фільтра це «ні»: орендар просив певності.
     assert not matches(Criteria(pets=True), _x(details={}))
 

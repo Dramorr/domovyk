@@ -17,7 +17,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-PROFILE_VERSION = 3  # 2: «інше» зі своїм варіантом; 3: чотири типи будинку, без «Стін»
+PROFILE_VERSION = 4  # 2: «інше» зі своїм варіантом; 3: чотири типи будинку, без «Стін»;
+# 4: без року, житлової площі й висоти стелі, ліфт — у «Про будинок», три планування
 
 
 # --------------------------------------------------------------- будинок
@@ -45,6 +46,35 @@ _LEGACY_BUILDING_TYPE = {
     "soviet_panel": BuildingType.SOVIET,
     "gostynka": BuildingType.SOVIET,
 }
+
+
+_LEGACY_LAYOUT = {
+    "mixed": "adjacent",  # суміжно-роздільне — суміжні таки є
+    "kitchen_studio": "studio",
+}
+
+
+def upgrade_details(raw: Mapping[str, object] | None) -> dict[str, object]:
+    """Анкета старої версії з БД → поточна: зведені варіанти й перенесені поля.
+
+    Прибрані поля (рік, житлова площа, висота стелі, стіни) лишаються в словнику —
+    їх відкидає читач, бо в анкеті їх більше немає.
+    """
+    data = dict(raw or {})
+    if "building_type" in data:
+        data["building_type"] = upgrade_building_type(data["building_type"])
+    layout = data.get("layout")
+    if layout is not None and layout not in Layout.__members__.values():
+        data["layout"] = _LEGACY_LAYOUT.get(layout) if isinstance(layout, str) else None
+    # Ліфт був окремим «так / ні» — тепер плитка в «Про будинок».
+    elevator = data.pop("has_elevator", None)
+    if elevator is True:
+        features = data.get("building_features")
+        current = list(features) if isinstance(features, list) else []
+        if "elevator" not in current:
+            current.insert(0, "elevator")
+        data["building_features"] = current
+    return data
 
 
 def upgrade_building_type(value: object) -> object:
@@ -78,12 +108,11 @@ class Shelter(StrEnum):
 
 
 class Layout(StrEnum):
+    """Планування — три зрозумілі варіанти замість ріелторських шести."""
+
     SEPARATE = "separate"  # усі кімнати ізольовані
-    ADJACENT = "adjacent"  # суміжні / прохідні
-    MIXED = "mixed"  # суміжно-роздільне
-    STUDIO = "studio"
-    KITCHEN_STUDIO = "kitchen_studio"  # кухня-вітальня + ізольовані кімнати
-    MULTILEVEL = "multilevel"
+    ADJACENT = "adjacent"  # є суміжні / прохідні
+    STUDIO = "studio"  # студія або кухня-вітальня
 
 
 class BathroomType(StrEnum):
@@ -212,6 +241,7 @@ class Comfort(StrEnum):
 
 
 class BuildingFeature(StrEnum):
+    ELEVATOR = "elevator"  # до версії 4 — окреме питання has_elevator
     CLOSED_TERRITORY = "closed_territory"
     VIDEO_SURVEILLANCE = "video_surveillance"
     CONCIERGE = "concierge"
@@ -281,18 +311,14 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("description", Section.BASICS, 3),
     # будинок
     FieldWeight("building_type", Section.BUILDING, 2),
-    FieldWeight("year_built", Section.BUILDING, 1),
     FieldWeight("floors_total", Section.BUILDING, 2),
-    FieldWeight("has_elevator", Section.BUILDING, 2),
     FieldWeight("parking", Section.BUILDING, 1),
     FieldWeight("shelter", Section.BUILDING, 4, important=True),
-    FieldWeight("building_features", Section.BUILDING, 1),
+    FieldWeight("building_features", Section.BUILDING, 2),  # тут і ліфт
     # квартира
-    FieldWeight("area_living", Section.APARTMENT, 1),
     FieldWeight("area_kitchen", Section.APARTMENT, 1),
     FieldWeight("layout", Section.APARTMENT, 2),
     FieldWeight("bathroom", Section.APARTMENT, 2),
-    FieldWeight("ceiling_height", Section.APARTMENT, 1),
     FieldWeight("balconies", Section.APARTMENT, 1),
     FieldWeight("windows_view", Section.APARTMENT, 1),
     FieldWeight("repair", Section.APARTMENT, 3, important=True),

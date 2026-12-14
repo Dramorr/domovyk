@@ -47,7 +47,7 @@ import { ListingChip, ListingScreen } from "./Listing";
 import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
 import { PhotoEditButton, PhotoSheet } from "./Photos";
-import { ProfileSections } from "./PropertyProfile";
+import { CompletenessBar, ProfileSections, PublishHint } from "./PropertyProfile";
 import { ShowingsBlock } from "./Showings";
 import { Stepper, type Step } from "./Stepper";
 
@@ -771,9 +771,15 @@ export function PropertyCard({
     }
   }
 
+  // Анкета живе у вкладці «Квартира» під деталями — відкриваємо вкладку й докручуємо до неї.
+  const openProfile = () => {
+    setTab("flat");
+    requestAnimationFrame(() => document.getElementById("profile")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
+
   const goTarget = (target: NowTarget) => {
     if (target === "ownership") onOwnership();
-    else if (target === "profile") setTab("flat");
+    else if (target === "profile") openProfile();
     else if (target === "listing" && stage === "renting") setTab("listing");
     else if (target === "listing") onListing();
     else if (target === "applications") setTab("applications");
@@ -821,6 +827,7 @@ export function PropertyCard({
           {listing !== undefined && (
             <ListingBlock listing={listing} onOpen={() => goTarget("listing")} />
           )}
+          <ProfileBlock p={prop} onOpen={openProfile} />
           <LeaseBlock prop={prop} onNew={() => onNewLease(prop)} />
           {/* Непідтверджена власність блокує оренду й оголошення — тримаємо її на виду. */}
           {!verified && ownership}
@@ -1037,6 +1044,22 @@ function ListingBlock({ listing, onOpen }: { listing: Listing | null; onOpen: ()
       <button className={live ? "button secondary" : "button"} onClick={onOpen}>
         <Icon name={live ? "edit" : "plus"} size={20} />
         {live ? t("lst_card_open") : t("lst_card_create")}
+      </button>
+    </section>
+  );
+}
+
+/** Анкета на «Огляді» вільної квартири: скільки заповнено і перехід до неї (вкладка «Квартира»). */
+function ProfileBlock({ p, onOpen }: { p: Property; onOpen: () => void }) {
+  const ready = !!p.completeness?.publishable;
+  return (
+    <section className="card">
+      <h2>{t("pf_title")}</h2>
+      <CompletenessBar p={p} />
+      <PublishHint p={p} />
+      <button className={ready ? "button secondary" : "button"} onClick={onOpen}>
+        <Icon name="edit" size={20} />
+        {ready ? t("prp_profile_open") : t("prp_profile_fill")}
       </button>
     </section>
   );
