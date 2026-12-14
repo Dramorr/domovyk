@@ -5009,7 +5009,27 @@ a.button {
 
 /* ---- Шапка квартири й оренди (PageHead): фото й факти; шлях до заселення ---- */
 .page-hero {
+  position: relative;
   margin: 0 -16px;
+}
+
+/* «Фото · N» поверх фото в шапці — власнику, керувати фото шторкою. */
+.photo-edit {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 50%);
+  color: #fff;
+  font: 600 13px Manrope, sans-serif;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 .page-hero .photo-slider {
@@ -5457,6 +5477,21 @@ a.button {
   color: var(--text-3);
 }
 
+/* Поле під спільним заголовком кроку: короткий підпис («Влітку») і саме поле. */
+.pq-field.pq-sub {
+  gap: 6px;
+}
+
+.pq-field.pq-sub + .pq-field.pq-sub {
+  margin-top: 4px;
+}
+
+.pq-sub-label {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
 /* «Свій варіант» під плитками, коли обрано «інше». */
 .pq-other {
   margin-top: 0;
@@ -5725,6 +5760,12 @@ a.button {
   position: fixed;
   right: max(18px, calc(50% - 262px));
   bottom: var(--helper-edge);
+  z-index: 42;
+}
+
+/* Нижня панель розділів лишається чіткою над розмитим тлом: Домовик сидить на ній,
+   і вона закриває собою низ екрана. */
+:root:has(.helper-backdrop) .page-tabs {
   z-index: 41;
 }
 

@@ -16,6 +16,7 @@ export function PageHead({
   title,
   facts,
   empty,
+  heroAction,
 }: {
   photos: Photo[];
   source: PhotoSource;
@@ -27,6 +28,8 @@ export function PageHead({
   facts: Fact[];
   /** Що показати замість фото, коли їх немає (напр. «Додати фото» власнику). */
   empty?: ReactNode;
+  /** Кнопка поверх фото (напр. «Фото · 4» власнику — керувати фото). */
+  heroAction?: ReactNode;
 }) {
   const hero = photos.length > 0;
   return (
@@ -34,6 +37,7 @@ export function PageHead({
       {hero ? (
         <div className="page-hero">
           <PhotoSlider photos={photos} source={source} compact />
+          {heroAction}
         </div>
       ) : (
         empty

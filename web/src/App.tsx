@@ -375,7 +375,6 @@ export function App() {
           onBack={back}
           onOwnership={() => push({ name: "ownership", id: route.id })}
           onProfile={() => push({ name: "profile-form", id: route.id })}
-          onProfileSection={(section) => push({ name: "profile-form", id: route.id, section })}
           onNewLease={(prop) => push({ name: "lease-new", propertyId: prop.id })}
           onOpenLease={(id) => push({ name: "lease", id })}
           onChat={(id) => push({ name: "chat", id })}

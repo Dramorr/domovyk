@@ -15,10 +15,12 @@ from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.domain.property_profile import (
     DESCRIPTION_MIN,
     FIELDS,
+    PROFILE_VERSION,
     CompletenessLevel,
     completeness,
     find_contacts,
     is_answered,
+    upgrade_building_type,
 )
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate, PropertyDetails
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
@@ -29,8 +31,7 @@ LEVELS = {"medium_from": 40, "high_from": 75}
 FULL = PropertyDetails(
     description="Світла квартира в тихому дворі, вікна на парк. Поруч зупинка, школа й ринок. "
     "Сусіди спокійні, будинок доглянутий.",
-    building_type="czech",
-    wall_material="panel",
+    building_type="soviet",
     year_built=1985,
     floors_total=9,
     has_elevator=True,
@@ -117,10 +118,27 @@ def test_other_text_lives_only_with_other() -> None:
     # обрали інший варіант — свій текст зникає
     d = PropertyDetails(heating="central", heating_other="тепловий насос")  # type: ignore[arg-type]
     assert d.heating_other is None
-    blank = PropertyDetails(wall_material="other", wall_material_other="   ")  # type: ignore[arg-type]
-    assert blank.wall_material_other is None
+    blank = PropertyDetails(heating="other", heating_other="   ")  # type: ignore[arg-type]
+    assert blank.heating_other is None
     with pytest.raises(ValidationError):
-        PropertyDetails(building_type="other", building_type_other="х" * 81)  # type: ignore[arg-type]
+        PropertyDetails(heating="other", heating_other="х" * 81)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("austrian_polish", "old"),
+        ("khrushchovka", "soviet"),
+        ("czech", "soviet"),
+        ("gostynka", "soviet"),
+        ("new_build", "new_build"),
+        ("other", None),
+        ("щось невідоме", None),
+        (None, None),
+    ],
+)
+def test_legacy_building_type_upgraded(old: str | None, new: str | None) -> None:
+    assert upgrade_building_type(old) == new
 
 
 @pytest.fixture
@@ -157,7 +175,7 @@ async def test_profile_saved_and_scored(env: tuple[Services, FakeDb]) -> None:
     assert updated.completeness.percent == 100
     assert updated.details.heating == "central"
     stored = next(iter(db.prop.properties.values())).details
-    assert stored["v"] == 2 and "smoking" in stored
+    assert stored["v"] == PROFILE_VERSION and "smoking" in stored
     listed = await s.properties.list_mine(OWNER)
     assert listed[0].completeness is not None and listed[0].completeness.percent == 100
 

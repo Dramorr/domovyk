@@ -17,33 +17,43 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-PROFILE_VERSION = 2  # 2: «інше» зі своїм варіантом (heating_other тощо)
+PROFILE_VERSION = 3  # 2: «інше» зі своїм варіантом; 3: чотири типи будинку, без «Стін»
 
 
 # --------------------------------------------------------------- будинок
 
 
 class BuildingType(StrEnum):
-    """Тип будинку, як його називають у Львові."""
+    """Тип будинку — чотири впізнавані епохи, без серій і матеріалу стін.
 
-    AUSTRIAN_POLISH = "austrian_polish"  # «австрійський» / «польський» (до 1939)
-    STALINKA = "stalinka"
-    KHRUSHCHOVKA = "khrushchovka"
-    CZECH = "czech"  # «чешка»
-    SOVIET_PANEL = "soviet_panel"  # «совмін», серійні панельні 70–90-х
-    GOSTYNKA = "gostynka"
+    Орендарю важить, що з цього випливає (стелі, тепло, шум, ремонти в під'їзді),
+    а не «чешка» це чи «совмін»: дрібні серії плутали людей і не допомагали в пошуку.
+    """
+
+    OLD = "old"  # старий фонд: австрійка, польська, до 1939
+    SOVIET = "soviet"  # радянський: сталінка, хрущовка, чешка, панелька, гостинка
     NEW_BUILD = "new_build"
     PRIVATE_HOUSE = "private_house"
-    OTHER = "other"
 
 
-class WallMaterial(StrEnum):
-    BRICK = "brick"
-    PANEL = "panel"
-    MONOLITH_FRAME = "monolith_frame"
-    BLOCK = "block"
-    WOOD = "wood"
-    OTHER = "other"
+# Версія 2 і раніше мала дрібні серії — зводимо їх до епох; «інше» стає «не вказано».
+_LEGACY_BUILDING_TYPE = {
+    "austrian_polish": BuildingType.OLD,
+    "stalinka": BuildingType.SOVIET,
+    "khrushchovka": BuildingType.SOVIET,
+    "czech": BuildingType.SOVIET,
+    "soviet_panel": BuildingType.SOVIET,
+    "gostynka": BuildingType.SOVIET,
+}
+
+
+def upgrade_building_type(value: object) -> object:
+    """Старе значення типу будинку з БД → нове. Невідоме (зокрема «other») → None."""
+    if value is None or value in BuildingType.__members__.values():
+        return value
+    if isinstance(value, str):
+        return _LEGACY_BUILDING_TYPE.get(value)
+    return None
 
 
 class Parking(StrEnum):
@@ -271,7 +281,6 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("description", Section.BASICS, 3),
     # будинок
     FieldWeight("building_type", Section.BUILDING, 2),
-    FieldWeight("wall_material", Section.BUILDING, 1),
     FieldWeight("year_built", Section.BUILDING, 1),
     FieldWeight("floors_total", Section.BUILDING, 2),
     FieldWeight("has_elevator", Section.BUILDING, 2),
@@ -291,8 +300,6 @@ FIELDS: tuple[FieldWeight, ...] = (
     # комуналка
     FieldWeight("heating", Section.UTILITIES, 4, important=True),
     FieldWeight("hot_water", Section.UTILITIES, 2),
-    FieldWeight("stove", Section.UTILITIES, 2),
-    FieldWeight("internet", Section.UTILITIES, 2),
     FieldWeight("meters", Section.UTILITIES, 3, important=True),
     FieldWeight("utilities_winter_uah", Section.UTILITIES, 4, important=True),
     FieldWeight("utilities_summer_uah", Section.UTILITIES, 3, important=True),
@@ -301,6 +308,8 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("blackout_ready", Section.BLACKOUT, 3, important=True),
     # обладнання
     FieldWeight("furnishing", Section.EQUIPMENT, 3, important=True),
+    FieldWeight("stove", Section.EQUIPMENT, 2),  # плита й інтернет — зручності, не комуналка
+    FieldWeight("internet", Section.EQUIPMENT, 2),
     FieldWeight("appliances", Section.EQUIPMENT, 3),
     FieldWeight("comfort", Section.EQUIPMENT, 2),
     FieldWeight("accessibility", Section.EQUIPMENT, 1),

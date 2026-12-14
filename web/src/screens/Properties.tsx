@@ -46,6 +46,7 @@ import { LeaseBody, type LeaseSection } from "./LeaseCard";
 import { ListingChip, ListingScreen } from "./Listing";
 import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
+import { PhotoEditButton, PhotoSheet } from "./Photos";
 import { ProfileSections } from "./PropertyProfile";
 import { ShowingsBlock } from "./Showings";
 import { Stepper, type Step } from "./Stepper";
@@ -633,7 +634,6 @@ export function PropertyCard({
   onBack,
   onOwnership,
   onProfile,
-  onProfileSection,
   onNewLease,
   onOpenLease,
   onChat,
@@ -651,7 +651,6 @@ export function PropertyCard({
   onOwnership: () => void;
   onProfile: () => void;
   /** Розділ анкети чи фото — одразу форма, без проміжного екрана анкети. */
-  onProfileSection: (section: string) => void;
   onNewLease: (prop: Property) => void;
   /** Завершена чи скасована оренда з історії — окрема сторінка лише для читання. */
   onOpenLease: (leaseId: string) => void;
@@ -671,6 +670,7 @@ export function PropertyCard({
   const [leases, setLeases] = useState<LeaseSummary[] | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
   const [photos, setPhotos] = useState<Photo[] | null>(null);
+  const [photoSheet, setPhotoSheet] = useState(false);
   const [listing, setListing] = useState<Listing | null | undefined>(undefined);
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({ entrance: "", floor: "", rooms: 1, area: "" });
@@ -898,7 +898,7 @@ export function PropertyCard({
         )}
       </section>
 
-      <ProfileSections p={prop} onSaved={setProp} photos={photos} onPhotos={setPhotos} webApp={webApp} />
+      <ProfileSections p={prop} onSaved={setProp} />
 
       {history.length > 0 && (
         <section className="card">
@@ -986,9 +986,10 @@ export function PropertyCard({
                 ...(prop.district ? [{ label: t("pf_fact_district"), value: prop.district }] : []),
               ]
         }
+        heroAction={photos && <PhotoEditButton count={photos.length} onClick={() => setPhotoSheet(true)} />}
         empty={
           photos && (
-            <button type="button" className="photo-empty" onClick={() => onProfileSection("photos")}>
+            <button type="button" className="photo-empty" onClick={() => setPhotoSheet(true)}>
               <Icon name="photo" size={28} />
               <span>{t("prp_card_add_photos")}</span>
             </button>
@@ -996,6 +997,9 @@ export function PropertyCard({
         }
       />
 
+      {photoSheet && photos && (
+        <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />
+      )}
       {shown === "overview" && overview}
       {shown === "listing" && (
         <ListingScreen

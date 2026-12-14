@@ -2301,10 +2301,13 @@ export interface components {
         BuildingFeature: "closed_territory" | "video_surveillance" | "concierge" | "playground" | "bicycle_storage" | "intercom";
         /**
          * BuildingType
-         * @description Тип будинку, як його називають у Львові.
+         * @description Тип будинку — чотири впізнавані епохи, без серій і матеріалу стін.
+         *
+         *     Орендарю важить, що з цього випливає (стелі, тепло, шум, ремонти в під'їзді),
+         *     а не «чешка» це чи «совмін»: дрібні серії плутали людей і не допомагали в пошуку.
          * @enum {string}
          */
-        BuildingType: "austrian_polish" | "stalinka" | "khrushchovka" | "czech" | "soviet_panel" | "gostynka" | "new_build" | "private_house" | "other";
+        BuildingType: "old" | "soviet" | "new_build" | "private_house";
         /** CashIn */
         CashIn: {
             /** Amount */
@@ -3738,8 +3741,6 @@ export interface components {
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
-            /** Building Type Other */
-            building_type_other?: string | null;
             /** Ceiling Height */
             ceiling_height?: number | string | null;
             children?: components["schemas"]["ChildrenPolicy"] | null;
@@ -3776,9 +3777,6 @@ export interface components {
             utilities_summer_uah?: number | null;
             /** Utilities Winter Uah */
             utilities_winter_uah?: number | null;
-            wall_material?: components["schemas"]["WallMaterial"] | null;
-            /** Wall Material Other */
-            wall_material_other?: string | null;
             windows_view?: components["schemas"]["WindowsView"] | null;
             /** Year Built */
             year_built?: number | null;
@@ -3808,8 +3806,6 @@ export interface components {
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
-            /** Building Type Other */
-            building_type_other?: string | null;
             /** Ceiling Height */
             ceiling_height?: string | null;
             children?: components["schemas"]["ChildrenPolicy"] | null;
@@ -3846,9 +3842,6 @@ export interface components {
             utilities_summer_uah?: number | null;
             /** Utilities Winter Uah */
             utilities_winter_uah?: number | null;
-            wall_material?: components["schemas"]["WallMaterial"] | null;
-            /** Wall Material Other */
-            wall_material_other?: string | null;
             windows_view?: components["schemas"]["WindowsView"] | null;
             /** Year Built */
             year_built?: number | null;
@@ -4759,11 +4752,6 @@ export interface components {
          * @enum {string}
          */
         VerificationStatus: "draft" | "pending" | "verified" | "rejected" | "expired";
-        /**
-         * WallMaterial
-         * @enum {string}
-         */
-        WallMaterial: "brick" | "panel" | "monolith_frame" | "block" | "wood" | "other";
         /**
          * WindowOut
          * @description Вікно подачі показників: поточне або найближче (обидві дати включно).

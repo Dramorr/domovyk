@@ -38,7 +38,6 @@ from domovyk.domain.property_profile import (
     Shelter,
     SmokingPolicy,
     Stove,
-    WallMaterial,
     WindowsView,
 )
 
@@ -111,7 +110,7 @@ class RoomIn(BaseModel):
 
 OTHER_MAX = 80  # «інше: свій варіант» — коротко, одним рядком
 # Поля з варіантом «інше», до яких можна дописати свій (`<поле>_other`).
-OTHER_TEXT_FIELDS = ("heating", "building_type", "wall_material")
+OTHER_TEXT_FIELDS = ("heating",)
 
 
 class PropertyDetails(BaseModel):
@@ -124,9 +123,6 @@ class PropertyDetails(BaseModel):
     description: str | None = Field(default=None, max_length=3000)
     # будинок
     building_type: BuildingType | None = None
-    building_type_other: str | None = Field(default=None, max_length=OTHER_MAX)
-    wall_material: WallMaterial | None = None
-    wall_material_other: str | None = Field(default=None, max_length=OTHER_MAX)
     year_built: int | None = Field(default=None, ge=1700, le=2035)
     floors_total: int | None = Field(default=None, ge=1, le=60)
     has_elevator: bool | None = None

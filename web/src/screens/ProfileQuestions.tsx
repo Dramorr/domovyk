@@ -12,7 +12,16 @@ import { Icon } from "../icons";
 import { t, type TextKey } from "../i18n";
 import { formatMoneyInput, MoneyInput } from "../money";
 import { OptionIcon } from "../optionIcons";
-import { hasOther, isCounter, isWideList, OTHER_MAX, unitOf, type FieldSpec, type SectionSpec } from "../profileSpec";
+import {
+  GROUP_TITLE,
+  hasOther,
+  isCounter,
+  isWideList,
+  OTHER_MAX,
+  unitOf,
+  type FieldSpec,
+  type SectionSpec,
+} from "../profileSpec";
 import { Sheet, SheetHead } from "../ui";
 
 export type Values = Record<string, unknown>;
@@ -287,6 +296,7 @@ function FieldAnswer({
 
 /** Кроки розділу: сусідні поля з однією групою (комуналка взимку й влітку) — на одному кроці. */
 const groupOf = (f: FieldSpec) => (f.kind === "int" || f.kind === "decimal" ? f.group : undefined);
+const shortOf = (f: FieldSpec) => (f.kind === "int" || f.kind === "decimal" ? f.short : undefined);
 
 function stepsOf(section: SectionSpec): FieldSpec[][] {
   const steps: FieldSpec[][] = [];
@@ -319,6 +329,9 @@ function Steps({
   const [i, setI] = useState(() => Math.max(0, steps.findIndex((g) => !g.some((f) => answered(values[f.key])))));
 
   const step = steps[i];
+  const group = groupOf(step[0]);
+  // Спільне питання на кілька полів (комуналка: «влітку» й «взимку» під одним заголовком).
+  const title = step.length > 1 && group ? GROUP_TITLE[group] : undefined;
   const last = i === steps.length - 1;
   const done = step.some((f) => answered(values[f.key]));
   const next = () => {
@@ -340,9 +353,19 @@ function Steps({
       {/* key — щоб нове питання з'являлось з анімацією, а не перемальовувало старе. */}
       {/* Далі — лише кнопкою: помилковий тап виправляється тут же, без повернення назад. */}
       <div key={step[0].key} className="pq-step">
+        {title && (
+          <h3 className="pq-name">
+            {step.some((f) => important(f.key)) && <span className="pq-dot" role="img" aria-label={t("pf_important_tag")} />}
+            {label(title)}
+          </h3>
+        )}
         {step.map((spec, n) => (
-          <div key={spec.key} className="pq-field">
-            <Question spec={spec} important={important(spec.key)} as="h3" />
+          <div key={spec.key} className={`pq-field${title ? " pq-sub" : ""}`}>
+            {title ? (
+              <span className="pq-sub-label">{label(shortOf(spec) ?? `pf_${spec.key}`)}</span>
+            ) : (
+              <Question spec={spec} important={important(spec.key)} as="h3" />
+            )}
             <FieldAnswer
               spec={spec}
               values={values}

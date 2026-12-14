@@ -818,17 +818,12 @@
         "type": "string"
       },
       "BuildingType": {
-        "description": "Тип будинку, як його називають у Львові.",
+        "description": "Тип будинку — чотири впізнавані епохи, без серій і матеріалу стін.\n\nОрендарю важить, що з цього випливає (стелі, тепло, шум, ремонти в під'їзді),\nа не «чешка» це чи «совмін»: дрібні серії плутали людей і не допомагали в пошуку.",
         "enum": [
-          "austrian_polish",
-          "stalinka",
-          "khrushchovka",
-          "czech",
-          "soviet_panel",
-          "gostynka",
+          "old",
+          "soviet",
           "new_build",
-          "private_house",
-          "other"
+          "private_house"
         ],
         "title": "BuildingType",
         "type": "string"
@@ -4776,18 +4771,6 @@
               }
             ]
           },
-          "building_type_other": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Building Type Other"
-          },
           "ceiling_height": {
             "anyOf": [
               {
@@ -5062,28 +5045,6 @@
             ],
             "title": "Utilities Winter Uah"
           },
-          "wall_material": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WallMaterial"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "wall_material_other": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Wall Material Other"
-          },
           "windows_view": {
             "anyOf": [
               {
@@ -5236,18 +5197,6 @@
                 "type": "null"
               }
             ]
-          },
-          "building_type_other": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Building Type Other"
           },
           "ceiling_height": {
             "anyOf": [
@@ -5517,28 +5466,6 @@
               }
             ],
             "title": "Utilities Winter Uah"
-          },
-          "wall_material": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WallMaterial"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "wall_material_other": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Wall Material Other"
           },
           "windows_view": {
             "anyOf": [
@@ -7811,18 +7738,6 @@
           "expired"
         ],
         "title": "VerificationStatus",
-        "type": "string"
-      },
-      "WallMaterial": {
-        "enum": [
-          "brick",
-          "panel",
-          "monolith_frame",
-          "block",
-          "wood",
-          "other"
-        ],
-        "title": "WallMaterial",
         "type": "string"
       },
       "WindowOut": {

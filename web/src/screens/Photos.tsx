@@ -8,7 +8,7 @@ import { api, ApiFailure, type Photo } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
-import { errorText } from "../ui";
+import { errorText, Sheet, SheetHead } from "../ui";
 
 export const PHOTO_MAX = 15; // як PropertiesConfig.max_photos на бекенді
 
@@ -284,5 +284,41 @@ export function PhotoManager({
       />
       {error && <p className="error">{error}</p>}
     </div>
+  );
+}
+
+/** Керування фото квартири — шторкою поверх сторінки, а не окремим екраном. */
+export function PhotoSheet({
+  propertyId,
+  photos,
+  onChange,
+  webApp,
+  onClose,
+}: {
+  propertyId: string;
+  photos: Photo[];
+  onChange: (photos: Photo[]) => void;
+  webApp: WebApp | null;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet label={t("ph_title")} onClose={onClose}>
+      {(close) => (
+        <>
+          <SheetHead title={t("ph_title")} onClose={close} />
+          <PhotoManager propertyId={propertyId} photos={photos} onChange={onChange} webApp={webApp} />
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** Кнопка на фото в шапці: «Фото · N» — відкриває шторку керування. */
+export function PhotoEditButton({ count, onClick }: { count: number; onClick: () => void }) {
+  return (
+    <button type="button" className="photo-edit" onClick={onClick}>
+      <Icon name="edit" size={16} />
+      {t("ph_manage", { n: String(count) })}
+    </button>
   );
 }

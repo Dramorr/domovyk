@@ -11,8 +11,12 @@ export type FieldSpec =
   | { key: string; kind: "text"; max: number };
 
 /** Для чисел: group — сусідні поля з однією групою питаємо на одному кроці (площі, комуналка);
- *  unit — ключ одиниці в uk.json, показується в полі й у відповіді (м², ₴/міс). */
-type NumberExtras = { group?: string; unit?: string };
+ *  unit — ключ одиниці в uk.json, показується в полі й у відповіді (м², ₴/міс);
+ *  short — короткий підпис поля під спільним заголовком групи («Влітку»). */
+type NumberExtras = { group?: string; unit?: string; short?: string };
+
+/** Групи зі спільним заголовком на кроці: одне питання, кілька полів під ним. */
+export const GROUP_TITLE: Record<string, string> = { utilities: "pf_group_utilities" };
 
 export type SectionSpec = { key: string; fields: FieldSpec[] };
 
@@ -21,12 +25,27 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     key: "utilities",
     fields: [
       { key: "heating", kind: "choice", options: ["central", "building_boiler", "individual_gas", "individual_electric", "other"] },
-      { key: "utilities_winter_uah", kind: "int", min: 0, max: 100000, group: "utilities", unit: "pf_per_month" },
-      { key: "utilities_summer_uah", kind: "int", min: 0, max: 100000, group: "utilities", unit: "pf_per_month" },
+      // Спершу літо, потім зима — як людина згадує рахунки (Олег, 2026-12-14).
+      {
+        key: "utilities_summer_uah",
+        kind: "int",
+        min: 0,
+        max: 100000,
+        group: "utilities",
+        unit: "pf_per_month",
+        short: "pf_summer",
+      },
+      {
+        key: "utilities_winter_uah",
+        kind: "int",
+        min: 0,
+        max: 100000,
+        group: "utilities",
+        unit: "pf_per_month",
+        short: "pf_winter",
+      },
       { key: "meters", kind: "multi", options: ["electricity", "water", "gas", "heat"] },
       { key: "hot_water", kind: "choice", options: ["central", "heating_boiler", "electric_boiler", "gas_heater"] },
-      { key: "stove", kind: "choice", options: ["gas", "electric", "induction"] },
-      { key: "internet", kind: "choice", options: ["none", "cable", "fiber", "mobile"] },
     ],
   },
   {
@@ -43,9 +62,9 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
       {
         key: "building_type",
         kind: "choice",
-        options: ["austrian_polish", "stalinka", "khrushchovka", "czech", "soviet_panel", "gostynka", "new_build", "private_house", "other"],
+        // Чотири епохи замість дрібних серій (ADR 0026): орендарю важить, що з них випливає.
+        options: ["old", "soviet", "new_build", "private_house"],
       },
-      { key: "wall_material", kind: "choice", options: ["brick", "panel", "monolith_frame", "block", "wood", "other"] },
       { key: "year_built", kind: "int", min: 1700, max: 2035, group: "house" },
       { key: "floors_total", kind: "int", min: 1, max: 60, group: "house" },
       { key: "has_elevator", kind: "bool" },
@@ -75,6 +94,9 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     key: "equipment",
     fields: [
       { key: "furnishing", kind: "choice", options: ["none", "partial", "full"] },
+      // Плита й інтернет — про зручність життя, а не про рахунки: тут, а не в «Опаленні й комуналці».
+      { key: "stove", kind: "choice", options: ["gas", "electric", "induction"] },
+      { key: "internet", kind: "choice", options: ["none", "cable", "fiber", "mobile"] },
       {
         key: "appliances",
         kind: "multi",

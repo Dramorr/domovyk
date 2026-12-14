@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Photo, type Property, type PropertyDetails } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { PROFILE_KEYS, PROFILE_SECTIONS } from "../profileSpec";
-import { PHOTO_MAX, PhotoManager } from "./Photos";
+import { Icon } from "../icons";
+import { PhotoEditButton, PhotoSheet, PhotoSlider } from "./Photos";
 import { answered, SectionQuestions, type Values } from "./ProfileQuestions";
 import type { WebApp } from "../telegram";
-import { Chip, errorCode, errorField, errorText, Fold, formatAddress, Ring, Screen } from "../ui";
+import { errorCode, errorField, errorText, Fold, formatAddress, Ring, Screen } from "../ui";
 
 function label(key: string): string {
   return t(key as TextKey);
@@ -68,19 +69,7 @@ function bodyOf(values: Values): PropertyDetails {
 /** Анкета акордеоном (ADR 0023): фото й розділи згорнуті, «Заповнено x з n» — лише всередині
  *  розділу. Одна кнопка «Зберегти» на всю анкету з'являється внизу, щойно є зміни; вихід зі
  *  сторінки чи вкладки зберігає незбережене сам. */
-export function ProfileSections({
-  p,
-  onSaved,
-  photos,
-  onPhotos,
-  webApp,
-}: {
-  p: Property;
-  onSaved: (p: Property) => void;
-  photos: Photo[] | null;
-  onPhotos: (photos: Photo[]) => void;
-  webApp: WebApp | null;
-}) {
+export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Property) => void }) {
   const [values, setValues] = useState<Values>(() => ({ ...(p.details ?? {}) }));
   const [opened, setOpened] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,15 +117,6 @@ export function ProfileSections({
         <CompletenessBar p={p} />
         <PublishHint p={p} />
       </section>
-      <Fold
-        id={`pf:${p.id}:photos`}
-        title={t("ph_title")}
-        aside={photos !== null && photos.length === 0 ? <Chip tone="warn">{t("ph_none")}</Chip> : undefined}
-        className="pf-section"
-      >
-        <p className="hint small">{t("ph_count", { n: String(photos?.length ?? 0), max: String(PHOTO_MAX) })}</p>
-        {photos && <PhotoManager propertyId={p.id} photos={photos} onChange={onPhotos} webApp={webApp} />}
-      </Fold>
       {PROFILE_SECTIONS.map((s) => {
         const done = s.fields.filter((f) => answered(values[f.key])).length;
         return (
@@ -193,6 +173,7 @@ export function PropertyProfile({
 }) {
   const [prop, setProp] = useState<Property | null>(null);
   const [photos, setPhotos] = useState<Photo[] | null>(null);
+  const [photoSheet, setPhotoSheet] = useState(false);
   const [values, setValues] = useState<Values>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,14 +200,6 @@ export function PropertyProfile({
     );
   }
 
-  if (only === "photos") {
-    return (
-      <Screen onBack={onBack} title={t("pf_title")}>
-        <h2>{t("ph_title")}</h2>
-        {photos && <PhotoManager propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} />}
-      </Screen>
-    );
-  }
 
   const section = only ? PROFILE_SECTIONS.find((s) => s.key === only) : undefined;
   if (section) {
@@ -266,9 +239,24 @@ export function PropertyProfile({
 
   return (
     <Screen onBack={onBack} title={t("pf_title")}>
+      {photos &&
+        (photos.length > 0 ? (
+          <div className="page-hero">
+            <PhotoSlider photos={photos} source={{ kind: "property", id }} compact />
+            <PhotoEditButton count={photos.length} onClick={() => setPhotoSheet(true)} />
+          </div>
+        ) : (
+          <button type="button" className="photo-empty" onClick={() => setPhotoSheet(true)}>
+            <Icon name="photo" size={28} />
+            <span>{t("prp_card_add_photos")}</span>
+          </button>
+        ))}
+      {photoSheet && photos && (
+        <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />
+      )}
       <p className="hint">{formatAddress(prop)}</p>
       <p className="hint small">{t("pf_intro")}</p>
-      <ProfileSections p={prop} onSaved={setProp} photos={photos} onPhotos={setPhotos} webApp={webApp} />
+      <ProfileSections p={prop} onSaved={setProp} />
     </Screen>
   );
 }
