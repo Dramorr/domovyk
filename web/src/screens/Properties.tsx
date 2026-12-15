@@ -18,7 +18,7 @@ import {
   type PropertyOverview,
 } from "../api/client";
 import { botLink, DIIA_URL } from "../config";
-import { useHelper } from "../helper";
+import { explain, useHelper } from "../helper";
 import { t, type TextKey } from "../i18n";
 import { confirm, openLink, openTelegramLink, type WebApp } from "../telegram";
 import { Icon, type IconName } from "../icons";
@@ -43,7 +43,7 @@ import {
 import { isOpenLease, LeaseRows, LeaseStatusChip, rentText } from "./Leases";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseSection } from "./LeaseCard";
-import { Check, ListingChip, ListingScreen } from "./Listing";
+import { ListingChip, ListingScreen } from "./Listing";
 import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
 import { PhotoEditButton, PhotoSheet } from "./Photos";
@@ -771,11 +771,8 @@ export function PropertyCard({
     }
   }
 
-  // Анкета живе у вкладці «Квартира» під деталями — відкриваємо вкладку й докручуємо до неї.
-  const openProfile = () => {
-    setTab("flat");
-    requestAnimationFrame(() => document.getElementById("profile")?.scrollIntoView({ block: "start", behavior: "smooth" }));
-  };
+  // Анкета — окремий екран поверх квартири: «Назад» повертає сюди, а не виводить з квартири.
+  const openProfile = onProfile;
 
   const goTarget = (target: NowTarget) => {
     if (target === "ownership") onOwnership();
@@ -1064,13 +1061,34 @@ export function ListingBlock({
   onOwnership: () => void;
   onProfile: () => void;
 }) {
-  const [why, setWhy] = useState<"listing" | "invite" | null>(null);
   const live = listing && ["draft", "active", "paused"].includes(listing.status) ? listing : null;
   const verified = prop.ownership_status === "verified";
   const profileOk = !!prop.completeness?.publishable;
   const listingLocked = !live && !(verified && profileOk);
   const inviteLocked = !verified;
-  const toggle = (what: "listing" | "invite") => setWhy((w) => (w === what ? null : what));
+  const percent = prop.completeness?.percent ?? 0;
+  const min = prop.completeness?.publish_min ?? 0;
+  // Замочок: чого бракує, каже Домовик — з кнопкою на перше, що треба зробити.
+  const whyListing = () =>
+    explain({
+      key: "listing-lock",
+      label: t("lock_label"),
+      text: !verified && !profileOk
+        ? t("lst_lock_both", { percent: String(percent), min: String(min) })
+        : !verified
+          ? t("lst_lock_ownership")
+          : t("lst_lock_profile", { percent: String(percent), min: String(min) }),
+      button: verified
+        ? { label: t("lst_lock_fill"), onClick: onProfile }
+        : { label: t("prp_card_verify"), onClick: onOwnership },
+    });
+  const whyInvite = () =>
+    explain({
+      key: "invite-lock",
+      label: t("lock_label"),
+      text: t("prp_invite_lock_why"),
+      button: { label: t("prp_card_verify"), onClick: onOwnership },
+    });
   return (
     <section className="card">
       <div className="stat">
@@ -1085,8 +1103,7 @@ export function ListingBlock({
       <div className="listing-actions">
         <button
           className={live || listingLocked ? "button secondary" : "button"}
-          aria-expanded={listingLocked ? why === "listing" : undefined}
-          onClick={listingLocked ? () => toggle("listing") : onOpen}
+          onClick={listingLocked ? whyListing : onOpen}
         >
           <Icon name={listingLocked ? "lock" : live ? "edit" : "plus"} size={20} />
           {live ? t("lst_card_open") : t("lst_card_create")}
@@ -1095,8 +1112,7 @@ export function ListingBlock({
           className={`button secondary icon-only${inviteLocked ? " is-locked" : ""}`}
           aria-label={t("prp_invite")}
           title={t("prp_invite")}
-          aria-expanded={inviteLocked ? why === "invite" : undefined}
-          onClick={inviteLocked ? () => toggle("invite") : onInvite}
+          onClick={inviteLocked ? whyInvite : onInvite}
         >
           <Icon name="userPlus" size={22} />
           {inviteLocked && (
@@ -1106,30 +1122,6 @@ export function ListingBlock({
           )}
         </button>
       </div>
-      {why === "listing" && (
-        <div className="lock-why">
-          <p className="hint small">{t("lst_lock_why")}</p>
-          <ul className="checklist">
-            <Check ok={verified} text={t("lst_ready_ownership")} action={verified ? undefined : onOwnership} />
-            <Check
-              ok={profileOk}
-              text={t("lst_ready_profile", {
-                percent: String(prop.completeness?.percent ?? 0),
-                min: String(prop.completeness?.publish_min ?? 0),
-              })}
-              action={profileOk ? undefined : onProfile}
-            />
-          </ul>
-        </div>
-      )}
-      {why === "invite" && (
-        <div className="lock-why">
-          <p className="hint small">{t("prp_invite_lock_why")}</p>
-          <button className="link" onClick={onOwnership}>
-            {t("prp_card_verify")}
-          </button>
-        </div>
-      )}
     </section>
   );
 }

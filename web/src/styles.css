@@ -4150,7 +4150,7 @@ button.info-row {
 }
 
 /* оголошення: що бракує для публікації (M6) */
-/* «Оголошення» на «Огляді»: створити + «Запросити» іконкою; замочок — тап розгортає, чого бракує. */
+/* «Оголошення» на «Огляді»: створити + «Запросити» іконкою; замочок — тап кличе Домовика з поясненням. */
 .listing-actions {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -4182,11 +4182,6 @@ button.info-row {
   color: var(--text-2);
 }
 
-.lock-why {
-  margin-top: 10px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
 
 .checklist {
   margin: 4px 0 0;

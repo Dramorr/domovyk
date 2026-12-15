@@ -295,7 +295,7 @@ export function ListingScreen({
   return embedded ? content : <Screen onBack={onBack}>{content}</Screen>;
 }
 
-export function Check({ ok, text, soft = false, action }: { ok: boolean; text: string; soft?: boolean; action?: () => void }) {
+function Check({ ok, text, soft = false, action }: { ok: boolean; text: string; soft?: boolean; action?: () => void }) {
   const mark = ok ? "ok" : soft ? "soft" : "no";
   return (
     <li className={`checklist-row is-${mark}`}>

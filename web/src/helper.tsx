@@ -9,6 +9,9 @@
 // Крок задає екран через useHelper(...): ключ, текст, тон і кнопка дії. Новий ключ один раз
 // розкриває бульбашку сам, щоб новий крок не пропустили; далі — лише за тапом.
 // Критичне (прострочення тощо) сюди не кладемо: воно лишається карткою на сторінці, без маскота.
+//
+// explain(...) — разова підказка за тапом (напр. кнопка під замочком): Домовик одразу вилазить
+// з нею; сховався — знову сидить зі звичайним кроком екрана.
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -23,14 +26,37 @@ export type HelperStep = {
   /** action — чекаємо дії від людини (світиться помпон), wait/ok — спокійно. */
   tone: "action" | "wait" | "ok";
   button?: { label: string; onClick: () => void };
+  /** Підпис над текстом; без нього — «Наступний крок». */
+  label?: string;
 };
 
 let listener: ((s: HelperStep | null) => void) | null = null;
+/** Крок екрана. */
 let current: HelperStep | null = null;
+/** Разова підказка поверх кроку екрана (explain). */
+let tip: HelperStep | null = null;
+
+function shown(): HelperStep | null {
+  return tip ?? current;
+}
 
 function publish(step: HelperStep | null) {
   current = step;
-  listener?.(step);
+  // Екран пішов — разова підказка йде разом з ним.
+  if (!step) tip = null;
+  listener?.(shown());
+}
+
+/** Домовик одразу вилазить з разовою підказкою; сховався — повертається до кроку екрана. */
+export function explain(step: Omit<HelperStep, "tone"> & { tone?: HelperStep["tone"] }): void {
+  tip = { tone: "action", ...step, key: `tip:${step.key}:${Date.now()}` };
+  listener?.(tip);
+}
+
+function dropTip() {
+  if (!tip) return;
+  tip = null;
+  listener?.(current);
 }
 
 /** Екран каже Домовику свій поточний крок; null — підказки немає (Домовика не видно). */
@@ -76,15 +102,17 @@ function markSeen(key: string): boolean {
 type Phase = "in" | "out" | "back";
 
 const AUTO_OPEN_MS = 700;
+/** Скільки ховається бульбашка (анімація is-back), перш ніж повернути крок екрана. */
+const BACK_MS = 450;
 
 
 export function Helper() {
-  const [step, setStep] = useState<HelperStep | null>(current);
+  const [step, setStep] = useState<HelperStep | null>(shown());
   const [phase, setPhase] = useState<Phase>("in");
 
   useEffect(() => {
     listener = setStep;
-    setStep(current);
+    setStep(shown());
     return () => {
       listener = null;
     };
@@ -92,6 +120,11 @@ export function Helper() {
 
   const key = step?.key ?? null;
   useEffect(() => {
+    // Разова підказка — одразу назовні, без «вже бачив».
+    if (key?.startsWith("tip:")) {
+      setPhase("out");
+      return;
+    }
     setPhase("in");
     if (!key) return;
     const timer = window.setTimeout(() => {
@@ -101,6 +134,12 @@ export function Helper() {
   }, [key]);
 
   const out = phase === "out";
+  // Сховалась разова підказка — після анімації Домовик знову зі звичайним кроком.
+  useEffect(() => {
+    if (phase !== "back" || !key?.startsWith("tip:")) return;
+    const timer = window.setTimeout(dropTip, BACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase, key]);
   // Esc теж ховає бульбашку.
   useEffect(() => {
     if (!out) return;
@@ -117,14 +156,14 @@ export function Helper() {
       {out && <div className="helper-backdrop" onClick={hide} />}
       <div key={step.key} className={`helper tone-${step.tone} is-${phase}`}>
         {out && (
-          <div className="helper-bubble" role="dialog" aria-label={t("now_label")}>
+          <div className="helper-bubble" role="dialog" aria-label={step.label ?? t("now_label")}>
             <span className="helper-seat">
               <span className="helper-sitter">
                 <MascotArt pose="wave" appear={false} sit />
               </span>
             </span>
             <div className="helper-head">
-              <span className="now-label">{t("now_label")}</span>
+              <span className="now-label">{step.label ?? t("now_label")}</span>
               <button type="button" className="icon-button" aria-label={t("helper_close")} onClick={hide}>
                 <Icon name="close" size={18} />
               </button>
