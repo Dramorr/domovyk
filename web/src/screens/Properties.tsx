@@ -16,6 +16,7 @@ import {
   type Property,
   type PropertyCreate,
   type PropertyOverview,
+  type RentOffer,
 } from "../api/client";
 import { botLink, DIIA_URL } from "../config";
 import { explain, useHelper } from "../helper";
@@ -40,13 +41,14 @@ import {
   useStoredTab,
   type PageTab,
 } from "../ui";
-import { isOpenLease, LeaseRows, LeaseStatusChip, rentText } from "./Leases";
+import { inviteLink, isOpenLease, LeaseRows, LeaseStatusChip, OfferSummary, rentText, shareLink } from "./Leases";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseSection } from "./LeaseCard";
 import { ListingChip, ListingScreen } from "./Listing";
 import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
 import { PhotoEditButton, PhotoSheet } from "./Photos";
+import { digestSections, ProfileDigest } from "./ProfileDigest";
 import { ProfileSections } from "./PropertyProfile";
 import { ShowingsBlock } from "./Showings";
 import { Stepper, type Step } from "./Stepper";
@@ -634,11 +636,11 @@ export function PropertyCard({
   onBack,
   onOwnership,
   onProfile,
-  onNewLease,
   onOpenLease,
   onChat,
   onMeters,
   onListing,
+  onTerms,
   onApplication,
   onEditLease,
   onPropose,
@@ -651,13 +653,14 @@ export function PropertyCard({
   onOwnership: () => void;
   onProfile: () => void;
   /** Розділ анкети чи фото — одразу форма, без проміжного екрана анкети. */
-  onNewLease: (prop: Property) => void;
   /** Завершена чи скасована оренда з історії — окрема сторінка лише для читання. */
   onOpenLease: (leaseId: string) => void;
   onChat: (leaseId: string) => void;
   onMeters: () => void;
   /** Окремий екран оголошення (етап «Підготовка»: створити чи доробити чернетку). */
   onListing: () => void;
+  /** «Умови оренди» квартири (ADR 0027). */
+  onTerms: () => void;
   onApplication: (applicationId: string) => void;
   onEditLease: (lease: Lease) => void;
   onPropose: (lease: Lease) => void;
@@ -672,6 +675,7 @@ export function PropertyCard({
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [listing, setListing] = useState<Listing | null | undefined>(undefined);
+  const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({ entrance: "", floor: "", rooms: 1, area: "" });
   const [busy, setBusy] = useState(false);
@@ -696,6 +700,10 @@ export function PropertyCard({
       .listing(id)
       .then((s) => setListing(s.listing ?? null))
       .catch(() => setListing(null));
+    api
+      .rentOffer(id)
+      .then(setOffer)
+      .catch(() => setOffer(null));
   }, [id]);
 
   useEffect(() => {
@@ -821,16 +829,21 @@ export function PropertyCard({
         leaseBody("overview")
       ) : (
         <>
-          {listing !== undefined && (
+          {offer !== undefined && <OfferCard offer={offer} propertyId={id} onEdit={onTerms} onChanged={reload} />}
+          {listing !== undefined && offer !== undefined && (
             <ListingBlock
               listing={listing}
               prop={prop}
+              offer={offer}
+              webApp={webApp}
               onOpen={() => goTarget("listing")}
-              onInvite={() => onNewLease(prop)}
+              onInvited={reload}
               onOwnership={onOwnership}
               onProfile={openProfile}
+              onTerms={onTerms}
             />
           )}
+          <ProfileCard p={prop} onEdit={openProfile} />
           {/* Непідтверджена власність блокує оренду й оголошення — тримаємо її на виду. */}
           {!verified && ownership}
           <Divider />
@@ -1030,6 +1043,7 @@ export function PropertyCard({
           onBack={onBack}
           onOwnership={onOwnership}
           onProfile={onProfile}
+          onTerms={onTerms}
           onApplication={onApplication}
           onChanged={reload}
         />
@@ -1049,46 +1063,67 @@ export function PropertyCard({
 export function ListingBlock({
   listing,
   prop,
+  offer,
+  webApp,
   onOpen,
-  onInvite,
+  onInvited,
   onOwnership,
   onProfile,
+  onTerms,
 }: {
   listing: Listing | null;
   prop: Property;
+  offer: RentOffer | null;
+  webApp: WebApp;
   onOpen: () => void;
-  onInvite: () => void;
+  /** Посилання надіслано — оновити картку умов («запрошення діє до…»). */
+  onInvited: () => void;
   onOwnership: () => void;
   onProfile: () => void;
+  onTerms: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
   const live = listing && ["draft", "active", "paused"].includes(listing.status) ? listing : null;
   const verified = prop.ownership_status === "verified";
   const profileOk = !!prop.completeness?.publishable;
-  const listingLocked = !live && !(verified && profileOk);
-  const inviteLocked = !verified;
   const percent = prop.completeness?.percent ?? 0;
   const min = prop.completeness?.publish_min ?? 0;
+  // Чого бракує — по черзі, як треба робити: власність, умови, анкета.
+  type Need = { text: string; button: string; go: () => void };
+  const ownershipNeed: Need = { text: t("lock_item_ownership"), button: t("prp_card_verify"), go: onOwnership };
+  const termsNeed: Need = { text: t("lock_item_terms"), button: t("ro_set"), go: onTerms };
+  const profileNeed: Need = {
+    text: t("lock_item_profile", { percent: String(percent), min: String(min) }),
+    button: t("lst_lock_fill"),
+    go: onProfile,
+  };
+  const listingNeeds = live
+    ? []
+    : [...(verified ? [] : [ownershipNeed]), ...(offer ? [] : [termsNeed]), ...(profileOk ? [] : [profileNeed])];
+  const inviteNeeds = [...(verified ? [] : [ownershipNeed]), ...(offer ? [] : [termsNeed])];
+  const listingLocked = listingNeeds.length > 0;
+  const inviteLocked = inviteNeeds.length > 0;
   // Замочок: чого бракує, каже Домовик — з кнопкою на перше, що треба зробити.
-  const whyListing = () =>
+  const why = (key: string, lead: TextKey, needs: Need[]) =>
     explain({
-      key: "listing-lock",
+      key,
       label: t("lock_label"),
-      text: !verified && !profileOk
-        ? t("lst_lock_both", { percent: String(percent), min: String(min) })
-        : !verified
-          ? t("lst_lock_ownership")
-          : t("lst_lock_profile", { percent: String(percent), min: String(min) }),
-      button: verified
-        ? { label: t("lst_lock_fill"), onClick: onProfile }
-        : { label: t("prp_card_verify"), onClick: onOwnership },
+      text: t(lead, { items: joinAnd(needs.map((n) => n.text)) }),
+      button: { label: needs[0].button, onClick: needs[0].go },
     });
-  const whyInvite = () =>
-    explain({
-      key: "invite-lock",
-      label: t("lock_label"),
-      text: t("prp_invite_lock_why"),
-      button: { label: t("prp_card_verify"), onClick: onOwnership },
-    });
+  // «Запросити»: посилання на квартиру з її умовами — одразу в месенджер, без форм (ADR 0027).
+  async function invite() {
+    setBusy(true);
+    try {
+      const inv = await api.newPropertyInvite(prop.id);
+      await shareLink(webApp, inviteLink(inv.token));
+      onInvited();
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section className="card">
       <div className="stat">
@@ -1103,7 +1138,7 @@ export function ListingBlock({
       <div className="listing-actions">
         <button
           className={live || listingLocked ? "button secondary" : "button"}
-          onClick={listingLocked ? whyListing : onOpen}
+          onClick={listingLocked ? () => why("listing-lock", "lst_lock_text", listingNeeds) : onOpen}
         >
           <Icon name={listingLocked ? "lock" : live ? "edit" : "plus"} size={20} />
           {live ? t("lst_card_open") : t("lst_card_create")}
@@ -1112,7 +1147,8 @@ export function ListingBlock({
           className={`button secondary icon-only${inviteLocked ? " is-locked" : ""}`}
           aria-label={t("prp_invite")}
           title={t("prp_invite")}
-          onClick={inviteLocked ? whyInvite : onInvite}
+          disabled={busy}
+          onClick={inviteLocked ? () => why("invite-lock", "prp_invite_lock_text", inviteNeeds) : () => void invite()}
         >
           <Icon name="userPlus" size={22} />
           {inviteLocked && (
@@ -1122,6 +1158,106 @@ export function ListingBlock({
           )}
         </button>
       </div>
+    </section>
+  );
+}
+
+/** «ціна, умови й анкета» — перелік через кому з «і» наприкінці. */
+function joinAnd(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} ${t("and")} ${items[items.length - 1]}`;
+}
+
+/** «Умови оренди» квартири (ADR 0027): одні для всіх орендарів; оголошення й запрошення беруть звідси. */
+export function OfferCard({
+  offer,
+  propertyId,
+  onEdit,
+  onChanged,
+}: {
+  offer: RentOffer | null;
+  propertyId: string;
+  onEdit: () => void;
+  onChanged: () => void;
+}) {
+  async function revoke() {
+    try {
+      await api.revokePropertyInvite(propertyId);
+      onChanged();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+  return (
+    <section className="card">
+      <div className="stat">
+        <h2 style={{ margin: 0, flex: 1 }}>{t("ro_title")}</h2>
+        {offer && (
+          <button type="button" className="icon-button" onClick={onEdit} aria-label={t("ro_edit")}>
+            <Icon name="edit" size={20} />
+          </button>
+        )}
+      </div>
+      {offer ? (
+        <>
+          <OfferSummary offer={offer} />
+          {offer.invite_expires_at && (
+            <p className="hint small">
+              {t("ro_invite_pending", { date: formatDate(offer.invite_expires_at) })}{" "}
+              <button className="link" onClick={() => void revoke()}>
+                {t("ro_invite_revoke")}
+              </button>
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="hint small">{t("ro_empty")}</p>
+          <button className="button" onClick={onEdit}>
+            <Icon name="plus" size={20} />
+            {t("ro_set")}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Анкета коротко — так, як її бачать орендарі в оголошенні; олівець — до анкети. */
+export function ProfileCard({ p, onEdit }: { p: Property; onEdit: () => void }) {
+  const [all, setAll] = useState(false);
+  const details = (p.details ?? {}) as Record<string, unknown>;
+  const sections = digestSections(details).length;
+  const filled = sections > 0 || !!details.description;
+  // Довге — згорнуте до кількох рядків; «Показати все» розгортає.
+  const long = sections > 2;
+  return (
+    <section className="card">
+      <div className="stat">
+        <h2 style={{ margin: 0, flex: 1 }}>{t("prp_digest_title")}</h2>
+        <button type="button" className="icon-button" onClick={onEdit} aria-label={t("prp_profile_open")}>
+          <Icon name="edit" size={20} />
+        </button>
+      </div>
+      {filled ? (
+        <>
+          <div className={long && !all ? "pd-clip" : undefined}>
+            <ProfileDigest details={details} />
+          </div>
+          {long && (
+            <button className="link" onClick={() => setAll((x) => !x)}>
+              {all ? t("prp_digest_less") : t("prp_digest_more")}
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="hint small">{t("prp_digest_empty")}</p>
+          <button className="button" onClick={onEdit}>
+            <Icon name="edit" size={20} />
+            {t("lst_lock_fill")}
+          </button>
+        </>
+      )}
     </section>
   );
 }

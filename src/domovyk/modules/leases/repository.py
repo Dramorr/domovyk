@@ -1,4 +1,4 @@
-"""Доступ до leases, lease_members, lease_invites. Лише всередині модуля leases."""
+"""Доступ до leases, lease_members, lease_invites, rent_offers. Лише всередині модуля leases."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from domovyk.modules.leases.models import (
     LeaseInviteRow,
     LeaseMemberRow,
     LeaseRow,
+    RentOfferRow,
 )
 
 
@@ -63,11 +64,30 @@ class MemberRecord:
 @dataclass(frozen=True)
 class InviteRecord:
     id: uuid.UUID
-    lease_id: uuid.UUID
+    lease_id: uuid.UUID | None
     role: MemberRole
     expires_at: datetime
     used_at: datetime | None
     revoked_at: datetime | None
+    # Запрошення від квартири (ADR 0027): оренди ще немає.
+    property_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True)
+class RentOfferRecord:
+    """Умови оренди квартири (ADR 0027)."""
+
+    property_id: uuid.UUID
+    months: int
+    rent_amount: int
+    rent_due_day: int
+    deposit_amount: int | None
+    available_from: date | None
+    pay_method: PayMethod
+    pay_details: dict[str, Any]
+    pay_details_enc: str | None
+    terms: dict[str, Any]
+    updated_at: datetime
 
 
 @dataclass(frozen=True)
@@ -124,6 +144,21 @@ class LeasesRepository(Protocol):
         self, lease_id: uuid.UUID, role: MemberRole | None, at: datetime
     ) -> None: ...
     async def pending_invites(self, lease_id: uuid.UUID, now: datetime) -> list[InviteRecord]: ...
+    # ADR 0027: умови квартири й запрошення від квартири.
+    async def rent_offer(self, property_id: uuid.UUID) -> RentOfferRecord | None: ...
+    async def save_rent_offer(self, offer: RentOfferRecord) -> None: ...
+    async def add_property_invite(
+        self,
+        property_id: uuid.UUID,
+        token_hash: str,
+        created_by: uuid.UUID,
+        expires_at: datetime,
+    ) -> None: ...
+    async def revoke_property_invites(self, property_id: uuid.UUID, at: datetime) -> None: ...
+    async def pending_property_invite(
+        self, property_id: uuid.UUID, now: datetime
+    ) -> InviteRecord | None: ...
+    async def attach_invite(self, invite_id: uuid.UUID, lease_id: uuid.UUID) -> None: ...
 
 
 def _lease(r: LeaseRow) -> LeaseRecord:
@@ -158,7 +193,25 @@ def _lease(r: LeaseRow) -> LeaseRecord:
 
 
 def _invite(r: LeaseInviteRow) -> InviteRecord:
-    return InviteRecord(r.id, r.lease_id, r.member_role, r.expires_at, r.used_at, r.revoked_at)
+    return InviteRecord(
+        r.id, r.lease_id, r.member_role, r.expires_at, r.used_at, r.revoked_at, r.property_id
+    )
+
+
+def _offer(r: RentOfferRow) -> RentOfferRecord:
+    return RentOfferRecord(
+        property_id=r.property_id,
+        months=r.months,
+        rent_amount=r.rent_amount,
+        rent_due_day=r.rent_due_day,
+        deposit_amount=r.deposit_amount,
+        available_from=r.available_from,
+        pay_method=r.pay_method,
+        pay_details=dict(r.pay_details or {}),
+        pay_details_enc=r.pay_details_enc,
+        terms=dict(r.terms or {}),
+        updated_at=r.updated_at,
+    )
 
 
 class SqlLeasesRepository:
@@ -408,3 +461,77 @@ class SqlLeasesRepository:
             )
         )
         return [_invite(r) for r in rows]
+
+    # ------------------------------------------------- ADR 0027: умови й запрошення квартири
+
+    async def rent_offer(self, property_id: uuid.UUID) -> RentOfferRecord | None:
+        row = await self._s.get(RentOfferRow, property_id, populate_existing=True)
+        return _offer(row) if row else None
+
+    async def save_rent_offer(self, offer: RentOfferRecord) -> None:
+        values = {
+            "months": offer.months,
+            "rent_amount": offer.rent_amount,
+            "rent_due_day": offer.rent_due_day,
+            "deposit_amount": offer.deposit_amount,
+            "available_from": offer.available_from,
+            "pay_method": offer.pay_method,
+            "pay_details": offer.pay_details,
+            "pay_details_enc": offer.pay_details_enc,
+            "terms": offer.terms,
+            "updated_at": offer.updated_at,
+        }
+        stmt = insert(RentOfferRow).values(property_id=offer.property_id, **values)
+        await self._s.execute(
+            stmt.on_conflict_do_update(index_elements=[RentOfferRow.property_id], set_=values)
+        )
+
+    async def add_property_invite(
+        self,
+        property_id: uuid.UUID,
+        token_hash: str,
+        created_by: uuid.UUID,
+        expires_at: datetime,
+    ) -> None:
+        self._s.add(
+            LeaseInviteRow(
+                property_id=property_id,
+                token_hash=token_hash,
+                member_role=MemberRole.RESPONSIBLE,
+                created_by=created_by,
+                expires_at=expires_at,
+            )
+        )
+        await self._s.flush()
+
+    async def revoke_property_invites(self, property_id: uuid.UUID, at: datetime) -> None:
+        await self._s.execute(
+            update(LeaseInviteRow)
+            .where(
+                LeaseInviteRow.property_id == property_id,
+                LeaseInviteRow.used_at.is_(None),
+                LeaseInviteRow.revoked_at.is_(None),
+            )
+            .values(revoked_at=at)
+        )
+
+    async def pending_property_invite(
+        self, property_id: uuid.UUID, now: datetime
+    ) -> InviteRecord | None:
+        row = await self._s.scalar(
+            select(LeaseInviteRow)
+            .where(
+                LeaseInviteRow.property_id == property_id,
+                LeaseInviteRow.used_at.is_(None),
+                LeaseInviteRow.revoked_at.is_(None),
+                LeaseInviteRow.expires_at > now,
+            )
+            .order_by(LeaseInviteRow.created_at.desc())
+            .limit(1)
+        )
+        return _invite(row) if row else None
+
+    async def attach_invite(self, invite_id: uuid.UUID, lease_id: uuid.UUID) -> None:
+        await self._s.execute(
+            update(LeaseInviteRow).where(LeaseInviteRow.id == invite_id).values(lease_id=lease_id)
+        )

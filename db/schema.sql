@@ -512,9 +512,12 @@ CREATE UNIQUE INDEX uq_one_responsible_per_lease
 CREATE INDEX idx_lease_members_user ON lease_members(user_id) WHERE left_at IS NULL;
 
 -- Запрошення за посиланням (існуючі пари + співмешканці).
+-- Запрошення в оренду (lease_id) або від квартири (property_id, ADR 0027): оренди ще немає,
+-- вона з'являється, коли орендар прийняв, і тоді lease_id теж заповнюється.
 CREATE TABLE lease_invites (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    lease_id        uuid NOT NULL REFERENCES leases(id) ON DELETE CASCADE,
+    lease_id        uuid REFERENCES leases(id) ON DELETE CASCADE,
+    property_id     uuid REFERENCES properties(id) ON DELETE CASCADE,
     token_hash      text NOT NULL UNIQUE,   -- в посиланні сам токен, у базі лише хеш
     member_role     member_role NOT NULL,
     created_by      uuid NOT NULL REFERENCES users(id),
@@ -522,7 +525,25 @@ CREATE TABLE lease_invites (
     used_by         uuid REFERENCES users(id),
     used_at         timestamptz,
     revoked_at      timestamptz,
-    created_at      timestamptz NOT NULL DEFAULT now()
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT lease_invites_target CHECK (lease_id IS NOT NULL OR property_id IS NOT NULL)
+);
+CREATE INDEX ix_lease_invites_property ON lease_invites(property_id) WHERE property_id IS NOT NULL;
+
+-- Умови оренди квартири (ADR 0027): одні для всіх орендарів. Оголошення бере звідси ціну
+-- й умови; нова оренда — знімок (підписане не змінюється від нових умов квартири).
+CREATE TABLE rent_offers (
+    property_id     uuid PRIMARY KEY REFERENCES properties(id) ON DELETE CASCADE,
+    months          smallint NOT NULL CHECK (months BETWEEN 1 AND 35),   -- правило 6
+    rent_amount     integer NOT NULL CHECK (rent_amount > 0),
+    rent_due_day    smallint NOT NULL CHECK (rent_due_day BETWEEN 1 AND 28),
+    deposit_amount  integer CHECK (deposit_amount >= 0),
+    available_from  date,
+    pay_method      pay_method NOT NULL,
+    pay_details     jsonb NOT NULL DEFAULT '{}',   -- лише маска й скорочене ім'я
+    pay_details_enc text,                          -- повні реквізити, Fernet (FR-PAY-8)
+    terms           jsonb NOT NULL DEFAULT '{}',
+    updated_at      timestamptz NOT NULL DEFAULT now()
 );
 
 -- =====================================================================

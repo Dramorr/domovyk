@@ -249,3 +249,50 @@ def _setup_data(property_id: uuid.UUID) -> LeaseCreate:
         pay_method=PayMethod.CARD,
         pay_details=PayDetailsIn(card="4111111111111111", recipient_name="Тарас Шевченко"),
     )
+
+
+async def test_rent_offer_and_property_invite_db(services: Services, engine: AsyncEngine) -> None:
+    """ADR 0027: умови квартири в rent_offers, запрошення без оренди, оренда при прийнятті."""
+    from domovyk.modules.leases.schemas import RentOfferIn
+
+    s = services
+    data = await _setup(s, engine)
+    offer = RentOfferIn(
+        months=11,
+        rent_amount=15000,
+        rent_due_day=5,
+        pay_method=PayMethod.CARD,
+        pay_details=PayDetailsIn(card="4111111111111111", recipient_name="Тарас Шевченко"),
+    )
+    await s.leases.save_rent_offer(OWNER, data.property_id, offer)
+    # Повторне збереження — той самий рядок (upsert), реквізити лишаються.
+    again = await s.leases.save_rent_offer(
+        OWNER,
+        data.property_id,
+        offer.model_copy(update={"rent_amount": 16000, "pay_details": None}),
+    )
+    assert again.rent_amount == 16000 and again.pay.masked == "**** 1111"
+
+    first = await s.leases.new_property_invite(OWNER, data.property_id)
+    invite = await s.leases.new_property_invite(OWNER, data.property_id)
+    assert (await s.leases.preview_invite(TENANT, first.token)).reason == "revoked"
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM leases")) == 0
+        stored = await conn.scalar(text("SELECT pay_details::text FROM rent_offers"))
+        assert "4111" not in stored
+
+    lease = await s.leases.accept_invite(TENANT, invite.token)
+    assert lease.rent_amount == 16000 and lease.my_role == "responsible"
+    async with engine.connect() as conn:
+        linked = await conn.scalar(
+            text("SELECT lease_id FROM lease_invites WHERE used_at IS NOT NULL")
+        )
+        assert linked == lease.id
+        # Запрошення без оренди й без квартири — CHECK у БД.
+        with pytest.raises(IntegrityError):
+            await conn.execute(text("UPDATE lease_invites SET lease_id = NULL, property_id = NULL"))
+        await conn.rollback()
+        # Строк у умовах квартири понад 35 місяців — CHECK у БД (правило 6).
+        with pytest.raises(IntegrityError):
+            await conn.execute(text("UPDATE rent_offers SET months = 36"))
+        await conn.rollback()

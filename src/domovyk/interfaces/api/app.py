@@ -80,6 +80,8 @@ from domovyk.modules.leases.service import (
     MessageOut,
     MessagesPage,
     ProposalIn,
+    RentOfferIn,
+    RentOfferOut,
     RespondIn,
     TerminationIn,
 )
@@ -445,7 +447,10 @@ def create_app(
         return await svc.listings.state(auth.user.id, property_id)
 
     @app.put("/api/v1/properties/{property_id}/listing")
-    async def save_listing(auth: Auth, property_id: uuid.UUID, body: ListingIn) -> ListingState:
+    async def save_listing(
+        auth: Auth, property_id: uuid.UUID, body: ListingIn | None = None
+    ) -> ListingState:
+        # Без тіла — ціна й умови з умов оренди квартири (ADR 0027).
         return await svc.listings.save(auth.user.id, property_id, body)
 
     @app.post("/api/v1/properties/{property_id}/listing/publish")
@@ -575,6 +580,31 @@ def create_app(
     @app.post("/api/v1/properties/{property_id}/ownership/dev-verify")
     async def dev_verify_ownership(auth: Auth, property_id: uuid.UUID) -> OwnershipOut:
         return await svc.properties.dev_verify(auth.user.id, property_id)
+
+    # ------------------------------- умови квартири й запрошення від неї (ADR 0027)
+
+    @app.get("/api/v1/properties/{property_id}/rent-offer")
+    async def get_rent_offer(auth: Auth, property_id: uuid.UUID) -> RentOfferOut | None:
+        return await svc.leases.rent_offer(auth.user.id, property_id)
+
+    @app.put("/api/v1/properties/{property_id}/rent-offer")
+    async def save_rent_offer(
+        auth: Auth, property_id: uuid.UUID, body: RentOfferIn
+    ) -> RentOfferOut:
+        return await svc.leases.save_rent_offer(auth.user.id, property_id, body)
+
+    @app.post("/api/v1/properties/{property_id}/invite", status_code=status.HTTP_201_CREATED)
+    async def new_property_invite(auth: Auth, property_id: uuid.UUID) -> InviteOut:
+        return await svc.leases.new_property_invite(auth.user.id, property_id)
+
+    @app.delete("/api/v1/properties/{property_id}/invite", status_code=status.HTTP_204_NO_CONTENT)
+    async def revoke_property_invite(auth: Auth, property_id: uuid.UUID) -> Response:
+        await svc.leases.revoke_property_invite(auth.user.id, property_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post("/api/v1/leases/{lease_id}/save-as-offer")
+    async def save_lease_as_offer(auth: Auth, lease_id: uuid.UUID) -> RentOfferOut:
+        return await svc.leases.save_lease_as_offer(auth.user.id, lease_id)
 
     # ---------------------------------------------- оренди (M3, FR-LSE-1..5)
 

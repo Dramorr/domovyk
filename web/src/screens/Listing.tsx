@@ -1,17 +1,16 @@
-// Оголошення власника (M6, BOT_FLOWS §6, FR-LST-1..5, ADR 0018). Оголошення — лише умови
-// угоди; опис, фото, правила й зручності беруться з анкети квартири.
+// Оголошення власника (M6, BOT_FLOWS §6, FR-LST-1..5, ADR 0018, ADR 0027). Ціна й умови — з умов
+// оренди квартири, опис, фото й зручності — з анкети; тут лише публікація.
 
 import { useEffect, useState } from "react";
 
-import { api, ApiFailure, type Listing, type ListingIn, type ListingState, type ListingStatus, type Property } from "../api/client";
+import { api, ApiFailure, type ListingState, type ListingStatus, type Property, type RentOffer } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
 import { Chip, errorCode, errorText, formatAddress, formatDate, MascotTip, Screen } from "../ui";
 import { IncomingApplications } from "./Applications";
-import { Chips } from "./Leases";
+import { OfferSummary } from "./Leases";
 import { ShowingsBlock } from "./Showings";
-import { MoneyInput } from "../money";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
@@ -37,36 +36,6 @@ export function ListingChip({ status }: { status: ListingStatus }) {
   return <Chip tone={TONE[status]}>{k(`lst_status_${status}`)}</Chip>;
 }
 
-type Form = { price: string; deposit: string; utilities: boolean; term: string; from: string };
-
-/** «Вільна з»: у живого оголошення — його дата; у нового — підказка бекенду
- *  (сьогодні або день після кінця оренди). */
-function toForm(l: Listing | null, suggestedFrom = ""): Form {
-  const live = l !== null && LIVE.includes(l.status);
-  return {
-    price: l ? String(l.price_amount) : "",
-    deposit: l?.deposit_amount != null ? String(l.deposit_amount) : "",
-    utilities: l?.utilities_included ?? false,
-    term: l?.min_term_months != null ? String(l.min_term_months) : "",
-    from: (live && l.available_from) || suggestedFrom,
-  };
-}
-
-function digits(raw: string): number | null {
-  const clean = raw.replace(/\s/g, "");
-  return clean === "" ? null : Number(clean);
-}
-
-function body(f: Form): ListingIn {
-  return {
-    price_amount: digits(f.price) ?? 0,
-    utilities_included: f.utilities,
-    deposit_amount: digits(f.deposit),
-    min_term_months: digits(f.term),
-    available_from: f.from || null,
-  };
-}
-
 function listingError(e: unknown): string {
   switch (errorCode(e)) {
     case "declaration_required":
@@ -77,6 +46,9 @@ function listingError(e: unknown): string {
       return t("lst_err_profile");
     case "unit_busy":
       return t("lst_err_busy");
+    case "conflict":
+      if (e instanceof ApiFailure && e.field === "rent_offer") return t("lst_err_terms");
+      break;
   }
   const field = e instanceof ApiFailure && e.field ? FIELD_ERRORS[e.field] : undefined;
   return field ? t(field) : errorText(e);
@@ -88,6 +60,7 @@ export function ListingScreen({
   onBack,
   onOwnership,
   onProfile,
+  onTerms,
   onApplication,
   embedded = false,
   onChanged,
@@ -97,6 +70,8 @@ export function ListingScreen({
   onBack: () => void;
   onOwnership: () => void;
   onProfile: () => void;
+  /** «Умови оренди» квартири — звідти ціна й умови оголошення (ADR 0027). */
+  onTerms: () => void;
   onApplication: (id: string) => void;
   /** Вкладка «Оголошення» сторінки квартири (ADR 0023): без своєї шапки, заявок і показів. */
   embedded?: boolean;
@@ -105,7 +80,7 @@ export function ListingScreen({
 }) {
   const [prop, setProp] = useState<Property | null>(null);
   const [state, setState] = useState<ListingState | null>(null);
-  const [form, setForm] = useState<Form>(toForm(null));
+  const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
   const [declared, setDeclared] = useState(false);
   // Оголошення здано чи знято: показуємо підсумок, а форма — лише після «Нове оголошення».
   const [fresh, setFresh] = useState(false);
@@ -113,14 +88,11 @@ export function ListingScreen({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  function apply(s: ListingState) {
-    setState(s);
-    setForm(toForm(s.listing, s.suggested_available_from));
-  }
 
   useEffect(() => {
     api.property(id).then(setProp).catch((e: unknown) => setError(errorText(e)));
-    api.listing(id).then(apply).catch((e: unknown) => setError(errorText(e)));
+    api.listing(id).then(setState).catch((e: unknown) => setError(errorText(e)));
+    api.rentOffer(id).then(setOffer).catch(() => setOffer(null));
   }, [id]);
 
   async function run(action: () => Promise<ListingState>, done?: () => void) {
@@ -128,7 +100,7 @@ export function ListingScreen({
     setError(null);
     setSaved(false);
     try {
-      apply(await action());
+      setState(await action());
       setFresh(false);
       onChanged?.();
       done?.();
@@ -139,7 +111,7 @@ export function ListingScreen({
     }
   }
 
-  if (!state || !prop) {
+  if (!state || !prop || offer === undefined) {
     const wait = error ? <p className="error">{error}</p> : <p className="hint">{t("loading")}</p>;
     return embedded ? wait : <Screen onBack={onBack}>{wait}</Screen>;
   }
@@ -150,12 +122,12 @@ export function ListingScreen({
   const editing = live || fresh || listing === null;
   const status = live ? listing.status : null;
   const needDeclaration = !(live && listing.owner_declared);
-  const canPublish = r.ready && digits(form.price) !== null && (!needDeclaration || declared);
+  const canPublish = r.ready && (!needDeclaration || declared);
 
-  const save = () => run(() => api.saveListing(id, body(form)), () => setSaved(true));
+  const save = () => run(() => api.saveListing(id), () => setSaved(true));
   const publish = () =>
     run(async () => {
-      if (status !== "paused") await api.saveListing(id, body(form));
+      if (status !== "paused") await api.saveListing(id);
       return api.publishListing(id, declared);
     });
   const close = async () => {
@@ -210,6 +182,7 @@ export function ListingScreen({
           <h2>{t("lst_ready_title")}</h2>
           <ul className="checklist">
             <Check ok={r.ownership_verified} text={t("lst_ready_ownership")} action={r.ownership_verified ? undefined : onOwnership} />
+            <Check ok={!!offer} text={offer ? t("lst_ready_terms") : t("lst_ready_no_terms")} action={offer ? undefined : onTerms} />
             <Check
               ok={r.profile_ok}
               text={t("lst_ready_profile", { percent: String(r.completeness_percent), min: String(r.completeness_min) })}
@@ -223,36 +196,23 @@ export function ListingScreen({
 
       {editing && (
         <section className="card">
-          <h2>{t("lst_terms")}</h2>
-          <label className="field">
-            {t("lst_price")}
-            <MoneyInput value={form.price} onChange={(price) => setForm({ ...form, price })} />
-          </label>
-          <div className="field">
-            {t("lst_utilities")}
-            <Chips<boolean>
-              value={form.utilities}
-              options={[false, true]}
-              label={(b) => (b ? t("lst_utilities_in") : t("lst_utilities_out"))}
-              onChange={(b) => setForm({ ...form, utilities: b })}
-            />
+          <div className="stat">
+            <h2 style={{ margin: 0, flex: 1 }}>{t("lst_terms")}</h2>
+            {offer && (
+              <button type="button" className="icon-button" onClick={onTerms} aria-label={t("ro_edit")}>
+                <Icon name="edit" size={20} />
+              </button>
+            )}
           </div>
-          <div className="pair">
-            <label className="field">
-              {t("lst_deposit")}
-              <MoneyInput value={form.deposit} onChange={(deposit) => setForm({ ...form, deposit })} />
-            </label>
-            <label className="field">
-              {t("lst_term")}
-              <input className="input" inputMode="numeric" value={form.term} maxLength={2} onChange={(e) => setForm({ ...form, term: e.target.value })} />
-            </label>
-          </div>
-          <label className="field">
-            {t("lst_from")}
-            <input className="input" type="date" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} />
-          </label>
-          <p className="hint small">{t("lst_from_hint")}</p>
-          <p className="hint small">{t("lst_profile_note")}</p>
+          {offer ? (
+            <OfferSummary offer={offer} />
+          ) : (
+            <button className="button secondary" onClick={onTerms}>
+              <Icon name="plus" size={20} />
+              {t("ro_set")}
+            </button>
+          )}
+          <p className="hint small">{t("lst_terms_note")}</p>
 
           {needDeclaration && (
             <label className="check">
@@ -271,7 +231,7 @@ export function ListingScreen({
                 {status === "paused" ? t("lst_resume") : t("lst_publish")}
               </button>
             )}
-            <button className={status === "active" ? "button" : "button secondary"} disabled={busy || digits(form.price) === null} onClick={save}>
+            <button className={status === "active" ? "button" : "button secondary"} disabled={busy || !offer} onClick={save}>
               {status === "active" || status === "paused" ? t("lst_save_changes") : t("lst_save_draft")}
             </button>
             {status === "active" && (

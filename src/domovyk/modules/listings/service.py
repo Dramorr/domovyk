@@ -17,6 +17,7 @@ from typing import Any
 
 from domovyk.core.clock import Clock, to_kyiv
 from domovyk.core.errors import (
+    Conflict,
     DeclarationRequired,
     HasLiveListing,
     NotFound,
@@ -35,7 +36,7 @@ from domovyk.domain.listings import (
 )
 from domovyk.domain.properties import OwnershipStatus, UnitKind
 from domovyk.modules.analytics.service import AnalyticsService, EventName, EventSource
-from domovyk.modules.leases.service import LeasesService
+from domovyk.modules.leases.service import LeasesService, RentOfferOut
 from domovyk.modules.listings.repository import ListingRecord, ListingsRepository, ListingTerms
 from domovyk.modules.listings.schemas import (
     ListingIn,
@@ -116,20 +117,29 @@ class ListingsService:
         return [_out(r, props[r.unit_id]) for r in records if r.unit_id in props]
 
     async def save(
-        self, telegram_uid: int, property_id: uuid.UUID, data: ListingIn
+        self, telegram_uid: int, property_id: uuid.UUID, data: ListingIn | None = None
     ) -> ListingState:
-        """Зберегти умови. Немає живого оголошення — з'являється чернетка."""
+        """Чернетка оголошення. Ціна й умови — з умов оренди квартири (ADR 0027).
+
+        data — старий шлях (умови прямо в оголошенні); Mini App його більше не шле.
+        """
         user = await self._users.require_active(telegram_uid)
         prop = await self._properties.get_mine(telegram_uid, property_id)
-        terms = ListingTerms(
-            price_amount=clean_price(data.price_amount),
-            utilities_included=data.utilities_included,
-            deposit_amount=clean_deposit(data.deposit_amount),
-            min_term_months=clean_min_term(data.min_term_months),
-            available_from=clean_available_from(
-                data.available_from, to_kyiv(self._clock.now()).date()
-            ),
-        )
+        if data is None:
+            offer = await self._leases.offer_for_listing(prop.id)
+            if offer is None:
+                raise Conflict("Спершу задай умови оренди", field="rent_offer")
+            terms = self._terms_of(offer)
+        else:
+            terms = ListingTerms(
+                price_amount=clean_price(data.price_amount),
+                utilities_included=data.utilities_included,
+                deposit_amount=clean_deposit(data.deposit_amount),
+                min_term_months=clean_min_term(data.min_term_months),
+                available_from=clean_available_from(
+                    data.available_from, to_kyiv(self._clock.now()).date()
+                ),
+            )
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             live = await repo.live_on_units(_unit_ids(prop))
@@ -248,6 +258,25 @@ class ListingsService:
         if rented and self._rented_hook is not None:
             await self._rented_hook(rented)  # відкриті заявки закриваються «вже здано»
 
+    async def on_offer_changed(self, unit_ids: list[uuid.UUID], offer: RentOfferOut) -> None:
+        """Змінились умови квартири — живе оголошення бере нові ціну й умови (ADR 0027)."""
+        terms = self._terms_of(offer)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            for listing in await repo.live_on_units(unit_ids):
+                await repo.set_terms(listing.id, terms)
+
+    def _terms_of(self, offer: RentOfferOut) -> ListingTerms:
+        return ListingTerms(
+            price_amount=clean_price(offer.rent_amount),
+            utilities_included=offer.terms.utilities_payer == "included",
+            deposit_amount=clean_deposit(offer.deposit_amount),
+            min_term_months=clean_min_term(offer.months),
+            available_from=clean_available_from(
+                offer.available_from, to_kyiv(self._clock.now()).date()
+            ),
+        )
+
     async def guard_property_delete(self, prop: PropertyOut) -> None:
         """FR-PRP-9: об'єкт з опублікованим оголошенням не видаляють. Чернетка зникає з ним."""
         async with self._tx.begin() as tx:
@@ -290,6 +319,8 @@ class ListingsService:
         today = to_kyiv(self._clock.now()).date()
         free_from = await self._leases.free_from(_unit_ids(prop))
         photos = len(await self._properties.photos_of(prop.id))
+        # Старе оголошення має свої ціну й умови; нове — лише з умов квартири (ADR 0027).
+        terms_ok = listing is not None or await self._leases.offer_for_listing(prop.id) is not None
         return ListingState(
             property_id=prop.id,
             listing=_out(listing, prop.id) if listing else None,
@@ -300,7 +331,8 @@ class ListingsService:
                 profile_ok=profile_ok,
                 photos=photos,
                 unit_busy=busy,
-                ready=verified and profile_ok and not busy,
+                terms_ok=terms_ok,
+                ready=verified and profile_ok and not busy and terms_ok,
             ),
             suggested_available_from=max(today, free_from) if free_from else today,
         )

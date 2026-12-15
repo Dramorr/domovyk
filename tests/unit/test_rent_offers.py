@@ -1,0 +1,311 @@
+"""Умови оренди квартири й запрошення від квартири (ADR 0027). Лише вигадані дані."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from domovyk.container import Services
+from domovyk.core.clock import FixedClock
+from domovyk.core.errors import (
+    Conflict,
+    InvalidInput,
+    InviteInvalid,
+    NotFound,
+    OwnershipNotVerified,
+    PermissionDenied,
+)
+from domovyk.domain.leases import LeaseStatus, PayMethod
+from domovyk.domain.properties import OwnershipStatus, PropertyKind
+from domovyk.modules.leases.schemas import (
+    LeaseCreate,
+    LeaseTerms,
+    PayDetailsIn,
+    RentOfferIn,
+)
+from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
+from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
+
+OWNER, TENANT, STRANGER = 52, 53, 54
+CARD = "4111 1111 1111 1111"  # тестовий номер (проходить Luhn), не справжня картка
+IBAN = "UA213223130000026007233566001"  # приклад IBAN з документації, вигаданий
+
+
+@pytest.fixture
+def clock() -> FixedClock:
+    return FixedClock(datetime(2026, 12, 15, 10, tzinfo=UTC))
+
+
+@pytest.fixture
+async def env(clock: FixedClock) -> tuple[Services, FakeDb]:
+    s, db = make_fake_services(clock=clock)
+    for tg, name in ((OWNER, "Ірина"), (TENANT, "Андрій"), (STRANGER, "Іван")):
+        await s.users.register(tg, name, terms_version=TERMS_V, privacy_version=PRIVACY_V)
+        await s.users.add_phone(tg, f"+38067{tg:07d}")
+    return s, db
+
+
+async def _flat(s: Services, db: FakeDb, *, verified: bool = True, apt: str = "3") -> uuid.UUID:
+    prop = await s.properties.create_property(
+        OWNER,
+        PropertyCreate(
+            kind=PropertyKind.APARTMENT,
+            address=AddressIn(street="вул. Тестова", house_number="7"),
+            apartment=apt,
+            rooms=2,
+            area=Decimal("50"),
+        ),
+    )
+    if verified:
+        db.prop.properties[prop.id].ownership = OwnershipStatus.VERIFIED
+    return prop.id
+
+
+def _offer(**kw: object) -> RentOfferIn:
+    data: dict[str, object] = {
+        "months": 11,
+        "rent_amount": 16000,
+        "rent_due_day": 5,
+        "deposit_amount": 16000,
+        "pay_method": PayMethod.CARD,
+        "pay_details": PayDetailsIn(card=CARD, recipient_name="Ірина Коваль"),
+        "terms": LeaseTerms(utilities_payer="included"),
+    }
+    data.update(kw)
+    return RentOfferIn.model_validate(data)
+
+
+# ------------------------------------------------------------- умови квартири
+
+
+async def test_offer_saved_masked_and_encrypted(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db, verified=False)  # умови можна задати й до перевірки власності
+    assert await s.leases.rent_offer(OWNER, pid) is None
+    out = await s.leases.save_rent_offer(OWNER, pid, _offer())
+    assert (out.rent_amount, out.months, out.pay.masked) == (16000, 11, "**** 1111")
+    stored = db.lease.offers[pid]
+    assert "4111" not in json.dumps(stored.pay_details)
+    assert stored.pay_details_enc is not None
+    assert json.loads(db.cipher.decrypt(stored.pay_details_enc))["card"] == "4111111111111111"
+    with pytest.raises(NotFound):  # чужа квартира
+        await s.leases.rent_offer(STRANGER, pid)
+
+
+async def test_offer_keeps_pay_details_when_not_resent(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer())
+    enc = db.lease.offers[pid].pay_details_enc
+    out = await s.leases.save_rent_offer(OWNER, pid, _offer(rent_amount=17000, pay_details=None))
+    assert out.rent_amount == 17000 and out.pay.masked == "**** 1111"
+    assert db.lease.offers[pid].pay_details_enc == enc
+    # Інший спосіб оплати — реквізити потрібні заново.
+    with pytest.raises(InvalidInput):
+        await s.leases.save_rent_offer(
+            OWNER, pid, _offer(pay_method=PayMethod.IBAN, pay_details=None)
+        )
+    iban = PayDetailsIn(iban=IBAN, recipient_name="Ірина Коваль")
+    out = await s.leases.save_rent_offer(
+        OWNER, pid, _offer(pay_method=PayMethod.IBAN, pay_details=iban)
+    )
+    assert out.pay.masked == "UA** **** 6001"
+
+
+async def test_offer_validation(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    with pytest.raises(InvalidInput):
+        await s.leases.save_rent_offer(OWNER, pid, _offer(rent_due_day=31))
+    with pytest.raises(InvalidInput):
+        await s.leases.save_rent_offer(OWNER, pid, _offer(rent_amount=0))
+    with pytest.raises(ValueError):  # правило 6: понад 35 місяців — ні
+        _offer(months=36)
+
+
+# ------------------------------------------------------- запрошення від квартири
+
+
+async def test_invite_needs_ownership_and_offer(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db, verified=False)
+    await s.leases.save_rent_offer(OWNER, pid, _offer())
+    with pytest.raises(OwnershipNotVerified):
+        await s.leases.new_property_invite(OWNER, pid)
+    other = await _flat(s, db, apt="4")
+    with pytest.raises(Conflict) as exc:
+        await s.leases.new_property_invite(OWNER, other)
+    assert exc.value.details["field"] == "rent_offer"
+
+
+async def test_invite_does_not_create_lease(env: tuple[Services, FakeDb]) -> None:
+    """Поки ніхто не прийняв — оренди немає, квартира вільна."""
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer())
+    invite = await s.leases.new_property_invite(OWNER, pid)
+    assert invite.expires_at == datetime(2026, 12, 22, 10, tzinfo=UTC)
+    assert db.lease.leases == {}
+    assert invite.token not in {i.token_hash for i in db.lease.invites}  # у базі лише хеш
+    offer = await s.leases.rent_offer(OWNER, pid)
+    assert offer is not None and offer.invite_expires_at == invite.expires_at
+
+
+async def test_new_invite_revokes_previous(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer())
+    first = await s.leases.new_property_invite(OWNER, pid)
+    second = await s.leases.new_property_invite(OWNER, pid)
+    assert (await s.leases.preview_invite(TENANT, first.token)).reason == "revoked"
+    assert (await s.leases.preview_invite(TENANT, second.token)).valid
+    await s.leases.revoke_property_invite(OWNER, pid)
+    assert (await s.leases.preview_invite(TENANT, second.token)).reason == "revoked"
+
+
+async def test_preview_shows_offer(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    later = date(2027, 1, 1)
+    await s.leases.save_rent_offer(OWNER, pid, _offer(available_from=later))
+    invite = await s.leases.new_property_invite(OWNER, pid)
+    p = await s.leases.preview_invite(TENANT, invite.token)
+    assert p.valid and p.lease_id is None and p.property_id == pid
+    assert (p.rent_amount, p.months, p.deposit_amount, p.rent_due_day) == (16000, 11, 16000, 5)
+    assert p.start_date == later and p.end_date == date(2027, 11, 30)
+    assert p.terms is not None and p.terms.utilities_payer == "included"
+    assert (await s.leases.preview_invite(OWNER, invite.token)).reason == "own_lease"
+
+
+async def test_accept_creates_lease_from_snapshot(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer())
+    invite = await s.leases.new_property_invite(OWNER, pid)
+    with pytest.raises(InviteInvalid):
+        await s.leases.accept_invite(OWNER, invite.token)
+
+    lease = await s.leases.accept_invite(TENANT, f"inv_{invite.token}")
+    assert lease.status is LeaseStatus.AWAITING_TENANT and lease.my_role == "responsible"
+    assert lease.start_date == date(2026, 12, 15) and lease.months_total == 11
+    assert (lease.rent_amount, lease.deposit_amount, lease.pay.masked) == (
+        16000,
+        16000,
+        "**** 1111",
+    )
+    assert lease.agreement.landlord == "agreed" and lease.agreement.tenant == "none"
+    stored = db.lease.leases[lease.id]
+    assert stored.pay_details_enc == db.lease.offers[pid].pay_details_enc
+    with pytest.raises(InviteInvalid):  # одноразове
+        await s.leases.accept_invite(STRANGER, invite.token)
+
+    # Нові умови квартири не чіпають уже створену оренду — це знімок.
+    await s.leases.save_rent_offer(OWNER, pid, _offer(rent_amount=20000, pay_details=None))
+    assert db.lease.leases[lease.id].rent_amount == 16000
+    # На квартирі вже оренда — нове посилання не дати.
+    with pytest.raises(Conflict):
+        await s.leases.new_property_invite(OWNER, pid)
+
+
+async def test_lease_by_other_way_revokes_property_invite(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer())
+    invite = await s.leases.new_property_invite(OWNER, pid)
+    await s.leases.create_lease(
+        OWNER,
+        LeaseCreate(
+            property_id=pid,
+            start_date=date(2027, 1, 1),
+            months=11,
+            rent_amount=15000,
+            rent_due_day=5,
+            pay_method=PayMethod.CASH,
+        ),
+    )
+    assert (await s.leases.preview_invite(TENANT, invite.token)).reason == "revoked"
+
+
+async def test_lease_conditions_saved_as_offer(env: tuple[Services, FakeDb]) -> None:
+    """«Зберегти ці умови для наступних орендарів?» — так."""
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer(available_from=date(2027, 1, 1)))
+    invite = await s.leases.new_property_invite(OWNER, pid)
+    lease = await s.leases.accept_invite(TENANT, invite.token)
+    await s.leases.update_conditions(
+        OWNER,
+        lease.id,
+        LeaseCreate(
+            property_id=pid,
+            start_date=date(2027, 1, 1),
+            months=12,
+            rent_amount=15500,
+            rent_due_day=10,
+            pay_method=PayMethod.CASH,
+        ),
+    )
+    with pytest.raises(PermissionDenied):  # орендар умови квартири не змінює
+        await s.leases.save_lease_as_offer(TENANT, lease.id)
+    out = await s.leases.save_lease_as_offer(OWNER, lease.id)
+    assert (out.rent_amount, out.months, out.rent_due_day) == (15500, 12, 10)
+    assert out.pay.method is PayMethod.CASH
+    assert out.available_from == date(2027, 1, 1)  # «вільна з» лишається з умов квартири
+
+
+# ------------------------------------------------------------------ оголошення
+
+
+async def test_listing_takes_terms_from_offer(
+    env: tuple[Services, FakeDb], clock: FixedClock
+) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    state = await s.listings.state(OWNER, pid)
+    assert not state.readiness.terms_ok and not state.readiness.ready
+    with pytest.raises(Conflict) as exc:
+        await s.listings.save(OWNER, pid)
+    assert exc.value.details["field"] == "rent_offer"
+
+    await s.leases.save_rent_offer(OWNER, pid, _offer(available_from=date(2027, 1, 1)))
+    state = await s.listings.save(OWNER, pid)
+    listing = state.listing
+    assert listing is not None and state.readiness.terms_ok
+    assert (listing.price_amount, listing.deposit_amount, listing.min_term_months) == (
+        16000,
+        16000,
+        11,
+    )
+    assert listing.utilities_included and listing.available_from == date(2027, 1, 1)
+
+    # Змінились умови квартири — чернетка оголошення бере нові.
+    clock.advance(timedelta(minutes=1))
+    await s.leases.save_rent_offer(
+        OWNER, pid, _offer(rent_amount=17500, pay_details=None, terms=LeaseTerms())
+    )
+    fresh = (await s.listings.state(OWNER, pid)).listing
+    assert fresh is not None and fresh.price_amount == 17500 and not fresh.utilities_included
+
+
+async def test_new_lease_reuses_offer_pay_details(env: tuple[Services, FakeDb]) -> None:
+    """Нова оренда без реквізитів — беруться збережені з умов квартири (той самий спосіб)."""
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer())
+    lease, _ = await s.leases.create_lease(
+        OWNER,
+        LeaseCreate(
+            property_id=pid,
+            start_date=date(2027, 1, 1),
+            months=11,
+            rent_amount=16000,
+            rent_due_day=5,
+            pay_method=PayMethod.CARD,
+        ),
+    )
+    assert lease.pay.masked == "**** 1111"
+    assert db.lease.leases[lease.id].pay_details_enc == db.lease.offers[pid].pay_details_enc

@@ -8,11 +8,11 @@ import { useEffect, useState } from "react";
 import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions, type SearchPage } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { PROFILE_SECTIONS, type FieldSpec } from "../profileSpec";
 import { type WebApp } from "../telegram";
 import { Chip, EmptyState, errorText, Fold, formatAddress, formatDate, MascotTip, roomsText, Screen } from "../ui";
 import { ApplicationChip, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
+import { ProfileDigest } from "./ProfileDigest";
 import { MoneyInput } from "../money";
 import { useHelper } from "../helper";
 
@@ -548,34 +548,6 @@ function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: 
   );
 }
 
-function answerText(spec: FieldSpec, value: unknown, details: Record<string, unknown>): string | null {
-  if (value === null || value === undefined) return null;
-  switch (spec.kind) {
-    case "choice": {
-      // «Інше» зі своїм варіантом — показуємо сам варіант.
-      const other = details[`${spec.key}_other`];
-      return value === "other" && typeof other === "string" && other ? other : k(`pf_${spec.key}__${String(value)}`);
-    }
-    case "multi":
-      return Array.isArray(value) && value.length ? value.map((v) => k(`pf_${spec.key}__${String(v)}`)).join(", ") : null;
-    case "bool":
-      return value ? t("pf_yes") : t("pf_no");
-    case "text":
-      return null; // опис показуємо окремо
-    case "decimal":
-    case "int": {
-      // Одиниця (м², ₴/міс) — з анкети; рік побудови без пробілу між тисячами.
-      const num =
-        spec.kind === "decimal" || spec.unit
-          ? Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 })
-          : String(value);
-      return spec.unit ? `${num} ${k(spec.unit)}` : num;
-    }
-    default:
-      return String(value);
-  }
-}
-
 export function ListingView({
   id,
   onBack,
@@ -608,10 +580,6 @@ export function ListingView({
   }
 
   const details = card.details as Record<string, unknown>;
-  const sections = PROFILE_SECTIONS.map((s) => ({
-    key: s.key,
-    rows: s.fields.map((f) => [f.key, answerText(f, details[f.key], details)] as const).filter(([, v]) => v !== null),
-  })).filter((s) => s.rows.length > 0);
 
   return (
     <Screen onBack={onBack}>
@@ -650,33 +618,13 @@ export function ListingView({
         {error && <p className="error">{error}</p>}
       </section>
 
-      {card.details.description && (
-        <section className="card">
-          <h2>{t("pf_section_about")}</h2>
-          <p className="prewrap">{card.details.description}</p>
-        </section>
-      )}
-
-      <div className="stat section-head">
-        <h2 style={{ margin: 0, flex: 1 }}>{t("src_profile")}</h2>
-        <Chip tone={card.completeness >= 75 ? "ok" : "neutral"}>{k("src_filled", { n: String(card.completeness) })}</Chip>
-      </div>
-      {sections.map((sec) => (
-        <Fold
-          key={sec.key}
-          id={`listing-view:${sec.key}`}
-          title={k(`pf_section_${sec.key}`)}
-        >
-          <dl className="facts">
-            {sec.rows.map(([key, value]) => (
-              <div key={key} className="fact">
-                <dt>{k(`pf_${key}`)}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </Fold>
-      ))}
+      <section className="card">
+        <div className="stat">
+          <h2 style={{ margin: 0, flex: 1 }}>{t("src_profile")}</h2>
+          <Chip tone={card.completeness >= 75 ? "ok" : "neutral"}>{k("src_filled", { n: String(card.completeness) })}</Chip>
+        </div>
+        <ProfileDigest details={details} />
+      </section>
 
       <section className="card">
         <h2>{t("src_owner")}</h2>

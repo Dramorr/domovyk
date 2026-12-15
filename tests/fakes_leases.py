@@ -15,6 +15,7 @@ from domovyk.modules.leases.repository import (
     LeaseRecord,
     MemberRecord,
     NewLease,
+    RentOfferRecord,
 )
 
 _T0 = datetime(2026, 11, 6, 12, 0, tzinfo=UTC)
@@ -40,6 +41,7 @@ class LeaseDb:
     reads: dict[tuple[uuid.UUID, uuid.UUID], int] = field(default_factory=dict)
     hidden: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set)
     cancelled_at: dict[uuid.UUID, datetime] = field(default_factory=dict)
+    offers: dict[uuid.UUID, RentOfferRecord] = field(default_factory=dict)
     seq: int = 0
 
 
@@ -222,6 +224,48 @@ class FakeLeasesRepository:
             and i.rec.revoked_at is None
             and i.rec.expires_at > now
         ]
+
+    async def rent_offer(self, property_id: uuid.UUID) -> RentOfferRecord | None:
+        return self.db.offers.get(property_id)
+
+    async def save_rent_offer(self, offer: RentOfferRecord) -> None:
+        self.db.offers[offer.property_id] = offer
+
+    async def add_property_invite(
+        self,
+        property_id: uuid.UUID,
+        token_hash: str,
+        created_by: uuid.UUID,
+        expires_at: datetime,
+    ) -> None:
+        rec = InviteRecord(
+            uuid.uuid4(), None, MemberRole.RESPONSIBLE, expires_at, None, None, property_id
+        )
+        self.db.invites.append(_Invite(rec, token_hash, created_by))
+
+    async def revoke_property_invites(self, property_id: uuid.UUID, at: datetime) -> None:
+        for i in self.db.invites:
+            r = i.rec
+            if r.property_id == property_id and r.used_at is None and r.revoked_at is None:
+                i.rec = replace(r, revoked_at=at)
+
+    async def pending_property_invite(
+        self, property_id: uuid.UUID, now: datetime
+    ) -> InviteRecord | None:
+        live = [
+            i.rec
+            for i in self.db.invites
+            if i.rec.property_id == property_id
+            and i.rec.used_at is None
+            and i.rec.revoked_at is None
+            and i.rec.expires_at > now
+        ]
+        return live[-1] if live else None
+
+    async def attach_invite(self, invite_id: uuid.UUID, lease_id: uuid.UUID) -> None:
+        for i in self.db.invites:
+            if i.rec.id == invite_id:
+                i.rec = replace(i.rec, lease_id=lease_id)
 
 
 class FakeChatRepository:

@@ -122,6 +122,7 @@ def wire_listings(
 ) -> None:
     """Оренда робить оголошення «здано»; опубліковане оголошення не дає видалити об'єкт."""
     leases.set_opened_hook(listings.on_units_opened)
+    leases.set_offer_hook(listings.on_offer_changed)
     properties.set_listing_guard(listings.guard_property_delete)
 
 

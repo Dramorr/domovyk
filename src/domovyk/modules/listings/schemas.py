@@ -53,6 +53,7 @@ class ListingReadiness(BaseModel):
     profile_ok: bool
     photos: int
     unit_busy: bool  # на об'єкті жива оренда
+    terms_ok: bool = True  # умови оренди квартири задано (ADR 0027)
     ready: bool
 
 

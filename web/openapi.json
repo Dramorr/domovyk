@@ -1682,6 +1682,17 @@
             ],
             "title": "Apartment"
           },
+          "deposit_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Amount"
+          },
           "end_date": {
             "anyOf": [
               {
@@ -1728,6 +1739,29 @@
             ],
             "title": "Lease Id"
           },
+          "months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
           "reason": {
             "enum": [
               "ok",
@@ -1737,7 +1771,8 @@
               "not_found",
               "own_lease",
               "already_member",
-              "lease_limit"
+              "lease_limit",
+              "busy"
             ],
             "title": "Reason",
             "type": "string"
@@ -1752,6 +1787,17 @@
               }
             ],
             "title": "Rent Amount"
+          },
+          "rent_due_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Due Day"
           },
           "role": {
             "anyOf": [
@@ -1785,6 +1831,16 @@
               }
             ],
             "title": "Street"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeaseTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "valid": {
             "title": "Valid",
@@ -2903,6 +2959,11 @@
           },
           "ready": {
             "title": "Ready",
+            "type": "boolean"
+          },
+          "terms_ok": {
+            "default": true,
+            "title": "Terms Ok",
             "type": "boolean"
           },
           "unit_busy": {
@@ -6072,6 +6133,152 @@
           "reason"
         ],
         "title": "RejectIn",
+        "type": "object"
+      },
+      "RentOfferIn": {
+        "description": "Умови оренди квартири (ADR 0027): без конкретної дати — її обирають з орендарем.\n\nРеквізити: None при тому самому способі оплати — лишаються збережені (вводити вдруге не треба).",
+        "properties": {
+          "available_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available From"
+          },
+          "deposit_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Amount"
+          },
+          "months": {
+            "maximum": 35.0,
+            "minimum": 1.0,
+            "title": "Months",
+            "type": "integer"
+          },
+          "pay_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayDetailsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_method": {
+            "$ref": "#/components/schemas/PayMethod"
+          },
+          "rent_amount": {
+            "title": "Rent Amount",
+            "type": "integer"
+          },
+          "rent_due_day": {
+            "title": "Rent Due Day",
+            "type": "integer"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/LeaseTerms"
+          }
+        },
+        "required": [
+          "months",
+          "rent_amount",
+          "rent_due_day",
+          "pay_method"
+        ],
+        "title": "RentOfferIn",
+        "type": "object"
+      },
+      "RentOfferOut": {
+        "properties": {
+          "available_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available From"
+          },
+          "deposit_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Amount"
+          },
+          "invite_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Expires At"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "pay": {
+            "$ref": "#/components/schemas/PayDisplay"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "rent_amount": {
+            "title": "Rent Amount",
+            "type": "integer"
+          },
+          "rent_due_day": {
+            "title": "Rent Due Day",
+            "type": "integer"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/LeaseTerms"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_id",
+          "months",
+          "rent_amount",
+          "rent_due_day",
+          "deposit_amount",
+          "available_from",
+          "pay",
+          "terms",
+          "updated_at"
+        ],
+        "title": "RentOfferOut",
         "type": "object"
       },
       "Repair": {
@@ -11324,6 +11531,62 @@
         "summary": "Request Lease Changes"
       }
     },
+    "/api/v1/leases/{lease_id}/save-as-offer": {
+      "post": {
+        "operationId": "save_lease_as_offer_api_v1_leases__lease_id__save_as_offer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentOfferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Lease As Offer"
+      }
+    },
     "/api/v1/leases/{lease_id}/termination": {
       "delete": {
         "operationId": "withdraw_termination_api_v1_leases__lease_id__termination_delete",
@@ -13684,6 +13947,109 @@
         "summary": "Update Property Profile"
       }
     },
+    "/api/v1/properties/{property_id}/invite": {
+      "delete": {
+        "operationId": "revoke_property_invite_api_v1_properties__property_id__invite_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Property Invite"
+      },
+      "post": {
+        "operationId": "new_property_invite_api_v1_properties__property_id__invite_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Property Invite"
+      }
+    },
     "/api/v1/properties/{property_id}/listing": {
       "get": {
         "operationId": "listing_state_api_v1_properties__property_id__listing_get",
@@ -13773,11 +14139,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ListingIn"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ListingIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -14787,6 +15160,134 @@
           }
         },
         "summary": "Property Photo Cover"
+      }
+    },
+    "/api/v1/properties/{property_id}/rent-offer": {
+      "get": {
+        "operationId": "get_rent_offer_api_v1_properties__property_id__rent_offer_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RentOfferOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Rent Offer Api V1 Properties  Property Id  Rent Offer Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rent Offer"
+      },
+      "put": {
+        "operationId": "save_rent_offer_api_v1_properties__property_id__rent_offer_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RentOfferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentOfferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Rent Offer"
       }
     },
     "/api/v1/properties/{property_id}/showings": {

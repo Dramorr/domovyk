@@ -81,6 +81,14 @@ class RespondIn(BaseModel):
     accept: bool
 
 
+class PayDisplay(BaseModel):
+    """Як показуємо реквізити до активації: замасковано (FR-PAY-8)."""
+
+    method: PayMethod
+    masked: str | None
+    recipient: str | None
+
+
 class PayDetailsIn(BaseModel):
     """Реквізити — шифруються (FR-PAY-8). Для готівки не потрібні."""
 
@@ -103,17 +111,39 @@ class LeaseConditions(BaseModel):
     terms: LeaseTerms = Field(default_factory=LeaseTerms)
 
 
+class RentOfferIn(BaseModel):
+    """Умови оренди квартири (ADR 0027): без конкретної дати — її обирають з орендарем.
+
+    Реквізити: None при тому самому способі оплати — лишаються збережені (вводити вдруге не треба).
+    """
+
+    months: int = Field(ge=1, le=35)
+    rent_amount: int
+    rent_due_day: int
+    deposit_amount: int | None = None
+    available_from: date | None = None
+    pay_method: PayMethod
+    pay_details: PayDetailsIn | None = None
+    terms: LeaseTerms = Field(default_factory=LeaseTerms)
+
+
+class RentOfferOut(BaseModel):
+    property_id: uuid.UUID
+    months: int
+    rent_amount: int
+    rent_due_day: int
+    deposit_amount: int | None
+    available_from: date | None
+    pay: PayDisplay
+    terms: LeaseTerms
+    updated_at: datetime
+    # Діюче запрошення від квартири (ADR 0027), якщо є: до якого часу діє.
+    invite_expires_at: datetime | None = None
+
+
 class LeaseCreate(LeaseConditions):
     property_id: uuid.UUID
     unit_id: uuid.UUID | None = None  # None — «весь об'єкт»
-
-
-class PayDisplay(BaseModel):
-    """Як показуємо реквізити до активації: замасковано (FR-PAY-8)."""
-
-    method: PayMethod
-    masked: str | None
-    recipient: str | None
 
 
 class MemberOut(BaseModel):
@@ -198,6 +228,7 @@ class InvitePreview(BaseModel):
         "own_lease",
         "already_member",
         "lease_limit",
+        "busy",
     ]
     role: MemberRole | None = None
     landlord_name: str | None = None
@@ -208,3 +239,9 @@ class InvitePreview(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     lease_id: uuid.UUID | None = None
+    # Запрошення від квартири (ADR 0027): оренди ще немає — показуємо умови квартири.
+    property_id: uuid.UUID | None = None
+    months: int | None = None
+    rent_due_day: int | None = None
+    deposit_amount: int | None = None
+    terms: LeaseTerms | None = None

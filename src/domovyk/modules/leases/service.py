@@ -51,6 +51,7 @@ from domovyk.domain.leases import (
     validate_term,
     validate_termination,
 )
+from domovyk.domain.listings import clean_available_from, clean_deposit, clean_price
 from domovyk.domain.properties import UnitKind
 from domovyk.modules.chat.service import ChatService, MessageOut, MessagesPage, SystemCode
 from domovyk.modules.leases.repository import (
@@ -59,6 +60,7 @@ from domovyk.modules.leases.repository import (
     LeasesRepository,
     MemberRecord,
     NewLease,
+    RentOfferRecord,
 )
 from domovyk.modules.leases.schemas import (
     Agreement,
@@ -78,6 +80,8 @@ from domovyk.modules.leases.schemas import (
     PendingInvite,
     ProposalIn,
     ProposalOut,
+    RentOfferIn,
+    RentOfferOut,
     RespondIn,
     TerminationIn,
     TerminationOut,
@@ -106,6 +110,8 @@ __all__ = [
     "MessagesPage",
     "PayDetailsIn",
     "ProposalIn",
+    "RentOfferIn",
+    "RentOfferOut",
     "RespondIn",
     "TerminationIn",
 ]
@@ -169,6 +175,7 @@ class LeasesService:
         self._config = config
         self._purge_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
         self._opened_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
+        self._offer_hook: Callable[[list[uuid.UUID], RentOfferOut], Awaitable[None]] | None = None
 
     # ------------------------------------------------------- для інших модулів
 
@@ -191,6 +198,18 @@ class LeasesService:
     def set_opened_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
         """Оголошення на об'єкті стає «здано», щойно на нього створено оренду (FR-LST-3)."""
         self._opened_hook = hook
+
+    def set_offer_hook(
+        self, hook: Callable[[list[uuid.UUID], RentOfferOut], Awaitable[None]]
+    ) -> None:
+        """Змінились умови квартири — живе оголошення бере нові ціну й умови (ADR 0027)."""
+        self._offer_hook = hook
+
+    async def offer_for_listing(self, property_id: uuid.UUID) -> RentOfferOut | None:
+        """Умови квартири для оголошення (без реквізитів). Права перевіряє модуль оголошень."""
+        async with self._tx.begin() as tx:
+            offer = await self._repo(tx).rent_offer(property_id)
+        return _offer_out(offer) if offer else None
 
     async def release_property(self, prop: PropertyOut) -> bool:
         """Перед видаленням об'єкта (FR-PRP-9): звільнити його від оренд.
@@ -313,7 +332,7 @@ class LeasesService:
         # Правило 5: без підтвердженої власності оренди не буде.
         prop = await self._properties.require_verified_owner(user.id, data.property_id)
         unit = self._pick_unit(prop, data.unit_id)
-        conditions = self._conditions(data)
+        conditions = self._conditions(data, await self._offer_pay(prop.id, data))
         now = self._clock.now()
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
@@ -329,6 +348,7 @@ class LeasesService:
             )
             # Власник, задавши умови, тим самим їх погоджує (FR-LSE-10).
             await repo.update(lease_id, landlord_accepted_at=now)
+            await repo.revoke_property_invites(prop.id, now)
             conversation = await self._chat.ensure_for_lease(tx, lease_id)
             await self._chat.system(tx, conversation, SystemCode.LEASE_CREATED)
             invite = await self._new_invite(repo, lease_id, MemberRole.RESPONSIBLE, user.id, now)
@@ -353,7 +373,7 @@ class LeasesService:
         user = await self._users.require_active(telegram_uid)
         prop = await self._properties.require_verified_owner(user.id, data.property_id)
         unit = self._pick_unit(prop, data.unit_id)
-        conditions = self._conditions(data)
+        conditions = self._conditions(data, await self._offer_pay(prop.id, data))
         tenant = await self._users.get_by_id(tenant_user_id)
         if tenant is None:
             raise NotFound("Орендаря не знайдено")
@@ -376,6 +396,7 @@ class LeasesService:
                 )
             )
             await repo.update(lease_id, landlord_accepted_at=now)
+            await repo.revoke_property_invites(prop.id, now)
             await repo.add_member(lease_id, tenant_user_id, MemberRole.RESPONSIBLE, now)
             conversation = await self._chat.ensure_for_lease(tx, lease_id)
             await self._chat.system(tx, conversation, SystemCode.LEASE_CREATED)
@@ -415,11 +436,27 @@ class LeasesService:
         if await repo.open_unit_ids(blocking):
             raise Conflict("Цей об'єкт або кімната вже в оренді", field="unit_id")
 
-    def _conditions(self, data: LeaseConditions) -> _Conditions:
+    async def _offer_pay(
+        self, property_id: uuid.UUID, data: LeaseConditions
+    ) -> tuple[dict[str, Any], str | None] | None:
+        """Реквізити не надіслали, а спосіб той самий, що в умовах квартири, — беремо звідти."""
+        if data.pay_details is not None or data.pay_method is PayMethod.CASH:
+            return None
+        async with self._tx.begin() as tx:
+            offer = await self._repo(tx).rent_offer(property_id)
+        if offer is None or offer.pay_method is not data.pay_method:
+            return None
+        return offer.pay_details, offer.pay_details_enc
+
+    def _conditions(
+        self,
+        data: LeaseConditions,
+        keep: tuple[dict[str, Any], str | None] | None = None,
+    ) -> _Conditions:
         end = end_for_term(data.start_date, data.months)
         validate_term(data.start_date, end)
         validate_money(data.rent_amount, data.rent_due_day, data.deposit_amount)
-        display, secret = self._pay(data.pay_method, data.pay_details)
+        display, secret = keep or self._pay(data.pay_method, data.pay_details)
         return _Conditions(
             start_date=data.start_date,
             end_date=end,
@@ -535,6 +572,8 @@ class LeasesService:
             invite, reason = await self._find_invite(repo, token)
             if invite is None:
                 return InvitePreview(valid=False, reason=reason)
+            if invite.lease_id is None:
+                return await self._preview_property_invite(repo, invite, user)
             lease = await repo.get(invite.lease_id)
             if lease is None:
                 return InvitePreview(valid=False, reason="not_found")
@@ -587,6 +626,9 @@ class LeasesService:
             invite, reason = await self._find_invite(repo, token)
             if invite is None:
                 raise InviteInvalid("Запрошення недійсне", reason=reason)
+            if invite.lease_id is None:
+                lease_id = await self._accept_property_invite(tx, invite, user, now)
+                return await self._out(tx, await self._ctx(tx, lease_id, user))
             lease = await repo.get(invite.lease_id)
             if lease is None or not is_open(lease.status):
                 raise InviteInvalid("Оренда вже недоступна", reason="not_found")
@@ -620,6 +662,231 @@ class LeasesService:
                 {"name": user.display_name, "role": invite.role.value},
             )
             return await self._out(tx, await self._ctx(tx, lease.id, user))
+
+    # ------------------------------------------- умови квартири й запрошення від неї (ADR 0027)
+
+    async def rent_offer(self, telegram_uid: int, property_id: uuid.UUID) -> RentOfferOut | None:
+        """Умови оренди квартири очима власника; None — ще не задано."""
+        await self._users.require_active(telegram_uid)
+        prop = await self._properties.get_mine(telegram_uid, property_id)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            offer = await repo.rent_offer(prop.id)
+            if offer is None:
+                return None
+            invite = await repo.pending_property_invite(prop.id, self._clock.now())
+        return _offer_out(offer, invite)
+
+    async def save_rent_offer(
+        self, telegram_uid: int, property_id: uuid.UUID, data: RentOfferIn
+    ) -> RentOfferOut:
+        """Задати чи змінити умови квартири. Живе оголошення одразу бере нові (ADR 0027)."""
+        await self._users.require_active(telegram_uid)
+        prop = await self._properties.get_mine(telegram_uid, property_id)
+        end_for_term(date(2000, 1, 1), data.months)  # строк 1..35 (правило 6)
+        validate_money(data.rent_amount, data.rent_due_day, data.deposit_amount)
+        # Оголошення бере ціну й депозит звідси — межі оголошення теж мають виконуватись.
+        clean_price(data.rent_amount)
+        clean_deposit(data.deposit_amount)
+        today = to_kyiv(self._clock.now()).date()
+        available = clean_available_from(data.available_from, today)
+        now = self._clock.now()
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            old = await repo.rent_offer(prop.id)
+            if data.pay_details is None and old is not None and old.pay_method is data.pay_method:
+                display, secret = old.pay_details, old.pay_details_enc
+            else:
+                display, secret = self._pay(data.pay_method, data.pay_details)
+            await repo.save_rent_offer(
+                RentOfferRecord(
+                    property_id=prop.id,
+                    months=data.months,
+                    rent_amount=data.rent_amount,
+                    rent_due_day=data.rent_due_day,
+                    deposit_amount=data.deposit_amount,
+                    available_from=available,
+                    pay_method=data.pay_method,
+                    pay_details=display,
+                    pay_details_enc=secret,
+                    terms=data.terms.model_dump(),
+                    updated_at=now,
+                )
+            )
+            saved = await repo.rent_offer(prop.id)
+            invite = await repo.pending_property_invite(prop.id, now)
+        if saved is None:
+            raise NotFound("Умови не збереглися")
+        out = _offer_out(saved, invite)
+        if self._offer_hook is not None:
+            await self._offer_hook([u.id for u in prop.units], out)
+        return out
+
+    async def save_lease_as_offer(self, telegram_uid: int, lease_id: uuid.UUID) -> RentOfferOut:
+        """«Зберегти ці умови для наступних орендарів?» — умови оренди стають умовами квартири."""
+        user = await self._users.require_active(telegram_uid)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            ctx = await self._ctx(tx, lease_id, user)
+            if ctx.my_role != "landlord":
+                raise PermissionDenied("Умови квартири змінює власник")
+            lease = ctx.lease
+            old = await repo.rent_offer(ctx.prop.id)
+            await repo.save_rent_offer(
+                RentOfferRecord(
+                    property_id=ctx.prop.id,
+                    months=months_between(lease.start_date, lease.end_date) + 1,
+                    rent_amount=lease.rent_amount,
+                    rent_due_day=lease.rent_due_day,
+                    deposit_amount=lease.deposit_amount,
+                    available_from=old.available_from if old else None,
+                    pay_method=lease.pay_method,
+                    pay_details=lease.pay_details,
+                    pay_details_enc=lease.pay_details_enc,
+                    terms=lease.terms,
+                    updated_at=self._clock.now(),
+                )
+            )
+            saved = await repo.rent_offer(ctx.prop.id)
+        if saved is None:
+            raise NotFound("Умови не збереглися")
+        out = _offer_out(saved)
+        if self._offer_hook is not None:
+            await self._offer_hook([u.id for u in ctx.prop.units], out)
+        return out
+
+    async def new_property_invite(self, telegram_uid: int, property_id: uuid.UUID) -> InviteOut:
+        """«Запросити»: посилання на квартиру з її умовами. Оренди ще немає (ADR 0027).
+
+        Одне посилання на квартиру: нове скасовує попереднє.
+        """
+        user = await self._users.require_active(telegram_uid)
+        # Правило 5: без підтвердженої власності оренди не буде.
+        prop = await self._properties.require_verified_owner(user.id, property_id)
+        unit = self._pick_unit(prop, None)
+        now = self._clock.now()
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            if await repo.rent_offer(prop.id) is None:
+                raise Conflict("Спершу задай умови оренди", field="rent_offer")
+            await self._check_unit_free(repo, prop, unit)
+            await repo.revoke_property_invites(prop.id, now)
+            token = secrets.token_urlsafe(18)
+            expires = now + timedelta(days=self._config.invite_ttl_days)
+            await repo.add_property_invite(prop.id, self._hash(token), user.id, expires)
+        return InviteOut(token=token, role=MemberRole.RESPONSIBLE, expires_at=expires)
+
+    async def revoke_property_invite(self, telegram_uid: int, property_id: uuid.UUID) -> None:
+        await self._users.require_active(telegram_uid)
+        prop = await self._properties.get_mine(telegram_uid, property_id)
+        async with self._tx.begin() as tx:
+            await self._repo(tx).revoke_property_invites(prop.id, self._clock.now())
+
+    def _offer_start(self, offer: RentOfferRecord) -> date:
+        """Початок оренди з умов квартири: «вільна з» або сьогодні; змінити можна пропозицією."""
+        today = to_kyiv(self._clock.now()).date()
+        return max(today, offer.available_from) if offer.available_from else today
+
+    async def _preview_property_invite(
+        self, repo: LeasesRepository, invite: InviteRecord, user: UserOut
+    ) -> InvitePreview:
+        if invite.property_id is None:
+            return InvitePreview(valid=False, reason="not_found")
+        prop = await self._properties.property_by_id(invite.property_id)
+        offer = await repo.rent_offer(invite.property_id)
+        if prop is None or offer is None:
+            return InvitePreview(valid=False, reason="not_found")
+        reason: str = "ok"
+        if prop.owner_user_id == user.id:
+            reason = "own_lease"
+        elif await repo.open_unit_ids([u.id for u in prop.units]):
+            reason = "busy"
+        elif await self._over_limit(repo, user.id):
+            reason = "lease_limit"
+        landlord = await self._users.get_by_id(prop.owner_user_id)
+        start = self._offer_start(offer)
+        return InvitePreview(
+            valid=reason == "ok",
+            reason=reason,
+            role=MemberRole.RESPONSIBLE,
+            landlord_name=landlord.display_name if landlord else None,
+            street=prop.street,
+            house_number=prop.house_number,
+            apartment=prop.apartment,
+            rent_amount=offer.rent_amount,
+            start_date=start,
+            end_date=end_for_term(start, offer.months),
+            property_id=prop.id,
+            months=offer.months,
+            rent_due_day=offer.rent_due_day,
+            deposit_amount=offer.deposit_amount,
+            terms=LeaseTerms.model_validate(offer.terms),
+        )
+
+    async def _accept_property_invite(
+        self, tx: Tx, invite: InviteRecord, user: UserOut, now: datetime
+    ) -> uuid.UUID:
+        """Орендар прийняв запрошення квартири: оренда зі знімка умов, він — відповідальний."""
+        if invite.property_id is None:
+            raise InviteInvalid("Запрошення недійсне", reason="not_found")
+        repo = self._repo(tx)
+        prop = await self._properties.property_by_id(invite.property_id)
+        offer = await repo.rent_offer(invite.property_id)
+        if prop is None or offer is None:
+            raise InviteInvalid("Квартира вже недоступна", reason="not_found")
+        if prop.owner_user_id == user.id:
+            raise InviteInvalid("Це твоя квартира", reason="own_lease")
+        unit = self._pick_unit(prop, None)
+        if await repo.open_unit_ids([u.id for u in prop.units]):
+            raise InviteInvalid("Квартиру вже здають", reason="busy")
+        if await self._over_limit(repo, user.id):
+            raise LeaseLimitReached(
+                "Забагато одночасних оренд", limit=self._config.tenant_max_open_leases
+            )
+        start = self._offer_start(offer)
+        lease_id = await repo.create(
+            NewLease(
+                unit_id=unit,
+                landlord_user_id=prop.owner_user_id,
+                origin=LeaseOrigin.INVITE,
+                status=LeaseStatus.AWAITING_TENANT,
+                start_date=start,
+                end_date=end_for_term(start, offer.months),
+                rent_amount=offer.rent_amount,
+                rent_due_day=offer.rent_due_day,
+                deposit_amount=offer.deposit_amount,
+                pay_method=offer.pay_method,
+                pay_details=offer.pay_details,
+                pay_details_enc=offer.pay_details_enc,
+                terms=offer.terms,
+            )
+        )
+        # Умови задав власник — це його згода (FR-LSE-10); орендар погоджує в картці оренди.
+        await repo.update(lease_id, landlord_accepted_at=now)
+        await repo.add_member(lease_id, user.id, MemberRole.RESPONSIBLE, now)
+        await repo.use_invite(invite.id, user.id, now)
+        await repo.attach_invite(invite.id, lease_id)
+        conversation = await self._chat.ensure_for_lease(tx, lease_id)
+        await self._chat.system(tx, conversation, SystemCode.LEASE_CREATED)
+        joined = await self._chat.system(
+            tx,
+            conversation,
+            SystemCode.MEMBER_JOINED,
+            {"name": user.display_name, "role": MemberRole.RESPONSIBLE.value},
+        )
+        await self._chat.mark_read(tx, conversation, user.id, joined.id)
+        lease = await repo.get(lease_id)
+        if lease is not None:
+            await self._notify_lease(
+                tx,
+                lease,
+                [prop.owner_user_id],
+                "member_joined",
+                {"name": user.display_name, "role": MemberRole.RESPONSIBLE.value},
+            )
+        if self._opened_hook is not None:
+            await self._opened_hook([u.id for u in prop.units])
+        return lease_id
 
     # --------------------------------------------------------------- умови
 
@@ -1242,6 +1509,25 @@ class LeasesService:
                 },
                 dedupe_key=f"lease:{lease.id}:{event}:{uid}:{stamp}",
             )
+
+
+def _offer_out(offer: RentOfferRecord, invite: InviteRecord | None = None) -> RentOfferOut:
+    return RentOfferOut(
+        property_id=offer.property_id,
+        months=offer.months,
+        rent_amount=offer.rent_amount,
+        rent_due_day=offer.rent_due_day,
+        deposit_amount=offer.deposit_amount,
+        available_from=offer.available_from,
+        pay=PayDisplay(
+            method=offer.pay_method,
+            masked=offer.pay_details.get("masked"),
+            recipient=offer.pay_details.get("recipient"),
+        ),
+        terms=LeaseTerms.model_validate(offer.terms),
+        updated_at=offer.updated_at,
+        invite_expires_at=invite.expires_at if invite else None,
+    )
 
 
 def _other_side(ctx: _Ctx) -> uuid.UUID | None:

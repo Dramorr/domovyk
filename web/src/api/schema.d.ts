@@ -951,6 +951,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leases/{lease_id}/save-as-offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Lease As Offer */
+        post: operations["save_lease_as_offer_api_v1_leases__lease_id__save_as_offer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/leases/{lease_id}/termination": {
         parameters: {
             query?: never;
@@ -1525,6 +1542,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/properties/{property_id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** New Property Invite */
+        post: operations["new_property_invite_api_v1_properties__property_id__invite_post"];
+        /** Revoke Property Invite */
+        delete: operations["revoke_property_invite_api_v1_properties__property_id__invite_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/properties/{property_id}/listing": {
         parameters: {
             query?: never;
@@ -1764,6 +1799,24 @@ export interface paths {
         put?: never;
         /** Property Photo Cover */
         post: operations["property_photo_cover_api_v1_properties__property_id__photos__photo_id__cover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/properties/{property_id}/rent-offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Rent Offer */
+        get: operations["get_rent_offer_api_v1_properties__property_id__rent_offer_get"];
+        /** Save Rent Offer */
+        put: operations["save_rent_offer_api_v1_properties__property_id__rent_offer_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2657,6 +2710,8 @@ export interface components {
         InvitePreview: {
             /** Apartment */
             apartment?: string | null;
+            /** Deposit Amount */
+            deposit_amount?: number | null;
             /** End Date */
             end_date?: string | null;
             /** House Number */
@@ -2665,18 +2720,25 @@ export interface components {
             landlord_name?: string | null;
             /** Lease Id */
             lease_id?: string | null;
+            /** Months */
+            months?: number | null;
+            /** Property Id */
+            property_id?: string | null;
             /**
              * Reason
              * @enum {string}
              */
-            reason: "ok" | "expired" | "used" | "revoked" | "not_found" | "own_lease" | "already_member" | "lease_limit";
+            reason: "ok" | "expired" | "used" | "revoked" | "not_found" | "own_lease" | "already_member" | "lease_limit" | "busy";
             /** Rent Amount */
             rent_amount?: number | null;
+            /** Rent Due Day */
+            rent_due_day?: number | null;
             role?: components["schemas"]["MemberRole"] | null;
             /** Start Date */
             start_date?: string | null;
             /** Street */
             street?: string | null;
+            terms?: components["schemas"]["LeaseTerms"] | null;
             /** Valid */
             valid: boolean;
         };
@@ -3138,6 +3200,11 @@ export interface components {
             profile_ok: boolean;
             /** Ready */
             ready: boolean;
+            /**
+             * Terms Ok
+             * @default true
+             */
+            terms_ok: boolean;
             /** Unit Busy */
             unit_busy: boolean;
         };
@@ -4075,6 +4142,54 @@ export interface components {
         RejectIn: {
             /** Reason */
             reason: string;
+        };
+        /**
+         * RentOfferIn
+         * @description Умови оренди квартири (ADR 0027): без конкретної дати — її обирають з орендарем.
+         *
+         *     Реквізити: None при тому самому способі оплати — лишаються збережені (вводити вдруге не треба).
+         */
+        RentOfferIn: {
+            /** Available From */
+            available_from?: string | null;
+            /** Deposit Amount */
+            deposit_amount?: number | null;
+            /** Months */
+            months: number;
+            pay_details?: components["schemas"]["PayDetailsIn"] | null;
+            pay_method: components["schemas"]["PayMethod"];
+            /** Rent Amount */
+            rent_amount: number;
+            /** Rent Due Day */
+            rent_due_day: number;
+            terms?: components["schemas"]["LeaseTerms"];
+        };
+        /** RentOfferOut */
+        RentOfferOut: {
+            /** Available From */
+            available_from: string | null;
+            /** Deposit Amount */
+            deposit_amount: number | null;
+            /** Invite Expires At */
+            invite_expires_at?: string | null;
+            /** Months */
+            months: number;
+            pay: components["schemas"]["PayDisplay"];
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Rent Amount */
+            rent_amount: number;
+            /** Rent Due Day */
+            rent_due_day: number;
+            terms: components["schemas"]["LeaseTerms"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * Repair
@@ -6861,6 +6976,39 @@ export interface operations {
             };
         };
     };
+    save_lease_as_offer_api_v1_leases__lease_id__save_as_offer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentOfferOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     request_termination_api_v1_leases__lease_id__termination_post: {
         parameters: {
             query?: never;
@@ -8303,6 +8451,70 @@ export interface operations {
             };
         };
     };
+    new_property_invite_api_v1_properties__property_id__invite_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_property_invite_api_v1_properties__property_id__invite_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     listing_state_api_v1_properties__property_id__listing_get: {
         parameters: {
             query?: never;
@@ -8347,9 +8559,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["ListingIn"];
+                "application/json": components["schemas"]["ListingIn"] | null;
             };
         };
         responses: {
@@ -8908,6 +9120,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PhotoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_rent_offer_api_v1_properties__property_id__rent_offer_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentOfferOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_rent_offer_api_v1_properties__property_id__rent_offer_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RentOfferIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentOfferOut"];
                 };
             };
             /** @description Validation Error */

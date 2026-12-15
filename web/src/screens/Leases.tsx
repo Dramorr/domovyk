@@ -13,6 +13,8 @@ import {
   type LeaseTerms,
   type NotifyPrefs,
   type Property,
+  type RentOffer,
+  type RentOfferIn,
 } from "../api/client";
 import { botLink } from "../config";
 import { t, type TextKey } from "../i18n";
@@ -20,7 +22,7 @@ import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
 import { useHelper } from "../helper";
-import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, PathSteps, Screen } from "../ui";
+import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, PathSteps, Screen, toast } from "../ui";
 import { MoneyInput } from "../money";
 
 const k = (key: string) => t(key as TextKey);
@@ -47,8 +49,43 @@ export function leaseAddress(l: LeaseSummary): string {
   return formatAddress({ street: l.street, house_number: l.house_number, apartment: l.apartment });
 }
 
-function inviteLink(token: string): string {
+export function inviteLink(token: string): string {
   return botLink(`inv_${token}`);
+}
+
+/** На телефоні — системна шторка «Поділитися» (Viber, WhatsApp, Signal…); де її немає — вибір чату в Telegram. */
+export async function shareLink(webApp: WebApp | null, link: string): Promise<void> {
+  const text = t("ls_share_text");
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ text, url: link });
+      return;
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+    }
+  }
+  openTelegramLink(webApp, `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+}
+
+/** Умови оренди коротко: ціна жирним і рядок «депозит 16 000 ₴ · на 11 міс · комуналка окремо». */
+export function OfferSummary({ offer: o }: { offer: RentOffer }) {
+  return (
+    <>
+      <p className="row-title">{t("ls_rent_month", { rent: money(o.rent_amount) })}</p>
+      <p className="hint small">{offerLine(o)}</p>
+    </>
+  );
+}
+
+function offerLine(o: RentOffer): string {
+  return [
+    o.deposit_amount ? t("ro_deposit", { sum: money(o.deposit_amount) }) : t("ro_no_deposit"),
+    t("ro_months", { n: String(o.months) }),
+    k(`ro_util_${o.terms.utilities_payer}`),
+    o.available_from ? t("ro_from", { date: formatDate(o.available_from) }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 // ------------------------------------------------------------------ список
@@ -272,6 +309,29 @@ const DEFAULT_TERMS: LeaseTerms = {
   dispute_window_days: 3,
 };
 
+/** Заготовка умов квартири, поки їх не задано: картка, щомісяця 5-го, депозит = місяць. */
+const DEFAULT_OFFER: RentOffer = {
+  property_id: "",
+  months: 11,
+  rent_amount: 0,
+  rent_due_day: 5,
+  deposit_amount: null,
+  available_from: null,
+  pay: { method: "card", masked: null, recipient: null },
+  terms: {
+    visits_notice_hours: 24,
+    minor_repairs: "tenant",
+    major_repairs: "landlord",
+    pets_allowed: false,
+    sublet_allowed: false,
+    utilities_payer: "tenant_direct",
+    residence_registration: false,
+    early_termination_notice_days: 30,
+    dispute_window_days: 3,
+  },
+  updated_at: "",
+};
+
 function isoDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -304,6 +364,27 @@ function fromLease(l: Lease): Form {
     jar: "",
     recipient: "",
     terms: l.terms,
+  };
+}
+
+/** Умови квартири (ADR 0027) у форму: «Коли» — це «вільна з» (порожньо — вже вільна).
+ *  Реквізити не повертаються (лише маска) — порожні поля означають «лишити збережені». */
+function fromOffer(o: RentOffer, start: string): Form {
+  const dep = o.deposit_amount;
+  return {
+    unitId: null,
+    start,
+    months: o.months,
+    rent: String(o.rent_amount),
+    dueDay: o.rent_due_day,
+    depositMode: dep == null || dep === 0 ? "none" : dep === o.rent_amount ? "month" : "custom",
+    deposit: dep ? String(dep) : "",
+    payMethod: o.pay.method,
+    card: "",
+    iban: "",
+    jar: "",
+    recipient: "",
+    terms: o.terms,
   };
 }
 
@@ -380,12 +461,20 @@ export function LeaseForm({
   propose = false,
   applicationId,
   initialRent,
+  offer,
+  offerMode = false,
+  onOfferSaved,
 }: {
   property?: Property;
   lease?: Lease;
   onBack: () => void;
   onCreated?: (lease: Lease, invite: Invite) => void;
   onSaved?: (lease: Lease) => void;
+  /** Умови квартири (ADR 0027): у новій оренді — як заготовка, в offerMode — що редагуємо. */
+  offer?: RentOffer | null;
+  /** Редагуємо умови оренди квартири, а не оренду: без дати початку, «вільна з» замість неї. */
+  offerMode?: boolean;
+  onOfferSaved?: (offer: RentOffer) => void;
   /** Об'єкт уже зайнятий — відкрити наявну оренду. */
   onOpenLease?: (id: string) => void;
   /** Орендар пропонує зміни (FR-LSE-10): без реквізитів оплати. */
@@ -398,7 +487,13 @@ export function LeaseForm({
   const [f, setF] = useState<Form>(() =>
     lease
       ? fromLease(lease)
-      : {
+      : offerMode
+        ? offer
+          ? fromOffer(offer, offer.available_from ?? "")
+          : { ...fromOffer(DEFAULT_OFFER, ""), depositMode: "month", rent: initialRent ? String(initialRent) : "" }
+        : offer
+          ? fromOffer(offer, offer.available_from && offer.available_from > firstOfNextMonth() ? offer.available_from : firstOfNextMonth())
+          : {
           unitId: null,
           start: firstOfNextMonth(),
           months: 11,
@@ -415,7 +510,7 @@ export function LeaseForm({
         },
   );
   // Зміна умов відкривається з підсумку: олівцем — у потрібний розділ.
-  const [at, setAt] = useState(lease ? (propose ? 4 : 5) : 0);
+  const [at, setAt] = useState(lease ? (propose ? 4 : 5) : offerMode && offer ? 5 : 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Незавершені оренди цього об'єкта: другу на те саме не створити (сервер відповість 409).
@@ -424,12 +519,12 @@ export function LeaseForm({
   const term = (patch: Partial<LeaseTerms>) => setF((s) => ({ ...s, terms: { ...s.terms, ...patch } }));
 
   useEffect(() => {
-    if (!property || lease) return;
+    if (!property || lease || offerMode) return;
     api
       .leases()
       .then((all) => setTaken(all.filter((l) => l.property_id === property.id && isOpenLease(l.status))))
       .catch(() => setTaken([]));
-  }, [property, lease]);
+  }, [property, lease, offerMode]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -461,11 +556,31 @@ export function LeaseForm({
     };
   }
 
+  // Умови квартири: реквізити не вводили, спосіб той самий — лишаються збережені.
+  const keepPay =
+    !!offer && f.payMethod === offer.pay.method && !f.card && !f.iban && !f.jar && !f.recipient;
+
+  function offerBody(): RentOfferIn {
+    const b = body();
+    return {
+      months: b.months,
+      rent_amount: b.rent_amount,
+      rent_due_day: b.rent_due_day,
+      deposit_amount: b.deposit_amount,
+      available_from: f.start || null,
+      pay_method: b.pay_method,
+      pay_details: keepPay ? null : b.pay_details,
+      terms: b.terms,
+    };
+  }
+
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      if (lease && propose) {
+      if (offerMode && property) {
+        onOfferSaved?.(await api.saveRentOffer(property.id, offerBody()));
+      } else if (lease && propose) {
         const b = body();
         onSaved?.(
           await api.proposeChanges(lease.id, {
@@ -504,6 +619,7 @@ export function LeaseForm({
   // Сервер вимагає реквізити й отримувача щоразу (зберігає їх лише зашифрованими) — перевіряємо до відправки.
   const payOk =
     f.payMethod === "cash" ||
+    keepPay ||
     (f.recipient.trim().length >= 3 &&
       ((f.payMethod === "card" && digitsOnly(f.card).length >= 16) ||
         (f.payMethod === "iban" && f.iban.replace(/\s/g, "").length >= 29) ||
@@ -511,8 +627,42 @@ export function LeaseForm({
   const next = (i: number, disabled = false) => ({ label: t("next"), disabled, onClick: () => go(i + 1) });
 
   type LeaseStep = Step & { fields?: string[] };
+  const offerTerm: LeaseStep = {
+    key: "dates",
+    title: t("ro_step_term_title"),
+    text: offer ? undefined : t("ro_hint"),
+    fields: ["months", "available_from"],
+    content: (
+      <section className="card">
+        {property && <p className="row-title">{formatAddress(property)}</p>}
+        <p className="field">{t("ls_months")}</p>
+        <Segmented<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
+        <label className="field">
+          {t("ls_months_other")}
+          <input
+            className="input"
+            inputMode="numeric"
+            value={String(f.months)}
+            onChange={(e) => set({ months: Math.max(1, Math.min(35, Number(e.target.value.replace(/\D/g, "")) || 1)) })}
+          />
+        </label>
+        <p className="hint small">{t("ls_months_hint")}</p>
+        <label className="field">
+          {t("lst_from")}
+          <input className="input" type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
+        </label>
+        <div className="chips">
+          <button type="button" className={`chip${f.start === "" ? " active" : ""}`} onClick={() => set({ start: "" })}>
+            {t("ro_free_now")}
+          </button>
+        </div>
+      </section>
+    ),
+    action: next(0),
+  };
   const draft: LeaseStep[] = [
-    {
+    ...(offerMode ? [offerTerm] : []),
+    ...(offerMode ? [] : [{
       key: "dates",
       title: t("ls_step_dates_title"),
       text: lease ? undefined : applicationId ? t("ls_new_hint_app") : t("ls_new_hint"),
@@ -566,7 +716,7 @@ export function LeaseForm({
         </>
       ),
       action: next(0, !!blocking || !f.start),
-    },
+    } as LeaseStep]),
     {
       key: "money",
       title: t("ls_step_money_title"),
@@ -641,6 +791,9 @@ export function LeaseForm({
                   <p className="hint small">{t("ls_pay_cash_hint")}</p>
                 )}
                 {lease && f.payMethod !== "cash" && <p className="hint small">{t("ls_pay_keep_hint")}</p>}
+                {offer && f.payMethod === offer.pay.method && f.payMethod !== "cash" && (
+                  <p className="hint small">{t("ro_pay_keep", { masked: offer.pay.masked ?? "" })}</p>
+                )}
               </section>
             ),
           } as LeaseStep,
@@ -745,7 +898,15 @@ export function LeaseForm({
             </div>
           )}
           <dl className="summary-list">
-            <SummaryRow label={t("ls_sec_dates")} value={t("ls_summary_dates", { from: formatDate(f.start), n: String(f.months) })} onEdit={() => go(0)} />
+            <SummaryRow
+              label={offerMode ? t("ro_sec_term") : t("ls_sec_dates")}
+              value={
+                offerMode
+                  ? t("ro_summary_term", { n: String(f.months), from: f.start ? t("ro_from", { date: formatDate(f.start) }) : t("ro_free_now").toLowerCase() })
+                  : t("ls_summary_dates", { from: formatDate(f.start), n: String(f.months) })
+              }
+              onEdit={() => go(0)}
+            />
             <SummaryRow
               label={t("ls_sec_money")}
               value={`${t("ls_rent_line", { rent: f.rent || "0", day: String(f.dueDay) })}${
@@ -753,15 +914,15 @@ export function LeaseForm({
               }`}
               onEdit={() => go(1)}
             />
-            {!propose && <SummaryRow label={t("ls_sec_pay")} value={payLine} onEdit={() => go(2)} />}
+            {!propose && <SummaryRow label={t("ls_sec_pay")} value={keepPay && offer?.pay.masked ? `${payLine} · ${offer.pay.masked}` : payLine} onEdit={() => go(2)} />}
             <SummaryRow label={t("ls_sec_terms")} value={t("ls_summary_terms")} onEdit={() => go(propose ? 2 : 3)} />
           </dl>
         </section>
       ),
       action: {
-        label: busy ? t("saving") : lease ? t(propose ? "ls_propose_send" : "ls_save") : t("ls_create"),
+        label: busy ? t("saving") : offerMode ? t("ro_save") : lease ? t(propose ? "ls_propose_send" : "ls_save") : t("ls_create"),
         final: true,
-        icon: lease ? "check" : "send",
+        icon: lease || offerMode ? "check" : "send",
         disabled: busy || !rentOk || !depositOk || (!propose && !payOk) || !!blocking,
         onClick: () => void submit(),
       },
@@ -770,8 +931,8 @@ export function LeaseForm({
   // Реквізити — окремий крок лише в «новій оренді» й зміні умов; кнопку «Далі» додаємо там, де її немає.
   const steps = draft.map((s, i) => (s.action || i === draft.length - 1 ? s : { ...s, action: next(i, s.key === "pay" && !payOk) }));
 
-  const title = propose ? t("ls_propose_title") : lease ? t("ls_edit_title") : t("ls_new_title");
-  return <Stepper steps={steps} at={at} onGo={go} onExit={onBack} title={title} error={error} open={!!lease} />;
+  const title = offerMode ? t("ro_title") : propose ? t("ls_propose_title") : lease ? t("ls_edit_title") : t("ls_new_title");
+  return <Stepper steps={steps} at={at} onGo={go} onExit={onBack} title={title} error={error} open={!!lease || (offerMode && !!offer)} />;
 }
 
 function SummaryRow({ label, value, onEdit }: { label: string; value: string; onEdit: () => void }) {
@@ -812,6 +973,18 @@ function fieldLabel(field: string): string {
   return map[field] ? t(map[field]) : field;
 }
 
+/** Власник змінив умови оренди — «Зберегти ці умови для наступних орендарів?» (ADR 0027). */
+export async function offerToKeep(webApp: WebApp | null, lease: Lease): Promise<void> {
+  if (lease.my_role !== "landlord") return;
+  if (!(await confirm(webApp, t("ro_keep_question")))) return;
+  try {
+    await api.saveLeaseAsOffer(lease.id);
+    toast(t("ro_kept"));
+  } catch {
+    // Не вийшло — не страшно: умови квартири лишились попередні, оренда вже збережена.
+  }
+}
+
 // -------------------------------------------------------------- запрошення
 
 export function InviteShare({
@@ -826,19 +999,7 @@ export function InviteShare({
   const [copied, setCopied] = useState(false);
   const link = inviteLink(invite.token);
 
-  // На телефоні — системна шторка «Поділитися» (Viber, WhatsApp, Signal…); де її немає — вибір чату в Telegram.
-  async function share() {
-    const text = t("ls_share_text");
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ text, url: link });
-        return;
-      } catch (e) {
-        if (e instanceof DOMException && e.name === "AbortError") return;
-      }
-    }
-    openTelegramLink(webApp, `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
-  }
+  const share = () => shareLink(webApp, link);
 
   async function copy() {
     try {
@@ -928,8 +1089,31 @@ export function InviteAccept({
           <section className="card">
             <h2>{formatAddress({ street: p.street ?? "", house_number: p.house_number ?? "", apartment: p.apartment })}</h2>
             <p>{t("ls_period", { from: formatDate(p.start_date), to: formatDate(p.end_date) })}</p>
-            {p.rent_amount != null && <p className="hint">{money(p.rent_amount)} ₴</p>}
+            {p.rent_amount != null && (
+              <p className="row-title">
+                {[
+                  t("ls_rent_month", { rent: money(p.rent_amount) }),
+                  p.months != null ? t("ro_months", { n: String(p.months) }) : null,
+                  p.deposit_amount ? t("ro_deposit", { sum: money(p.deposit_amount) }) : p.terms ? t("ro_no_deposit") : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+            {p.rent_due_day != null && <p className="hint small">{t("ls_inv_due", { day: String(p.rent_due_day) })}</p>}
           </section>
+          {/* Запрошення від квартири (ADR 0027): умови видно до приєднання, а змінити їх можна вже в оренді. */}
+          {p.terms && (
+            <section className="card">
+              <h3>{t("ls_sec_terms")}</h3>
+              <ul className="plain">
+                {termsLines(p.terms).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <p className="hint small">{t("ls_inv_terms_hint")}</p>
+            </section>
+          )}
           <button className="button" disabled={busy} onClick={join}>
             {t("ls_join")}
           </button>

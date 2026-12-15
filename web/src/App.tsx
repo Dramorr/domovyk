@@ -1,11 +1,11 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { api, setInitData, type Attention, type Invite, type Lease, type Me, type Property, type User } from "./api/client";
+import { api, setInitData, type Attention, type Invite, type Lease, type Me, type Property, type RentOffer, type User } from "./api/client";
 import { BOT_USERNAME, botLink } from "./config";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
 import { LeaseCard } from "./screens/LeaseCard";
-import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, TenantHome } from "./screens/Leases";
+import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep, TenantHome } from "./screens/Leases";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
 import { ListingScreen } from "./screens/Listing";
@@ -39,7 +39,7 @@ type Route =
   | { name: "mod-case"; vid: string }
   | { name: "mod-sig"; sid: string }
   | { name: "lease"; id: string }
-  | { name: "lease-new"; propertyId: string }
+  | { name: "rent-offer"; id: string }
   | { name: "lease-edit"; id: string }
   | { name: "lease-propose"; id: string }
   | { name: "invite-share"; leaseId: string; invite: Invite }
@@ -375,11 +375,11 @@ export function App() {
           onBack={back}
           onOwnership={() => push({ name: "ownership", id: route.id })}
           onProfile={() => push({ name: "profile-form", id: route.id })}
-          onNewLease={(prop) => push({ name: "lease-new", propertyId: prop.id })}
           onOpenLease={(id) => push({ name: "lease", id })}
           onChat={(id) => push({ name: "chat", id })}
           onMeters={() => push({ name: "meters", propertyId: route.id })}
           onListing={() => push({ name: "listing", id: route.id })}
+          onTerms={() => push({ name: "rent-offer", id: route.id })}
           onApplication={(id) => push({ name: "application", id })}
           onEditLease={(lease) => push({ name: "lease-edit", id: lease.id })}
           onPropose={(lease) => push({ name: "lease-propose", id: lease.id })}
@@ -397,6 +397,7 @@ export function App() {
           onBack={back}
           onOwnership={() => push({ name: "ownership", id: route.id })}
           onProfile={() => push({ name: "profile-form", id: route.id })}
+          onTerms={() => push({ name: "rent-offer", id: route.id })}
           onApplication={(id) => push({ name: "application", id })}
         />
       );
@@ -456,24 +457,20 @@ export function App() {
         />
       );
       break;
-    case "lease-new":
+    case "lease-edit":
       screen = (
         <LeaseFormLoader
-          propertyId={route.propertyId}
+          leaseId={route.id}
           onBack={back}
-          onOpenLease={() => setStack([{ name: "home" }, { name: "property", id: route.propertyId }])}
-          onCreated={(lease, invite) =>
-            setStack([
-              { name: "home" },
-              { name: "property", id: lease.property_id },
-              { name: "invite-share", leaseId: lease.id, invite },
-            ])
-          }
+          onSaved={(lease) => {
+            back();
+            void offerToKeep(webApp, lease);
+          }}
         />
       );
       break;
-    case "lease-edit":
-      screen = <LeaseFormLoader leaseId={route.id} onBack={back} onSaved={back} />;
+    case "rent-offer":
+      screen = <RentOfferLoader propertyId={route.id} onBack={back} onSaved={back} />;
       break;
     case "lease-propose":
       screen = <LeaseFormLoader leaseId={route.id} propose onBack={back} onSaved={back} />;
@@ -566,12 +563,15 @@ function LeaseFormLoader({
 }) {
   const [property, setProperty] = useState<Property | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
+  // Нова оренда — заготовка з умов квартири (ADR 0027); undefined — ще вантажимо.
+  const [offer, setOffer] = useState<RentOffer | null | undefined>(propertyId && !leaseId ? undefined : null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (propertyId) api.property(propertyId).then(setProperty).catch((e: unknown) => setError(errorText(e)));
+    if (propertyId && !leaseId) api.rentOffer(propertyId).then(setOffer).catch(() => setOffer(null));
     if (leaseId) api.lease(leaseId).then(setLease).catch((e: unknown) => setError(errorText(e)));
   }, [propertyId, leaseId]);
-  if ((propertyId && !property) || (leaseId && !lease)) {
+  if ((propertyId && !property) || (leaseId && !lease) || offer === undefined) {
     return <Screen onBack={onBack}>{error ? <p className="error">{error}</p> : <div className="skeleton" />}</Screen>;
   }
   return (
@@ -585,6 +585,22 @@ function LeaseFormLoader({
       onOpenLease={onOpenLease}
       applicationId={applicationId}
       initialRent={initialRent}
+      offer={offer}
     />
   );
+}
+
+/** «Умови оренди» квартири (ADR 0027): та сама форма, що й умови оренди, без дати початку. */
+function RentOfferLoader({ propertyId, onBack, onSaved }: { propertyId: string; onBack: () => void; onSaved: () => void }) {
+  const [property, setProperty] = useState<Property | null>(null);
+  const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.property(propertyId).then(setProperty).catch((e: unknown) => setError(errorText(e)));
+    api.rentOffer(propertyId).then(setOffer).catch((e: unknown) => setError(errorText(e)));
+  }, [propertyId]);
+  if (!property || offer === undefined) {
+    return <Screen onBack={onBack}>{error ? <p className="error">{error}</p> : <div className="skeleton" />}</Screen>;
+  }
+  return <LeaseForm property={property} offer={offer} offerMode onBack={onBack} onOfferSaved={onSaved} />;
 }

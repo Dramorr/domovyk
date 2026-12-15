@@ -11,7 +11,7 @@ import { confirm, type WebApp } from "../telegram";
 import { Avatar, Divider, errorText, formatDate, MascotTip, Screen, useStoredTab, type PageTab } from "../ui";
 import { agreementSides, AgreementSheet } from "./AgreementBar";
 import { ContractBlock } from "./Contract";
-import { leaseAddress, LeaseStatusChip, TerminationBlock, termsLines } from "./Leases";
+import { leaseAddress, LeaseStatusChip, offerToKeep, TerminationBlock, termsLines } from "./Leases";
 import { PaymentsBlock } from "./Payments";
 import { isCriticalNow, NowCard, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
@@ -271,7 +271,15 @@ export function LeaseBody({
           <button className="link" onClick={() => setSheet(true)}>
             {t("ls_proposal_view")}
           </button>
-          <button className="button" disabled={busy} onClick={() => run(() => api.respondProposal(l.id, true))}>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={async () => {
+              await run(() => api.respondProposal(l.id, true));
+              // Власник погодив зміни орендаря — чи лишити їх умовами квартири (ADR 0027).
+              if (l.my_role === "landlord") await offerToKeep(webApp, l);
+            }}
+          >
             <Icon name="check" size={20} />
             {t("ls_proposal_accept")}
           </button>

@@ -24,6 +24,8 @@ export type LeaseCreate = S["LeaseCreate"];
 export type LeaseConditions = S["LeaseConditions"];
 export type LeaseTerms = S["LeaseTerms"];
 export type Invite = S["InviteOut"];
+export type RentOffer = S["RentOfferOut"];
+export type RentOfferIn = S["RentOfferIn"];
 export type InvitePreview = S["InvitePreview"];
 export type Message = S["MessageOut"];
 export type MessagesPage = S["MessagesPage"];
@@ -229,7 +231,14 @@ export const api = {
   // Оголошення (M6, FR-LST-1..5)
   myListings: () => request<Listing[]>("GET", "/api/v1/listings"),
   listing: (id: string) => request<ListingState>("GET", `${p(id)}/listing`),
-  saveListing: (id: string, body: ListingIn) => request<ListingState>("PUT", `${p(id)}/listing`, body),
+  // Без тіла — ціна й умови з умов оренди квартири (ADR 0027).
+  saveListing: (id: string) => request<ListingState>("PUT", `${p(id)}/listing`),
+  // Умови оренди квартири й запрошення від неї (ADR 0027)
+  rentOffer: (id: string) => request<RentOffer | null>("GET", `${p(id)}/rent-offer`),
+  saveRentOffer: (id: string, body: RentOfferIn) => request<RentOffer>("PUT", `${p(id)}/rent-offer`, body),
+  newPropertyInvite: (id: string) => request<Invite>("POST", `${p(id)}/invite`),
+  revokePropertyInvite: (id: string) => request<void>("DELETE", `${p(id)}/invite`),
+  saveLeaseAsOffer: (id: string) => request<RentOffer>("POST", `${l(id)}/save-as-offer`),
   publishListing: (id: string, owner_declaration: boolean) =>
     request<ListingState>("POST", `${p(id)}/listing/publish`, { owner_declaration }),
   pauseListing: (id: string) => request<ListingState>("POST", `${p(id)}/listing/pause`),

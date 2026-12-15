@@ -5180,6 +5180,77 @@ a.button {
   text-overflow: ellipsis;
 }
 
+/* ------------------------------------------------- анкета коротко (ProfileDigest) */
+
+.pd {
+  display: grid;
+  gap: 14px;
+}
+
+.pd-about {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--brand-50);
+  color: var(--text);
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pd-title {
+  margin: 0 0 6px;
+  font: 600 12px var(--font-head);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.pd-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pd-tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--brand-50);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.pd-tag .pq-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  color: var(--brand-ink);
+}
+
+.pd-label {
+  color: var(--text-2);
+}
+
+.pd-label::after {
+  content: " · ";
+}
+
+/* Довга анкета на сторінці квартири — згорнута, з м'яким краєм. */
+.pd-clip {
+  max-height: 320px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+
 .facts-list {
   margin: 0;
 }

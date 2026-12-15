@@ -110,8 +110,13 @@ class LeaseInviteRow(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
     )
-    lease_id: Mapped[uuid.UUID] = mapped_column(
+    # Запрошення в оренду — lease_id; запрошення від квартири (ADR 0027) — property_id,
+    # а lease_id з'являється, коли орендар його прийняв.
+    lease_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("leases.id", ondelete="CASCADE")
+    )
+    property_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("properties.id", ondelete="CASCADE")
     )
     token_hash: Mapped[str] = mapped_column(Text, unique=True)
     member_role: Mapped[MemberRole] = mapped_column(_pg_enum(MemberRole, "member_role"))
@@ -121,6 +126,26 @@ class LeaseInviteRow(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RentOfferRow(Base):
+    """Умови оренди квартири (ADR 0027): одні для всіх орендарів; оренда — їхній знімок."""
+
+    __tablename__ = "rent_offers"
+
+    property_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("properties.id", ondelete="CASCADE"), primary_key=True
+    )
+    months: Mapped[int] = mapped_column(SmallInteger)
+    rent_amount: Mapped[int] = mapped_column(Integer)
+    rent_due_day: Mapped[int] = mapped_column(SmallInteger)
+    deposit_amount: Mapped[int | None] = mapped_column(Integer)
+    available_from: Mapped[date | None] = mapped_column(Date)
+    pay_method: Mapped[PayMethod] = mapped_column(_pg_enum(PayMethod, "pay_method"))
+    pay_details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    pay_details_enc: Mapped[str | None] = mapped_column(Text)
+    terms: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class LeaseHiddenRow(Base):
