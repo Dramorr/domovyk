@@ -826,6 +826,20 @@ export function InviteShare({
   const [copied, setCopied] = useState(false);
   const link = inviteLink(invite.token);
 
+  // На телефоні — системна шторка «Поділитися» (Viber, WhatsApp, Signal…); де її немає — вибір чату в Telegram.
+  async function share() {
+    const text = t("ls_share_text");
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ text, url: link });
+        return;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+      }
+    }
+    openTelegramLink(webApp, `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(link);
@@ -844,7 +858,7 @@ export function InviteShare({
         <section className="card">
           <p className="invite-link">{link}</p>
           <p className="hint small">{t("ls_invite_until", { date: formatDate(invite.expires_at) })}</p>
-          <button className="button" onClick={() => openTelegramLink(webApp, `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(t("ls_share_text"))}`)}>
+          <button className="button" onClick={() => void share()}>
             <Icon name="send" size={20} />
             {t("ls_share")}
           </button>

@@ -17,6 +17,8 @@ export function PageHead({
   facts,
   empty,
   heroAction,
+  sub,
+  titleAside,
 }: {
   photos: Photo[];
   source: PhotoSource;
@@ -30,6 +32,10 @@ export function PageHead({
   empty?: ReactNode;
   /** Кнопка поверх фото (напр. «Фото · 4» власнику — керувати фото). */
   heroAction?: ReactNode;
+  /** Рядок під адресою (напр. район) — переноситься, а не вилазить за екран. */
+  sub?: string | null;
+  /** Праворуч від адреси (напр. кільце анкети з олівцем). */
+  titleAside?: ReactNode;
 }) {
   const hero = photos.length > 0;
   return (
@@ -48,7 +54,13 @@ export function PageHead({
           {aside && <span className="hint small">{aside}</span>}
           {badge}
         </div>
-        <h1>{title}</h1>
+        <div className="page-head-title">
+          <div>
+            <h1>{title}</h1>
+            {sub && <p className="page-head-sub">{sub}</p>}
+          </div>
+          {titleAside}
+        </div>
         {facts.length > 0 && (
           <dl className="facts">
             {facts.map((f) => (

@@ -47,7 +47,7 @@ import { ListingChip, ListingScreen } from "./Listing";
 import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
 import { PhotoEditButton, PhotoSheet } from "./Photos";
-import { CompletenessBar, ProfileSections, PublishHint } from "./PropertyProfile";
+import { ProfileSections } from "./PropertyProfile";
 import { ShowingsBlock } from "./Showings";
 import { Stepper, type Step } from "./Stepper";
 
@@ -827,8 +827,13 @@ export function PropertyCard({
           {listing !== undefined && (
             <ListingBlock listing={listing} onOpen={() => goTarget("listing")} />
           )}
-          <ProfileBlock p={prop} onOpen={openProfile} />
-          <LeaseBlock prop={prop} onNew={() => onNewLease(prop)} />
+          {/* Орендаря знайдено поза Домовиком — одна кнопка: умови, далі посилання в месенджер. */}
+          {verified && (
+            <button className="button secondary" onClick={() => onNewLease(prop)}>
+              <Icon name="send" size={20} />
+              {t("prp_invite")}
+            </button>
+          )}
           {/* Непідтверджена власність блокує оренду й оголошення — тримаємо її на виду. */}
           {!verified && ownership}
           <Divider />
@@ -990,8 +995,20 @@ export function PropertyCard({
             : [
                 { label: t("pf_fact_rooms"), value: roomsText(prop.rooms) },
                 ...(prop.area ? [{ label: t("pf_fact_area"), value: t("sqm", { area: prop.area }) }] : []),
-                ...(prop.district ? [{ label: t("pf_fact_district"), value: prop.district }] : []),
+                ...(prop.floor !== null && prop.floor !== undefined ? [{ label: t("prp_floor"), value: String(prop.floor) }] : []),
               ]
+        }
+        sub={prop.district}
+        titleAside={
+          prop.completeness && (
+            // Анкета — це «редагувати квартиру»: кільце заповненості з олівцем, тап — до анкети.
+            <button type="button" className="head-profile" onClick={openProfile} aria-label={t("prp_profile_open")}>
+              <Ring percent={prop.completeness.percent} size={48} warn={!prop.completeness.publishable} />
+              <span className="head-profile-pen">
+                <Icon name="edit" size={13} />
+              </span>
+            </button>
+          )
         }
         heroAction={photos && <PhotoEditButton count={photos.length} onClick={() => setPhotoSheet(true)} />}
         empty={
@@ -1045,45 +1062,6 @@ function ListingBlock({ listing, onOpen }: { listing: Listing | null; onOpen: ()
         <Icon name={live ? "edit" : "plus"} size={20} />
         {live ? t("lst_card_open") : t("lst_card_create")}
       </button>
-    </section>
-  );
-}
-
-/** Анкета на «Огляді» вільної квартири: скільки заповнено і перехід до неї (вкладка «Квартира»). */
-function ProfileBlock({ p, onOpen }: { p: Property; onOpen: () => void }) {
-  const ready = !!p.completeness?.publishable;
-  return (
-    <section className="card">
-      <h2>{t("pf_title")}</h2>
-      <CompletenessBar p={p} />
-      <PublishHint p={p} />
-      <button className={ready ? "button secondary" : "button"} onClick={onOpen}>
-        <Icon name="edit" size={20} />
-        {ready ? t("prp_profile_open") : t("prp_profile_fill")}
-      </button>
-    </section>
-  );
-}
-
-/** «Оренда за запрошенням» для вільної квартири: орендаря знайдено поза Домовиком. */
-function LeaseBlock({ prop, onNew }: { prop: Property; onNew: () => void }) {
-  return (
-    <section className="card">
-      <div className="stat">
-        <h2 style={{ margin: 0, flex: 1 }}>{t("prp_card_lease")}</h2>
-        <Chip tone="neutral">{t("prp_free")}</Chip>
-      </div>
-      {prop.ownership_status === "verified" ? (
-        <>
-          <p className="hint small">{t("prp_card_free_hint")}</p>
-          <button className="button secondary" onClick={onNew}>
-            <Icon name="key" size={20} />
-            {t("ls_new_from_property")}
-          </button>
-        </>
-      ) : (
-        <p className="hint small">{t("prp_card_lease_wait_own")}</p>
-      )}
     </section>
   );
 }
