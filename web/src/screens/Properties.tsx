@@ -43,7 +43,7 @@ import {
 import { isOpenLease, LeaseRows, LeaseStatusChip, rentText } from "./Leases";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseSection } from "./LeaseCard";
-import { ListingChip, ListingScreen } from "./Listing";
+import { Check, ListingChip, ListingScreen } from "./Listing";
 import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard";
 import { PageHead } from "./PageHead";
 import { PhotoEditButton, PhotoSheet } from "./Photos";
@@ -825,14 +825,14 @@ export function PropertyCard({
       ) : (
         <>
           {listing !== undefined && (
-            <ListingBlock listing={listing} onOpen={() => goTarget("listing")} />
-          )}
-          {/* Орендаря знайдено поза Домовиком — одна кнопка: умови, далі посилання в месенджер. */}
-          {verified && (
-            <button className="button secondary" onClick={() => onNewLease(prop)}>
-              <Icon name="send" size={20} />
-              {t("prp_invite")}
-            </button>
+            <ListingBlock
+              listing={listing}
+              prop={prop}
+              onOpen={() => goTarget("listing")}
+              onInvite={() => onNewLease(prop)}
+              onOwnership={onOwnership}
+              onProfile={openProfile}
+            />
           )}
           {/* Непідтверджена власність блокує оренду й оголошення — тримаємо її на виду. */}
           {!verified && ownership}
@@ -1044,9 +1044,33 @@ export function PropertyCard({
   );
 }
 
-/** Блок «Оголошення» на «Огляді» вільної квартири: стан і перехід до оголошення. */
-function ListingBlock({ listing, onOpen }: { listing: Listing | null; onOpen: () => void }) {
+/**
+ * Блок «Оголошення» на «Огляді» вільної квартири — є завжди. Поруч з «Створити оголошення» —
+ * «Запросити» (орендаря знайдено поза Домовиком: умови, далі посилання в месенджер).
+ * Поки вимоги не виконані, кнопки під замочком: тап розгортає, чого бракує.
+ */
+export function ListingBlock({
+  listing,
+  prop,
+  onOpen,
+  onInvite,
+  onOwnership,
+  onProfile,
+}: {
+  listing: Listing | null;
+  prop: Property;
+  onOpen: () => void;
+  onInvite: () => void;
+  onOwnership: () => void;
+  onProfile: () => void;
+}) {
+  const [why, setWhy] = useState<"listing" | "invite" | null>(null);
   const live = listing && ["draft", "active", "paused"].includes(listing.status) ? listing : null;
+  const verified = prop.ownership_status === "verified";
+  const profileOk = !!prop.completeness?.publishable;
+  const listingLocked = !live && !(verified && profileOk);
+  const inviteLocked = !verified;
+  const toggle = (what: "listing" | "invite") => setWhy((w) => (w === what ? null : what));
   return (
     <section className="card">
       <div className="stat">
@@ -1058,10 +1082,54 @@ function ListingBlock({ listing, onOpen }: { listing: Listing | null; onOpen: ()
       ) : (
         <p className="hint small">{t("lst_card_hint_none")}</p>
       )}
-      <button className={live ? "button secondary" : "button"} onClick={onOpen}>
-        <Icon name={live ? "edit" : "plus"} size={20} />
-        {live ? t("lst_card_open") : t("lst_card_create")}
-      </button>
+      <div className="listing-actions">
+        <button
+          className={live || listingLocked ? "button secondary" : "button"}
+          aria-expanded={listingLocked ? why === "listing" : undefined}
+          onClick={listingLocked ? () => toggle("listing") : onOpen}
+        >
+          <Icon name={listingLocked ? "lock" : live ? "edit" : "plus"} size={20} />
+          {live ? t("lst_card_open") : t("lst_card_create")}
+        </button>
+        <button
+          className={`button secondary icon-only${inviteLocked ? " is-locked" : ""}`}
+          aria-label={t("prp_invite")}
+          title={t("prp_invite")}
+          aria-expanded={inviteLocked ? why === "invite" : undefined}
+          onClick={inviteLocked ? () => toggle("invite") : onInvite}
+        >
+          <Icon name="userPlus" size={22} />
+          {inviteLocked && (
+            <span className="lock-mark">
+              <Icon name="lock" size={11} />
+            </span>
+          )}
+        </button>
+      </div>
+      {why === "listing" && (
+        <div className="lock-why">
+          <p className="hint small">{t("lst_lock_why")}</p>
+          <ul className="checklist">
+            <Check ok={verified} text={t("lst_ready_ownership")} action={verified ? undefined : onOwnership} />
+            <Check
+              ok={profileOk}
+              text={t("lst_ready_profile", {
+                percent: String(prop.completeness?.percent ?? 0),
+                min: String(prop.completeness?.publish_min ?? 0),
+              })}
+              action={profileOk ? undefined : onProfile}
+            />
+          </ul>
+        </div>
+      )}
+      {why === "invite" && (
+        <div className="lock-why">
+          <p className="hint small">{t("prp_invite_lock_why")}</p>
+          <button className="link" onClick={onOwnership}>
+            {t("prp_card_verify")}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

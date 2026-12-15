@@ -33,7 +33,9 @@ type IconName =
   | "minus"
   | "meter"
   | "filter"
-  | "heart";
+  | "heart"
+  | "lock"
+  | "userPlus";
 
 const PATHS: Record<IconName, string> = {
   home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
@@ -68,6 +70,8 @@ const PATHS: Record<IconName, string> = {
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
   minus: "M5 12h14",
   meter: "M4.5 17a8.5 8.5 0 1 1 15 0M12 13.5l3.5-4.5M12 13.5v.01M7.5 9.5l.01.01M12 7.5v.01M16.5 9.5v.01",
+  lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+  userPlus: "M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 21a7 7 0 0 1 11-5.7M18 14v6M15 17h6",
   more: "M6.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM20.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z",
 };
 
