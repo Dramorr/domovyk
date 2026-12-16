@@ -103,7 +103,10 @@ def render_contract(snapshot: dict[str, Any]) -> str:
         "rent": money(int(snapshot["rent_amount"])),
         "currency_label": _CURRENCY.get(snapshot["currency"], snapshot["currency"]),
         "due_day": snapshot["rent_due_day"],
-        "pay_label": _PAY[snapshot["pay_method"]],
+        # Кілька способів (ADR 0028): «на картку … або готівкою …».
+        "pay_label": " або ".join(
+            _PAY[m] for m in snapshot.get("pay_methods") or [snapshot["pay_method"]]
+        ),
         "deposit": money(int(snapshot["deposit_amount"]))
         if snapshot.get("deposit_amount")
         else None,

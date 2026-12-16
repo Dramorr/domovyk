@@ -25,6 +25,7 @@ export type LeaseConditions = S["LeaseConditions"];
 export type LeaseTerms = S["LeaseTerms"];
 export type Invite = S["InviteOut"];
 export type RentOffer = S["RentOfferOut"];
+export type PayMethod = S["PayMethod"];
 export type RentOfferIn = S["RentOfferIn"];
 export type InvitePreview = S["InvitePreview"];
 export type Message = S["MessageOut"];

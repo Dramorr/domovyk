@@ -53,6 +53,8 @@ class PaymentsOverview(BaseModel):
     lease_id: uuid.UUID
     my_role: Literal["landlord", "responsible", "co_tenant"]
     pay_method: PayMethod
+    # Усі дозволені способи (ADR 0028): готівкою можна відмітити й поза ними.
+    pay_methods: list[PayMethod] = Field(default_factory=list)
     next_charge: ChargeOut | None
     charges: list[ChargeOut]
     awaiting_my_decision: int
@@ -66,6 +68,7 @@ class PayInfo(BaseModel):
     period_month: date
     amount: Decimal
     method: PayMethod
+    methods: list[PayMethod] = Field(default_factory=list)
     card: str | None
     iban: str | None
     jar_url: str | None

@@ -65,11 +65,15 @@ async def _flat(s: Services, db: FakeDb, *, verified: bool = True, apt: str = "3
     return prop.id
 
 
+def _secret(db: FakeDb, enc: str | None) -> dict[str, str]:
+    """Реквізити перешифровуються при кожному збереженні — порівнюємо вміст, не шифротекст."""
+    return json.loads(db.cipher.decrypt(enc)) if enc else {}
+
+
 def _offer(**kw: object) -> RentOfferIn:
     data: dict[str, object] = {
-        "months": 11,
+        "min_months": 11,
         "rent_amount": 16000,
-        "rent_due_day": 5,
         "deposit_amount": 16000,
         "pay_method": PayMethod.CARD,
         "pay_details": PayDetailsIn(card=CARD, recipient_name="Ірина Коваль"),
@@ -87,7 +91,7 @@ async def test_offer_saved_masked_and_encrypted(env: tuple[Services, FakeDb]) ->
     pid = await _flat(s, db, verified=False)  # умови можна задати й до перевірки власності
     assert await s.leases.rent_offer(OWNER, pid) is None
     out = await s.leases.save_rent_offer(OWNER, pid, _offer())
-    assert (out.rent_amount, out.months, out.pay.masked) == (16000, 11, "**** 1111")
+    assert (out.rent_amount, out.min_months, out.pay.masked) == (16000, 11, "**** 1111")
     stored = db.lease.offers[pid]
     assert "4111" not in json.dumps(stored.pay_details)
     assert stored.pay_details_enc is not None
@@ -100,10 +104,10 @@ async def test_offer_keeps_pay_details_when_not_resent(env: tuple[Services, Fake
     s, db = env
     pid = await _flat(s, db)
     await s.leases.save_rent_offer(OWNER, pid, _offer())
-    enc = db.lease.offers[pid].pay_details_enc
+    before = _secret(db, db.lease.offers[pid].pay_details_enc)
     out = await s.leases.save_rent_offer(OWNER, pid, _offer(rent_amount=17000, pay_details=None))
     assert out.rent_amount == 17000 and out.pay.masked == "**** 1111"
-    assert db.lease.offers[pid].pay_details_enc == enc
+    assert _secret(db, db.lease.offers[pid].pay_details_enc) == before
     # Інший спосіб оплати — реквізити потрібні заново.
     with pytest.raises(InvalidInput):
         await s.leases.save_rent_offer(
@@ -120,11 +124,13 @@ async def test_offer_validation(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     pid = await _flat(s, db)
     with pytest.raises(InvalidInput):
-        await s.leases.save_rent_offer(OWNER, pid, _offer(rent_due_day=31))
-    with pytest.raises(InvalidInput):
         await s.leases.save_rent_offer(OWNER, pid, _offer(rent_amount=0))
     with pytest.raises(ValueError):  # правило 6: понад 35 місяців — ні
-        _offer(months=36)
+        _offer(min_months=36)
+    with pytest.raises(ValueError):  # хоч один спосіб оплати
+        _offer(pay_method=None, pay_methods=[])
+    # Мінімальний строк «не визначено» — можна.
+    assert (await s.leases.save_rent_offer(OWNER, pid, _offer(min_months=None))).min_months is None
 
 
 # ------------------------------------------------------- запрошення від квартири
@@ -175,7 +181,8 @@ async def test_preview_shows_offer(env: tuple[Services, FakeDb]) -> None:
     invite = await s.leases.new_property_invite(OWNER, pid)
     p = await s.leases.preview_invite(TENANT, invite.token)
     assert p.valid and p.lease_id is None and p.property_id == pid
-    assert (p.rent_amount, p.months, p.deposit_amount, p.rent_due_day) == (16000, 11, 16000, 5)
+    # Строк — мінімальний (11 ≥ типових 6), день оплати — день початку.
+    assert (p.rent_amount, p.months, p.deposit_amount, p.rent_due_day) == (16000, 11, 16000, 1)
     assert p.start_date == later and p.end_date == date(2027, 11, 30)
     assert p.terms is not None and p.terms.utilities_payer == "included"
     assert (await s.leases.preview_invite(OWNER, invite.token)).reason == "own_lease"
@@ -252,7 +259,8 @@ async def test_lease_conditions_saved_as_offer(env: tuple[Services, FakeDb]) -> 
     with pytest.raises(PermissionDenied):  # орендар умови квартири не змінює
         await s.leases.save_lease_as_offer(TENANT, lease.id)
     out = await s.leases.save_lease_as_offer(OWNER, lease.id)
-    assert (out.rent_amount, out.months, out.rent_due_day) == (15500, 12, 10)
+    assert out.rent_amount == 15500
+    assert out.min_months == 11  # мінімальний строк — про квартиру, з оренди не береться
     assert out.pay.method is PayMethod.CASH
     assert out.available_from == date(2027, 1, 1)  # «вільна з» лишається з умов квартири
 
@@ -308,4 +316,52 @@ async def test_new_lease_reuses_offer_pay_details(env: tuple[Services, FakeDb]) 
         ),
     )
     assert lease.pay.masked == "**** 1111"
-    assert db.lease.leases[lease.id].pay_details_enc == db.lease.offers[pid].pay_details_enc
+    assert _secret(db, db.lease.leases[lease.id].pay_details_enc) == _secret(
+        db, db.lease.offers[pid].pay_details_enc
+    )
+
+
+async def test_invite_term_and_due_day_defaults(env: tuple[Services, FakeDb]) -> None:
+    """Мінімальний не визначено — 6 міс; день оплати — день початку оренди (ADR 0028)."""
+    s, db = env
+    pid = await _flat(s, db)
+    await s.leases.save_rent_offer(OWNER, pid, _offer(min_months=None))
+    invite = await s.leases.new_property_invite(OWNER, pid)
+    lease = await s.leases.accept_invite(TENANT, invite.token)
+    assert lease.months_total == 6 and lease.rent_due_day == 15
+    assert lease.end_date == date(2027, 6, 14)
+
+
+async def test_several_pay_methods(env: tuple[Services, FakeDb]) -> None:
+    """Картка й готівка, потім ще IBAN без повторного вводу картки (ADR 0028)."""
+    s, db = env
+    pid = await _flat(s, db)
+    out = await s.leases.save_rent_offer(
+        OWNER, pid, _offer(pay_method=None, pay_methods=[PayMethod.CASH, PayMethod.CARD])
+    )
+    assert out.pay.method is PayMethod.CARD  # основний — безготівковий
+    assert out.pay.methods == [PayMethod.CARD, PayMethod.CASH]
+    assert out.pay.masks == {"card": "**** 1111"}
+    out = await s.leases.save_rent_offer(
+        OWNER,
+        pid,
+        _offer(
+            pay_method=None,
+            pay_methods=[PayMethod.CARD, PayMethod.IBAN],
+            pay_details=PayDetailsIn(iban=IBAN),
+        ),
+    )
+    assert out.pay.masks == {"card": "**** 1111", "iban": "UA** **** 6001"}
+    secret = json.loads(db.cipher.decrypt(db.lease.offers[pid].pay_details_enc or ""))
+    assert secret["card"] == "4111111111111111" and secret["iban"] == IBAN
+    # Прибрали картку — її номер більше не зберігається.
+    out = await s.leases.save_rent_offer(
+        OWNER, pid, _offer(pay_method=PayMethod.IBAN, pay_details=None)
+    )
+    secret = json.loads(db.cipher.decrypt(db.lease.offers[pid].pay_details_enc or ""))
+    assert "card" not in secret and out.pay.methods == [PayMethod.IBAN]
+    # Лише готівка — жодних реквізитів.
+    out = await s.leases.save_rent_offer(
+        OWNER, pid, _offer(pay_method=PayMethod.CASH, pay_details=None)
+    )
+    assert db.lease.offers[pid].pay_details_enc is None and out.pay.masks == {}

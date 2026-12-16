@@ -2751,6 +2751,8 @@ export interface components {
         /**
          * LeaseConditions
          * @description Умови, які власник задає й може змінювати до активації.
+         *
+         *     Реквізити: незаповнені поля беруться зі збережених (оренди чи умов квартири).
          */
         LeaseConditions: {
             /** Deposit Amount */
@@ -2758,11 +2760,13 @@ export interface components {
             /** Months */
             months: number;
             pay_details?: components["schemas"]["PayDetailsIn"] | null;
-            pay_method: components["schemas"]["PayMethod"];
+            pay_method?: components["schemas"]["PayMethod"] | null;
+            /** Pay Methods */
+            pay_methods?: components["schemas"]["PayMethod"][];
             /** Rent Amount */
             rent_amount: number;
             /** Rent Due Day */
-            rent_due_day: number;
+            rent_due_day?: number | null;
             /**
              * Start Date
              * Format: date
@@ -2777,7 +2781,9 @@ export interface components {
             /** Months */
             months: number;
             pay_details?: components["schemas"]["PayDetailsIn"] | null;
-            pay_method: components["schemas"]["PayMethod"];
+            pay_method?: components["schemas"]["PayMethod"] | null;
+            /** Pay Methods */
+            pay_methods?: components["schemas"]["PayMethod"][];
             /**
              * Property Id
              * Format: uuid
@@ -2786,7 +2792,7 @@ export interface components {
             /** Rent Amount */
             rent_amount: number;
             /** Rent Due Day */
-            rent_due_day: number;
+            rent_due_day?: number | null;
             /**
              * Start Date
              * Format: date
@@ -2977,22 +2983,10 @@ export interface components {
          */
         LeaseTerms: {
             /**
-             * Dispute Window Days
-             * @default 3
-             * @enum {integer}
-             */
-            dispute_window_days: 1 | 3 | 5 | 7;
-            /**
              * Early Termination Notice Days
              * @default 30
              */
             early_termination_notice_days: number;
-            /**
-             * Major Repairs
-             * @default landlord
-             * @enum {string}
-             */
-            major_repairs: "landlord" | "tenant";
             /**
              * Minor Repairs
              * @default tenant
@@ -3009,11 +3003,6 @@ export interface components {
              * @default false
              */
             residence_registration: boolean;
-            /**
-             * Sublet Allowed
-             * @default false
-             */
-            sublet_allowed: boolean;
             /**
              * Utilities Payer
              * @default tenant_direct
@@ -3600,11 +3589,19 @@ export interface components {
         /**
          * PayDisplay
          * @description Як показуємо реквізити до активації: замасковано (FR-PAY-8).
+         *
+         *     `method` — основний спосіб (перший безготівковий), `methods` — усі дозволені (ADR 0028).
          */
         PayDisplay: {
             /** Masked */
             masked: string | null;
+            /** Masks */
+            masks?: {
+                [key: string]: string;
+            };
             method: components["schemas"]["PayMethod"];
+            /** Methods */
+            methods?: components["schemas"]["PayMethod"][];
             /** Recipient */
             recipient: string | null;
         };
@@ -3633,6 +3630,8 @@ export interface components {
             /** Kind */
             kind: string;
             method: components["schemas"]["PayMethod"];
+            /** Methods */
+            methods?: components["schemas"]["PayMethod"][];
             /**
              * Period Month
              * Format: date
@@ -3713,6 +3712,8 @@ export interface components {
             my_role: "landlord" | "responsible" | "co_tenant";
             next_charge: components["schemas"]["ChargeOut"] | null;
             pay_method: components["schemas"]["PayMethod"];
+            /** Pay Methods */
+            pay_methods?: components["schemas"]["PayMethod"][];
         };
         /** PendingInvite */
         PendingInvite: {
@@ -4000,7 +4001,7 @@ export interface components {
             /** Rent Amount */
             rent_amount: number;
             /** Rent Due Day */
-            rent_due_day: number;
+            rent_due_day?: number | null;
             /**
              * Start Date
              * Format: date
@@ -4147,21 +4148,21 @@ export interface components {
          * RentOfferIn
          * @description Умови оренди квартири (ADR 0027): без конкретної дати — її обирають з орендарем.
          *
-         *     Реквізити: None при тому самому способі оплати — лишаються збережені (вводити вдруге не треба).
+         *     Реквізити: незаповнені поля лишаються збережені (вводити вдруге не треба).
          */
         RentOfferIn: {
             /** Available From */
             available_from?: string | null;
             /** Deposit Amount */
             deposit_amount?: number | null;
-            /** Months */
-            months: number;
+            /** Min Months */
+            min_months?: number | null;
             pay_details?: components["schemas"]["PayDetailsIn"] | null;
-            pay_method: components["schemas"]["PayMethod"];
+            pay_method?: components["schemas"]["PayMethod"] | null;
+            /** Pay Methods */
+            pay_methods?: components["schemas"]["PayMethod"][];
             /** Rent Amount */
             rent_amount: number;
-            /** Rent Due Day */
-            rent_due_day: number;
             terms?: components["schemas"]["LeaseTerms"];
         };
         /** RentOfferOut */
@@ -4172,8 +4173,8 @@ export interface components {
             deposit_amount: number | null;
             /** Invite Expires At */
             invite_expires_at?: string | null;
-            /** Months */
-            months: number;
+            /** Min Months */
+            min_months: number | null;
             pay: components["schemas"]["PayDisplay"];
             /**
              * Property Id
@@ -4182,8 +4183,6 @@ export interface components {
             property_id: string;
             /** Rent Amount */
             rent_amount: number;
-            /** Rent Due Day */
-            rent_due_day: number;
             terms: components["schemas"]["LeaseTerms"];
             /**
              * Updated At

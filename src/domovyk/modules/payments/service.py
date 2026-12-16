@@ -98,6 +98,8 @@ class PaymentsConfig:
     receipt_max_bytes: int = RECEIPT_MAX_BYTES
     # FR-PAY-3: операція з квитанції — не раніше ніж за N днів до дати оплати.
     receipt_early_days: int = 31
+    # FR-PAY-3, ADR 0028: вікно оскарження автоприйнятої оплати — стале, не умова оренди.
+    dispute_window_days: int = 7
     # FR-UTL-5: дату оплати комуналки власник ставить не далі ніж за N днів.
     utility_due_max_days: int = 60
 
@@ -164,6 +166,7 @@ class PaymentsService:
             lease_id=lease_id,
             my_role=info.lease.my_role,
             pay_method=info.lease.pay.method,
+            pay_methods=info.lease.pay.methods,
             next_charge=next_charge,
             charges=out,
             awaiting_my_decision=pending if info.lease.my_role == "landlord" else 0,
@@ -185,6 +188,7 @@ class PaymentsService:
             period_month=charge.period_month,
             amount=max(charge.amount - paid, Decimal(0)),
             method=info.lease.pay.method,
+            methods=info.lease.pay.methods,
             card=details.get("card"),
             iban=details.get("iban"),
             jar_url=details.get("jar_url"),
@@ -282,13 +286,13 @@ class PaymentsService:
                         operated_on=to_kyiv(p.operated_at).date(),
                         earliest=charge.due_date - timedelta(days=self._config.receipt_early_days),
                         latest=to_kyiv(now).date(),
-                        recipient_ok=_recipient_ok(info.lease.pay.method, details, p),
+                        recipient_ok=_recipient_ok(details, p),
                         bank_signed=p.bank_signed,
                     )
                     parsed = _parsed_json(p)
                     if not mismatches:
                         status = PaymentStatus.AUTO_ACCEPTED
-                        deadline = now + timedelta(days=info.lease.terms.dispute_window_days)
+                        deadline = now + timedelta(days=self._config.dispute_window_days)
             ext = ".p7s" if receipt.signed else RECEIPT_TYPES[receipt.mime]
             key = f"receipts/{charge.lease_id}/{uuid.uuid4()}{ext}"
             await self._storage.put(key, receipt.data)
@@ -331,7 +335,7 @@ class PaymentsService:
                     "name": user.display_name,
                     "amount": _money(amount),
                     "cash": receipt is None,
-                    "days": info.lease.terms.dispute_window_days,
+                    "days": self._config.dispute_window_days,
                 },
             )
         return await self.overview(telegram_uid, charge.lease_id)
@@ -785,13 +789,14 @@ class PaymentsService:
             )
 
 
-def _recipient_ok(method: PayMethod, details: dict[str, str], p: ParsedReceipt) -> bool:
-    """Отримувач у квитанції — той самий, що в реквізитах договору (FR-PAY-3, п. 4)."""
-    if method is PayMethod.CARD and details.get("card") and p.recipient_card:
+def _recipient_ok(details: dict[str, str], p: ParsedReceipt) -> bool:
+    """Отримувач у квитанції — один із реквізитів договору (FR-PAY-3, п. 4; ADR 0028: їх кілька)."""
+    if details.get("card") and p.recipient_card:
         holder = details.get("recipient_name") or ""
         name_ok = bool(holder and p.recipient_name and name_matches(holder, p.recipient_name))
-        return card_matches(details["card"], p.recipient_card, name_ok)
-    if method is PayMethod.IBAN and details.get("iban") and p.recipient_iban:
+        if card_matches(details["card"], p.recipient_card, name_ok):
+            return True
+    if details.get("iban") and p.recipient_iban:
         return iban_matches(details["iban"], p.recipient_iban)
     return False  # банка monobank: отримувача з квитанції не звірити — вручну
 

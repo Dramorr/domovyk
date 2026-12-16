@@ -91,7 +91,7 @@ async def test_receipt_auto_accept_db(
     with pytest.raises(Conflict):  # той самий номер квитанції в іншому файлі
         await s.payments.report_receipt(TENANT, charge.id, Decimal("1"), "r.pdf", receipt)
 
-    it_clock.advance(timedelta(days=4))
+    it_clock.advance(timedelta(days=8))  # вікно оскарження — 7 днів (ADR 0028)
     assert await s.payments.confirm_expired() == 1
     view = await s.payments.overview(OWNER, lease.id)
     assert view.charges[0].status is ChargeStatus.PAID

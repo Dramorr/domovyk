@@ -109,6 +109,28 @@ button {
   white-space: nowrap;
 }
 
+/* Назва й під нею адреса, яку редагуємо: панель закріплена, адресу видно на кожному кроці. */
+.appbar-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.appbar-sub {
+  overflow: hidden;
+  color: var(--text-2);
+  font: 500 13px Manrope, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Галочка на обраному способі оплати (можна кілька). */
+.chip svg {
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
 .badge {
   margin-left: auto;
   font-size: 12px;

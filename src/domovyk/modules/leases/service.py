@@ -37,6 +37,7 @@ from domovyk.domain.leases import (
     PayMethod,
     clean_message,
     clean_reason,
+    default_due_day,
     end_for_term,
     is_open,
     mask_card,
@@ -128,6 +129,8 @@ class LeasesConfig:
     tenant_max_open_leases: int = 2
     # FR-LSE-9: скасовану оренду стираємо повністю через N днів (або коли всі її прибрали).
     cancelled_retention_days: int = 30
+    # ADR 0028: строк оренди за запрошенням, якщо мінімальний не визначено (змінюється потім).
+    default_lease_months: int = 6
 
 
 @dataclass(frozen=True)
@@ -332,7 +335,7 @@ class LeasesService:
         # Правило 5: без підтвердженої власності оренди не буде.
         prop = await self._properties.require_verified_owner(user.id, data.property_id)
         unit = self._pick_unit(prop, data.unit_id)
-        conditions = self._conditions(data, await self._offer_pay(prop.id, data))
+        conditions = self._conditions(data, await self._offer_pay(prop.id))
         now = self._clock.now()
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
@@ -373,7 +376,7 @@ class LeasesService:
         user = await self._users.require_active(telegram_uid)
         prop = await self._properties.require_verified_owner(user.id, data.property_id)
         unit = self._pick_unit(prop, data.unit_id)
-        conditions = self._conditions(data, await self._offer_pay(prop.id, data))
+        conditions = self._conditions(data, await self._offer_pay(prop.id))
         tenant = await self._users.get_by_id(tenant_user_id)
         if tenant is None:
             raise NotFound("Орендаря не знайдено")
@@ -436,64 +439,80 @@ class LeasesService:
         if await repo.open_unit_ids(blocking):
             raise Conflict("Цей об'єкт або кімната вже в оренді", field="unit_id")
 
-    async def _offer_pay(
-        self, property_id: uuid.UUID, data: LeaseConditions
-    ) -> tuple[dict[str, Any], str | None] | None:
-        """Реквізити не надіслали, а спосіб той самий, що в умовах квартири, — беремо звідти."""
-        if data.pay_details is not None or data.pay_method is PayMethod.CASH:
-            return None
+    async def _offer_pay(self, property_id: uuid.UUID) -> str | None:
+        """Збережені реквізити умов квартири — незаповнені поля нової оренди беруться звідти."""
         async with self._tx.begin() as tx:
             offer = await self._repo(tx).rent_offer(property_id)
-        if offer is None or offer.pay_method is not data.pay_method:
-            return None
-        return offer.pay_details, offer.pay_details_enc
+        return offer.pay_details_enc if offer else None
 
-    def _conditions(
-        self,
-        data: LeaseConditions,
-        keep: tuple[dict[str, Any], str | None] | None = None,
-    ) -> _Conditions:
+    def _conditions(self, data: LeaseConditions, base_enc: str | None = None) -> _Conditions:
         end = end_for_term(data.start_date, data.months)
         validate_term(data.start_date, end)
-        validate_money(data.rent_amount, data.rent_due_day, data.deposit_amount)
-        display, secret = keep or self._pay(data.pay_method, data.pay_details)
+        due_day = data.rent_due_day or default_due_day(data.start_date)
+        validate_money(data.rent_amount, due_day, data.deposit_amount)
+        method = data.pay_method or PayMethod.CASH
+        display, secret = self._pay(data.pay_methods, data.pay_details, base_enc)
         return _Conditions(
             start_date=data.start_date,
             end_date=end,
             rent_amount=data.rent_amount,
-            rent_due_day=data.rent_due_day,
+            rent_due_day=due_day,
             deposit_amount=data.deposit_amount,
-            pay_method=data.pay_method,
+            pay_method=method,
             pay_details=display,
             pay_details_enc=secret,
             terms=data.terms.model_dump(),
         )
 
     def _pay(
-        self, method: PayMethod, details: PayDetailsIn | None
+        self,
+        methods: list[PayMethod],
+        details: PayDetailsIn | None,
+        base_enc: str | None = None,
     ) -> tuple[dict[str, Any], str | None]:
-        """Повні реквізити — лише зашифровані; відкрито — маска й скорочене ім'я."""
-        if method is PayMethod.CASH:
-            return {"masked": None, "recipient": None}, None
+        """Повні реквізити — лише зашифровані; відкрито — способи, маски й скорочене ім'я.
+
+        Кілька способів (ADR 0028): у шифрованому словнику — реквізити кожного обраного.
+        Незаповнене поле береться зі збереженого `base_enc` (оренди чи умов квартири).
+        """
+        stored: dict[str, str] = json.loads(self._cipher.decrypt(base_enc)) if base_enc else {}
         d = details or PayDetailsIn()
-        recipient = " ".join((d.recipient_name or "").split())
+        given = {
+            "card": normalize_card(d.card) if d.card and d.card.strip() else None,
+            "iban": normalize_iban(d.iban) if d.iban and d.iban.strip() else None,
+            "jar_url": normalize_jar(d.jar_url) if d.jar_url and d.jar_url.strip() else None,
+            "recipient_name": " ".join((d.recipient_name or "").split()) or None,
+        }
+        merged = {**stored, **{k: v for k, v in given.items() if v}}
+        secret: dict[str, str] = {}
+        masks: dict[str, str] = {}
+        for method, key, field, mask in (
+            (PayMethod.CARD, "card", "card", mask_card),
+            (PayMethod.IBAN, "iban", "iban", mask_iban),
+            (PayMethod.JAR, "jar_url", "jar_url", lambda _: "monobank"),
+        ):
+            if method not in methods:
+                continue
+            value = merged.get(key)
+            if not value:
+                raise InvalidInput("Вкажи реквізити для оплати", field=field)
+            secret[key] = value
+            masks[method.value] = mask(value)
+        primary = next((m for m in methods if m is not PayMethod.CASH), PayMethod.CASH)
+        display: dict[str, Any] = {
+            "methods": [m.value for m in methods],
+            "masks": masks,
+            "masked": masks.get(primary.value),
+            "recipient": None,
+        }
+        if not secret:
+            return display, None
+        recipient = merged.get("recipient_name") or ""
         if len(recipient) < 3:
             raise InvalidInput("Вкажи отримувача платежу", field="recipient_name")
-        if method is PayMethod.CARD:
-            value = normalize_card(d.card or "")
-            masked: str | None = mask_card(value)
-            secret = {"card": value}
-        elif method is PayMethod.IBAN:
-            value = normalize_iban(d.iban or "")
-            masked = mask_iban(value)
-            secret = {"iban": value}
-        else:
-            value = normalize_jar(d.jar_url or "")
-            masked = "monobank"
-            secret = {"jar_url": value}
         secret["recipient_name"] = recipient
-        enc = self._cipher.encrypt(json.dumps(secret, ensure_ascii=False))
-        return {"masked": masked, "recipient": short_name(recipient)}, enc
+        display["recipient"] = short_name(recipient)
+        return display, self._cipher.encrypt(json.dumps(secret, ensure_ascii=False))
 
     # ------------------------------------------------------------- читання
 
@@ -683,8 +702,7 @@ class LeasesService:
         """Задати чи змінити умови квартири. Живе оголошення одразу бере нові (ADR 0027)."""
         await self._users.require_active(telegram_uid)
         prop = await self._properties.get_mine(telegram_uid, property_id)
-        end_for_term(date(2000, 1, 1), data.months)  # строк 1..35 (правило 6)
-        validate_money(data.rent_amount, data.rent_due_day, data.deposit_amount)
+        validate_money(data.rent_amount, 1, data.deposit_amount)
         # Оголошення бере ціну й депозит звідси — межі оголошення теж мають виконуватись.
         clean_price(data.rent_amount)
         clean_deposit(data.deposit_amount)
@@ -694,19 +712,17 @@ class LeasesService:
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             old = await repo.rent_offer(prop.id)
-            if data.pay_details is None and old is not None and old.pay_method is data.pay_method:
-                display, secret = old.pay_details, old.pay_details_enc
-            else:
-                display, secret = self._pay(data.pay_method, data.pay_details)
+            display, secret = self._pay(
+                data.pay_methods, data.pay_details, old.pay_details_enc if old else None
+            )
             await repo.save_rent_offer(
                 RentOfferRecord(
                     property_id=prop.id,
-                    months=data.months,
+                    min_months=data.min_months,
                     rent_amount=data.rent_amount,
-                    rent_due_day=data.rent_due_day,
                     deposit_amount=data.deposit_amount,
                     available_from=available,
-                    pay_method=data.pay_method,
+                    pay_method=data.pay_method or PayMethod.CASH,
                     pay_details=display,
                     pay_details_enc=secret,
                     terms=data.terms.model_dump(),
@@ -735,9 +751,9 @@ class LeasesService:
             await repo.save_rent_offer(
                 RentOfferRecord(
                     property_id=ctx.prop.id,
-                    months=months_between(lease.start_date, lease.end_date) + 1,
+                    # Строк і «вільна з» — про квартиру, не про цю оренду: лишаються як були.
+                    min_months=old.min_months if old else None,
                     rent_amount=lease.rent_amount,
-                    rent_due_day=lease.rent_due_day,
                     deposit_amount=lease.deposit_amount,
                     available_from=old.available_from if old else None,
                     pay_method=lease.pay_method,
@@ -787,6 +803,10 @@ class LeasesService:
         today = to_kyiv(self._clock.now()).date()
         return max(today, offer.available_from) if offer.available_from else today
 
+    def _offer_months(self, offer: RentOfferRecord) -> int:
+        """Строк оренди за запрошенням: типовий, але не менший за мінімальний (ADR 0028)."""
+        return max(offer.min_months or 0, self._config.default_lease_months)
+
     async def _preview_property_invite(
         self, repo: LeasesRepository, invite: InviteRecord, user: UserOut
     ) -> InvitePreview:
@@ -815,10 +835,10 @@ class LeasesService:
             apartment=prop.apartment,
             rent_amount=offer.rent_amount,
             start_date=start,
-            end_date=end_for_term(start, offer.months),
+            end_date=end_for_term(start, self._offer_months(offer)),
             property_id=prop.id,
-            months=offer.months,
-            rent_due_day=offer.rent_due_day,
+            months=self._offer_months(offer),
+            rent_due_day=default_due_day(start),
             deposit_amount=offer.deposit_amount,
             terms=LeaseTerms.model_validate(offer.terms),
         )
@@ -851,9 +871,9 @@ class LeasesService:
                 origin=LeaseOrigin.INVITE,
                 status=LeaseStatus.AWAITING_TENANT,
                 start_date=start,
-                end_date=end_for_term(start, offer.months),
+                end_date=end_for_term(start, self._offer_months(offer)),
                 rent_amount=offer.rent_amount,
-                rent_due_day=offer.rent_due_day,
+                rent_due_day=default_due_day(start),
                 deposit_amount=offer.deposit_amount,
                 pay_method=offer.pay_method,
                 pay_details=offer.pay_details,
@@ -895,7 +915,6 @@ class LeasesService:
     ) -> LeaseOut:
         """Власник змінює умови до активації. Погоджені — треба погодити знову."""
         user = await self._users.require_active(telegram_uid)
-        conditions = self._conditions(data)
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             ctx = await self._ctx(tx, lease_id, user)
@@ -904,6 +923,8 @@ class LeasesService:
             if ctx.lease.status not in EDITABLE_STATUSES:
                 # Після активації — лише додаткова угода (FR-LSE-3, M4).
                 raise Conflict("Умови активної оренди змінюються додатковою угодою", field="status")
+            # Незаповнені реквізити — ті, що вже збережені в оренді (вводити вдруге не треба).
+            conditions = self._conditions(data, ctx.lease.pay_details_enc)
             values: dict[str, object] = asdict(conditions)
             if ctx.lease.status is LeaseStatus.AWAITING_SIGNATURES:
                 values["status"] = LEASE.transition(ctx.lease.status, LeaseStatus.AWAITING_TENANT)
@@ -967,7 +988,8 @@ class LeasesService:
         user = await self._users.require_active(telegram_uid)
         end = end_for_term(data.start_date, data.months)
         validate_term(data.start_date, end)
-        validate_money(data.rent_amount, data.rent_due_day, data.deposit_amount)
+        due_day = data.rent_due_day or default_due_day(data.start_date)
+        validate_money(data.rent_amount, due_day, data.deposit_amount)
         now = self._clock.now()
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
@@ -982,7 +1004,7 @@ class LeasesService:
                     "end_date": end.isoformat(),
                     "months": data.months,
                     "rent_amount": data.rent_amount,
-                    "rent_due_day": data.rent_due_day,
+                    "rent_due_day": due_day,
                     "deposit_amount": data.deposit_amount,
                     "terms": data.terms.model_dump(),
                 },
@@ -1458,11 +1480,7 @@ class LeasesService:
             currency=lease.currency,
             rent_due_day=lease.rent_due_day,
             deposit_amount=lease.deposit_amount,
-            pay=PayDisplay(
-                method=lease.pay_method,
-                masked=lease.pay_details.get("masked"),
-                recipient=lease.pay_details.get("recipient"),
-            ),
+            pay=_pay_display(lease.pay_method, lease.pay_details),
             terms=LeaseTerms.model_validate(lease.terms),
             terms_accepted_at=lease.terms_accepted_at,
             agreement=_agreement(lease, ctx.members),
@@ -1511,19 +1529,29 @@ class LeasesService:
             )
 
 
+def _pay_display(method: PayMethod, details: dict[str, Any]) -> PayDisplay:
+    """Відкрита частина реквізитів. Старі записи мали один спосіб і одну маску."""
+    methods = [PayMethod(m) for m in details.get("methods") or [method.value]]
+    masks = dict(details.get("masks") or {})
+    if not masks and details.get("masked"):
+        masks[method.value] = details["masked"]
+    return PayDisplay(
+        method=method,
+        methods=methods,
+        masked=details.get("masked"),
+        recipient=details.get("recipient"),
+        masks=masks,
+    )
+
+
 def _offer_out(offer: RentOfferRecord, invite: InviteRecord | None = None) -> RentOfferOut:
     return RentOfferOut(
         property_id=offer.property_id,
-        months=offer.months,
+        min_months=offer.min_months,
         rent_amount=offer.rent_amount,
-        rent_due_day=offer.rent_due_day,
         deposit_amount=offer.deposit_amount,
         available_from=offer.available_from,
-        pay=PayDisplay(
-            method=offer.pay_method,
-            masked=offer.pay_details.get("masked"),
-            recipient=offer.pay_details.get("recipient"),
-        ),
+        pay=_pay_display(offer.pay_method, offer.pay_details),
         terms=LeaseTerms.model_validate(offer.terms),
         updated_at=offer.updated_at,
         invite_expires_at=invite.expires_at if invite else None,

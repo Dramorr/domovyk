@@ -136,9 +136,8 @@ class RentOfferRow(Base):
     property_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("properties.id", ondelete="CASCADE"), primary_key=True
     )
-    months: Mapped[int] = mapped_column(SmallInteger)
+    min_months: Mapped[int | None] = mapped_column(SmallInteger)
     rent_amount: Mapped[int] = mapped_column(Integer)
-    rent_due_day: Mapped[int] = mapped_column(SmallInteger)
     deposit_amount: Mapped[int | None] = mapped_column(Integer)
     available_from: Mapped[date | None] = mapped_column(Date)
     pay_method: Mapped[PayMethod] = mapped_column(_pg_enum(PayMethod, "pay_method"))

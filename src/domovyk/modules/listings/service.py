@@ -271,7 +271,7 @@ class ListingsService:
             price_amount=clean_price(offer.rent_amount),
             utilities_included=offer.terms.utilities_payer == "included",
             deposit_amount=clean_deposit(offer.deposit_amount),
-            min_term_months=clean_min_term(offer.months),
+            min_term_months=clean_min_term(offer.min_months),
             available_from=clean_available_from(
                 offer.available_from, to_kyiv(self._clock.now()).date()
             ),

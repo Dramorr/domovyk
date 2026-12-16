@@ -12,6 +12,7 @@ import {
   type LeaseSummary,
   type LeaseTerms,
   type NotifyPrefs,
+  type PayMethod,
   type Property,
   type RentOffer,
   type RentOfferIn,
@@ -80,7 +81,7 @@ export function OfferSummary({ offer: o }: { offer: RentOffer }) {
 function offerLine(o: RentOffer): string {
   return [
     o.deposit_amount ? t("ro_deposit", { sum: money(o.deposit_amount) }) : t("ro_no_deposit"),
-    t("ro_months", { n: String(o.months) }),
+    o.min_months ? t("ro_min_from", { n: String(o.min_months) }) : null,
     k(`ro_util_${o.terms.utilities_payer}`),
     o.available_from ? t("ro_from", { date: formatDate(o.available_from) }) : null,
   ]
@@ -281,15 +282,23 @@ export function TenantHome({
 
 // -------------------------------------------------------- нова оренда / умови
 
+type Method = PayMethod;
+
+const METHODS: Method[] = ["card", "iban", "jar", "cash"];
+
 type Form = {
   unitId: string | null;
   start: string;
   months: number;
+  /** Умови квартири: мінімальний строк; null — «не визначено» (ADR 0028). */
+  minMonths: number | null;
   rent: string;
-  dueDay: number;
-  depositMode: "none" | "month" | "custom";
+  /** null — день початку оренди (до 28-го): гроші в день підписання. */
+  dueDay: number | null;
   deposit: string;
-  payMethod: LeaseConditions["pay_method"];
+  /** Депозит правили руками — більше не копіюємо в нього вартість. */
+  depositTouched: boolean;
+  methods: Method[];
   card: string;
   iban: string;
   jar: string;
@@ -300,36 +309,10 @@ type Form = {
 const DEFAULT_TERMS: LeaseTerms = {
   visits_notice_hours: 24,
   minor_repairs: "tenant",
-  major_repairs: "landlord",
   pets_allowed: false,
-  sublet_allowed: false,
   utilities_payer: "tenant_direct",
   residence_registration: false,
   early_termination_notice_days: 30,
-  dispute_window_days: 3,
-};
-
-/** Заготовка умов квартири, поки їх не задано: картка, щомісяця 5-го, депозит = місяць. */
-const DEFAULT_OFFER: RentOffer = {
-  property_id: "",
-  months: 11,
-  rent_amount: 0,
-  rent_due_day: 5,
-  deposit_amount: null,
-  available_from: null,
-  pay: { method: "card", masked: null, recipient: null },
-  terms: {
-    visits_notice_hours: 24,
-    minor_repairs: "tenant",
-    major_repairs: "landlord",
-    pets_allowed: false,
-    sublet_allowed: false,
-    utilities_payer: "tenant_direct",
-    residence_registration: false,
-    early_termination_notice_days: 30,
-    dispute_window_days: 3,
-  },
-  updated_at: "",
 };
 
 function isoDate(d: Date): string {
@@ -344,47 +327,58 @@ function firstOfNextMonth(): string {
   return isoDate(new Date(d.getFullYear(), d.getMonth() + 1, 1));
 }
 
-function monthsOf(l: Lease): number {
-  return l.months_total;
+/** День оплати за замовчуванням — день початку оренди, не пізніше 28-го (як на сервері). */
+function startDay(start: string): number {
+  const day = Number(start.slice(8, 10));
+  return day ? Math.min(day, 28) : 1;
 }
 
-function fromLease(l: Lease): Form {
-  const dep = l.deposit_amount;
-  return {
-    unitId: null,
-    start: l.start_date,
-    months: monthsOf(l),
-    rent: String(l.rent_amount),
-    dueDay: l.rent_due_day,
-    depositMode: dep == null || dep === 0 ? "none" : dep === l.rent_amount ? "month" : "custom",
-    deposit: dep ? String(dep) : "",
-    payMethod: l.pay.method,
-    card: "",
-    iban: "",
-    jar: "",
-    recipient: "",
-    terms: l.terms,
-  };
-}
-
-/** Умови квартири (ADR 0027) у форму: «Коли» — це «вільна з» (порожньо — вже вільна).
- *  Реквізити не повертаються (лише маска) — порожні поля означають «лишити збережені». */
-function fromOffer(o: RentOffer, start: string): Form {
-  const dep = o.deposit_amount;
+function blankForm(start: string, rent = ""): Form {
   return {
     unitId: null,
     start,
-    months: o.months,
-    rent: String(o.rent_amount),
-    dueDay: o.rent_due_day,
-    depositMode: dep == null || dep === 0 ? "none" : dep === o.rent_amount ? "month" : "custom",
-    deposit: dep ? String(dep) : "",
-    payMethod: o.pay.method,
+    months: 6,
+    minMonths: null,
+    rent,
+    dueDay: null,
+    deposit: rent,
+    depositTouched: false,
+    methods: ["card"],
     card: "",
     iban: "",
     jar: "",
     recipient: "",
-    terms: o.terms,
+    terms: DEFAULT_TERMS,
+  };
+}
+
+function payMethods(pay: { method: Method; methods?: Method[] }): Method[] {
+  return pay.methods && pay.methods.length ? pay.methods : [pay.method];
+}
+
+function fromLease(l: Lease): Form {
+  return {
+    ...blankForm(l.start_date, String(l.rent_amount)),
+    months: l.months_total,
+    dueDay: l.rent_due_day,
+    deposit: l.deposit_amount ? String(l.deposit_amount) : "",
+    depositTouched: true,
+    methods: payMethods(l.pay),
+    terms: { ...DEFAULT_TERMS, ...l.terms },
+  };
+}
+
+/** Умови квартири (ADR 0027, 0028) у форму. Реквізити не повертаються (лише маски) —
+ *  порожні поля означають «лишити збережені». */
+function fromOffer(o: RentOffer, start: string): Form {
+  return {
+    ...blankForm(start, String(o.rent_amount)),
+    minMonths: o.min_months ?? null,
+    months: Math.max(o.min_months ?? 0, 6),
+    deposit: o.deposit_amount ? String(o.deposit_amount) : "",
+    depositTouched: true,
+    methods: payMethods(o.pay),
+    terms: { ...DEFAULT_TERMS, ...o.terms },
   };
 }
 
@@ -450,7 +444,12 @@ function Segmented<T extends string | number | boolean>({
 
 const MONTHS = [6, 11, 12, 24, 35];
 
-/** LSE-NEW / умови оренди: слайдер кроків (як створення об'єкта). Той самий для зміни умов і пропозицій орендаря. */
+function monthsInput(raw: string): number | null {
+  const n = Number(raw.replace(/\D/g, ""));
+  return n ? Math.min(35, n) : null;
+}
+
+/** LSE-NEW / RO-EDIT: слайдер кроків. Той самий для зміни умов і пропозицій орендаря. */
 export function LeaseForm({
   property,
   lease,
@@ -472,7 +471,7 @@ export function LeaseForm({
   onSaved?: (lease: Lease) => void;
   /** Умови квартири (ADR 0027): у новій оренді — як заготовка, в offerMode — що редагуємо. */
   offer?: RentOffer | null;
-  /** Редагуємо умови оренди квартири, а не оренду: без дати початку, «вільна з» замість неї. */
+  /** Редагуємо умови оренди квартири, а не оренду: мінімальний строк і «вільна з» замість дат. */
   offerMode?: boolean;
   onOfferSaved?: (offer: RentOffer) => void;
   /** Об'єкт уже зайнятий — відкрити наявну оренду. */
@@ -484,33 +483,20 @@ export function LeaseForm({
   /** Ціна з оголошення — щоб не вводити вдруге. */
   initialRent?: number;
 }) {
-  const [f, setF] = useState<Form>(() =>
-    lease
-      ? fromLease(lease)
-      : offerMode
-        ? offer
-          ? fromOffer(offer, offer.available_from ?? "")
-          : { ...fromOffer(DEFAULT_OFFER, ""), depositMode: "month", rent: initialRent ? String(initialRent) : "" }
-        : offer
-          ? fromOffer(offer, offer.available_from && offer.available_from > firstOfNextMonth() ? offer.available_from : firstOfNextMonth())
-          : {
-          unitId: null,
-          start: firstOfNextMonth(),
-          months: 11,
-          rent: initialRent ? String(initialRent) : "",
-          dueDay: 5,
-          depositMode: "month",
-          deposit: "",
-          payMethod: "card",
-          card: "",
-          iban: "",
-          jar: "",
-          recipient: "",
-          terms: DEFAULT_TERMS,
-        },
-  );
-  // Зміна умов відкривається з підсумку: олівцем — у потрібний розділ.
-  const [at, setAt] = useState(lease ? (propose ? 4 : 5) : offerMode && offer ? 5 : 0);
+  const today = isoDate(new Date());
+  const [f, setF] = useState<Form>(() => {
+    if (lease) return fromLease(lease);
+    if (offerMode) {
+      // «Вільна з» — за замовчуванням сьогодні: минула чи порожня дата означає «вже вільна».
+      const from = offer?.available_from && offer.available_from > today ? offer.available_from : today;
+      return offer ? fromOffer(offer, from) : blankForm(from, initialRent ? String(initialRent) : "");
+    }
+    const next = firstOfNextMonth();
+    if (offer) return fromOffer(offer, offer.available_from && offer.available_from > next ? offer.available_from : next);
+    return blankForm(next, initialRent ? String(initialRent) : "");
+  });
+  // Зміна наявного відкривається з підсумку: олівцем — у потрібний розділ.
+  const [at, setAt] = useState(lease || (offerMode && offer) ? 3 : 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Незавершені оренди цього об'єкта: другу на те саме не створити (сервер відповість 409).
@@ -537,40 +523,43 @@ export function LeaseForm({
 
   // Кімнати поки не здаємо (ADR 0013): будь-яка незавершена оренда займає об'єкт.
   const blocking = taken[0];
+  // Що вже збережено (лише маски): порожні поля реквізитів — «лишити як є».
+  const stored = lease?.pay ?? offer?.pay ?? null;
+  const storedMask = (m: Method) => stored?.masks?.[m] ?? (stored?.method === m ? stored.masked : null) ?? null;
+  const toggle = (m: Method) =>
+    set({ methods: f.methods.includes(m) ? f.methods.filter((x) => x !== m) : METHODS.filter((x) => x === m || f.methods.includes(x)) });
+
+  const rent = Number(f.rent) || 0;
+  const deposit = Number(f.deposit) || 0;
+  const nonCash = f.methods.filter((m) => m !== "cash");
+
+  function payDetails() {
+    if (!nonCash.length) return null;
+    return { card: f.card || null, iban: f.iban || null, jar_url: f.jar || null, recipient_name: f.recipient || null };
+  }
 
   function body(): LeaseConditions {
-    const rent = Number(f.rent);
-    const deposit = f.depositMode === "none" ? null : f.depositMode === "month" ? rent : Number(f.deposit) || 0;
     return {
       start_date: f.start,
       months: f.months,
       rent_amount: rent,
       rent_due_day: f.dueDay,
-      deposit_amount: deposit,
-      pay_method: f.payMethod,
-      pay_details:
-        f.payMethod === "cash"
-          ? null
-          : { card: f.card || null, iban: f.iban || null, jar_url: f.jar || null, recipient_name: f.recipient || null },
+      deposit_amount: deposit || null,
+      pay_methods: f.methods,
+      pay_details: payDetails(),
       terms: f.terms,
     };
   }
 
-  // Умови квартири: реквізити не вводили, спосіб той самий — лишаються збережені.
-  const keepPay =
-    !!offer && f.payMethod === offer.pay.method && !f.card && !f.iban && !f.jar && !f.recipient;
-
   function offerBody(): RentOfferIn {
-    const b = body();
     return {
-      months: b.months,
-      rent_amount: b.rent_amount,
-      rent_due_day: b.rent_due_day,
-      deposit_amount: b.deposit_amount,
-      available_from: f.start || null,
-      pay_method: b.pay_method,
-      pay_details: keepPay ? null : b.pay_details,
-      terms: b.terms,
+      min_months: f.minMonths,
+      rent_amount: rent,
+      deposit_amount: deposit || null,
+      available_from: f.start && f.start > today ? f.start : null,
+      pay_methods: f.methods,
+      pay_details: payDetails(),
+      terms: f.terms,
     };
   }
 
@@ -581,15 +570,14 @@ export function LeaseForm({
       if (offerMode && property) {
         onOfferSaved?.(await api.saveRentOffer(property.id, offerBody()));
       } else if (lease && propose) {
-        const b = body();
         onSaved?.(
           await api.proposeChanges(lease.id, {
-            start_date: b.start_date,
-            months: b.months,
-            rent_amount: b.rent_amount,
-            rent_due_day: b.rent_due_day,
-            deposit_amount: b.deposit_amount,
-            terms: b.terms,
+            start_date: f.start,
+            months: f.months,
+            rent_amount: rent,
+            rent_due_day: f.dueDay,
+            deposit_amount: deposit || null,
+            terms: f.terms,
           }),
         );
       } else if (lease) {
@@ -610,198 +598,204 @@ export function LeaseForm({
     }
   }
 
-  const payLine =
-    f.payMethod === "cash"
-      ? t("ls_pay_cash")
-      : `${k(`ls_pay_${f.payMethod}`)}${f.recipient ? ` · ${f.recipient}` : ""}`;
-  const rentOk = Number(f.rent) > 0;
-  const depositOk = f.depositMode !== "custom" || Number(f.deposit) > 0;
-  // Сервер вимагає реквізити й отримувача щоразу (зберігає їх лише зашифрованими) — перевіряємо до відправки.
+  const rentOk = rent > 0;
+  // Сервер вимагає реквізити кожного обраного способу — нові або вже збережені.
+  const has = (m: Method, typed: boolean) => !f.methods.includes(m) || typed || !!storedMask(m);
   const payOk =
-    f.payMethod === "cash" ||
-    keepPay ||
-    (f.recipient.trim().length >= 3 &&
-      ((f.payMethod === "card" && digitsOnly(f.card).length >= 16) ||
-        (f.payMethod === "iban" && f.iban.replace(/\s/g, "").length >= 29) ||
-        (f.payMethod === "jar" && f.jar.trim().length > 10)));
+    f.methods.length > 0 &&
+    has("card", digitsOnly(f.card).length >= 16) &&
+    has("iban", f.iban.replace(/\s/g, "").length >= 29) &&
+    has("jar", f.jar.trim().length > 10) &&
+    (!nonCash.length || f.recipient.trim().length >= 3 || !!stored?.recipient);
+  const moneyOk = rentOk && (propose || payOk);
   const next = (i: number, disabled = false) => ({ label: t("next"), disabled, onClick: () => go(i + 1) });
 
+  const payLine = f.methods
+    .map((m) => {
+      const mask = m === "cash" ? null : storedMask(m);
+      return `${k(`ls_pay_${m}`)}${mask && !(m === "card" ? f.card : m === "iban" ? f.iban : f.jar) ? ` ${mask}` : ""}`;
+    })
+    .join(", ");
+  const moneyLine = [
+    t("ls_rent_month", { rent: money(rent) }),
+    deposit ? t("ro_deposit", { sum: money(deposit) }) : t("ro_no_deposit"),
+    offerMode ? null : t("ls_due_line", { day: String(f.dueDay ?? startDay(f.start)) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   type LeaseStep = Step & { fields?: string[] };
-  const offerTerm: LeaseStep = {
-    key: "dates",
-    title: t("ro_step_term_title"),
-    text: offer ? undefined : t("ro_hint"),
-    fields: ["months", "available_from"],
-    content: (
-      <section className="card">
-        {property && <p className="row-title">{formatAddress(property)}</p>}
-        <p className="field">{t("ls_months")}</p>
-        <Segmented<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
-        <label className="field">
-          {t("ls_months_other")}
-          <input
-            className="input"
-            inputMode="numeric"
-            value={String(f.months)}
-            onChange={(e) => set({ months: Math.max(1, Math.min(35, Number(e.target.value.replace(/\D/g, "")) || 1)) })}
-          />
-        </label>
-        <p className="hint small">{t("ls_months_hint")}</p>
-        <label className="field">
-          {t("lst_from")}
-          <input className="input" type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
-        </label>
-        <div className="chips">
-          <button type="button" className={`chip${f.start === "" ? " active" : ""}`} onClick={() => set({ start: "" })}>
-            {t("ro_free_now")}
-          </button>
-        </div>
-      </section>
-    ),
-    action: next(0),
-  };
-  const draft: LeaseStep[] = [
-    ...(offerMode ? [offerTerm] : []),
-    ...(offerMode ? [] : [{
-      key: "dates",
-      title: t("ls_step_dates_title"),
-      text: lease ? undefined : applicationId ? t("ls_new_hint_app") : t("ls_new_hint"),
-      fields: ["unit_id", "start_date", "months", "end_date"],
+  const steps: LeaseStep[] = [
+    offerMode
+      ? {
+          key: "dates",
+          title: t("ro_step_term_title"),
+          text: offer ? undefined : t("ro_hint"),
+          fields: ["min_months", "available_from"],
+          content: (
+            <section className="card">
+              <label className="field">
+                {t("ro_min_months")}
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  placeholder={t("ro_min_none")}
+                  value={f.minMonths == null ? "" : String(f.minMonths)}
+                  onChange={(e) => set({ minMonths: monthsInput(e.target.value) })}
+                />
+              </label>
+              <p className="hint small">{t("ro_min_hint")}</p>
+              <label className="field">
+                {t("lst_from")}
+                <input className="input" type="date" min={today} value={f.start} onChange={(e) => set({ start: e.target.value || today })} />
+              </label>
+            </section>
+          ),
+          action: next(0),
+        }
+      : {
+          key: "dates",
+          title: t("ls_step_dates_title"),
+          text: lease ? undefined : applicationId ? t("ls_new_hint_app") : t("ls_new_hint"),
+          fields: ["unit_id", "start_date", "months", "end_date"],
+          content: (
+            <>
+              {blocking && (
+                <section className="card notice">
+                  <p>{t("ls_busy_property", { status: k(`ls_status_${blocking.status}`).toLowerCase() })}</p>
+                  {onOpenLease && (
+                    <button className="button ghost small" onClick={() => onOpenLease(blocking.id)}>
+                      <Icon name="key" size={18} />
+                      {t("ls_open_existing")}
+                    </button>
+                  )}
+                </section>
+              )}
+              {/* Зайнятий об'єкт — заповнювати нічого. */}
+              {!blocking && (
+                <section className="card">
+                  <label className="field">
+                    {t("ls_start")}
+                    <input className="input" type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
+                  </label>
+                  <div className="chips">
+                    <button type="button" className={`chip${f.start === firstOfNextMonth() ? " active" : ""}`} onClick={() => set({ start: firstOfNextMonth() })}>
+                      {t("ls_start_next_month")}
+                    </button>
+                    <button type="button" className={`chip${f.start === today ? " active" : ""}`} onClick={() => set({ start: today })}>
+                      {t("ls_start_today")}
+                    </button>
+                  </div>
+                  <p className="field">{t("ls_months")}</p>
+                  <Segmented<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
+                  {!MONTHS.includes(f.months) && <p className="hint small">{t("ls_months_custom", { n: String(f.months) })}</p>}
+                  <label className="field">
+                    {t("ls_months_other")}
+                    <input className="input" inputMode="numeric" value={String(f.months)} onChange={(e) => set({ months: monthsInput(e.target.value) ?? 1 })} />
+                  </label>
+                  {f.minMonths != null && f.months < f.minMonths && (
+                    <p className="hint small">{t("ls_months_below_min", { n: String(f.minMonths) })}</p>
+                  )}
+                  <p className="hint small">{t("ls_months_hint")}</p>
+                </section>
+              )}
+            </>
+          ),
+          action: next(0, !!blocking || !f.start),
+        },
+    {
+      key: "money",
+      title: t("ls_step_pay_title"),
+      fields: ["rent_amount", "rent_due_day", "deposit_amount", "card", "iban", "jar_url", "recipient_name", "pay_details", "pay_methods"],
       content: (
         <>
-          {blocking && (
-            <section className="card notice">
-              <p>
-                {t("ls_busy_property", { status: k(`ls_status_${blocking.status}`).toLowerCase() })}
-              </p>
-              {onOpenLease && (
-                <button className="button ghost small" onClick={() => onOpenLease(blocking.id)}>
-                  <Icon name="key" size={18} />
-                  {t("ls_open_existing")}
-                </button>
-              )}
-            </section>
-          )}
-          {/* Зайнятий об'єкт — заповнювати нічого. */}
-          {!blocking && (
           <section className="card">
-            {property && <p className="row-title">{formatAddress(property)}</p>}
             <label className="field">
-              {t("ls_start")}
-              <input className="input" type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
-            </label>
-            <div className="chips">
-              <button type="button" className={`chip${f.start === firstOfNextMonth() ? " active" : ""}`} onClick={() => set({ start: firstOfNextMonth() })}>
-                {t("ls_start_next_month")}
-              </button>
-              <button type="button" className={`chip${f.start === isoDate(new Date()) ? " active" : ""}`} onClick={() => set({ start: isoDate(new Date()) })}>
-                {t("ls_start_today")}
-              </button>
-            </div>
-            <p className="field">{t("ls_months")}</p>
-            <Segmented<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
-            {!MONTHS.includes(f.months) && <p className="hint small">{t("ls_months_custom", { n: String(f.months) })}</p>}
-            <label className="field">
-              {t("ls_months_other")}
-              <input
-                className="input"
-                inputMode="numeric"
-                value={String(f.months)}
-                onChange={(e) => set({ months: Math.max(1, Math.min(35, Number(e.target.value.replace(/\D/g, "")) || 1)) })}
+              {t("ls_rent_monthly")}
+              <MoneyInput
+                value={f.rent}
+                placeholder="15 000"
+                onChange={(v) => set(f.depositTouched ? { rent: v } : { rent: v, deposit: v })}
               />
             </label>
-            <p className="hint small">{t("ls_months_hint")}</p>
+            <label className="field">
+              {t("ls_deposit")}
+              <MoneyInput value={f.deposit} placeholder={t("ro_no_deposit")} onChange={(v) => set({ deposit: v, depositTouched: true })} />
+            </label>
+            {!f.depositTouched && <p className="hint small">{t("ls_deposit_copy_hint")}</p>}
+            {!offerMode && (
+              <>
+                <label className="field">
+                  {t("ls_due_day")}
+                  <input
+                    className="input"
+                    inputMode="numeric"
+                    value={String(f.dueDay ?? startDay(f.start))}
+                    onChange={(e) => {
+                      const n = Number(e.target.value.replace(/\D/g, ""));
+                      set({ dueDay: n ? Math.min(28, n) : null });
+                    }}
+                  />
+                </label>
+                <p className="hint small">{t("ls_due_day_hint")}</p>
+              </>
+            )}
           </section>
+          {!propose && (
+            <section className="card">
+              <p className="field">{t("ls_pay_how")}</p>
+              <div className="chips">
+                {METHODS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`chip${f.methods.includes(m) ? " active" : ""}`}
+                    aria-pressed={f.methods.includes(m)}
+                    onClick={() => toggle(m)}
+                  >
+                    {f.methods.includes(m) && <Icon name="check" size={16} />}
+                    {k(`ls_pay_${m}_short`)}
+                  </button>
+                ))}
+              </div>
+              <p className="hint small">{t("ls_pay_several_hint")}</p>
+              {f.methods.includes("card") && (
+                <label className="field">
+                  {t("ls_card")}
+                  <input className="input" inputMode="numeric" autoComplete="off" value={f.card} placeholder={storedMask("card") ?? "0000 0000 0000 0000"} onChange={(e) => set({ card: e.target.value })} />
+                </label>
+              )}
+              {f.methods.includes("iban") && (
+                <label className="field">
+                  {t("ls_iban")}
+                  <input className="input" autoComplete="off" value={f.iban} placeholder={storedMask("iban") ?? "UA…"} onChange={(e) => set({ iban: e.target.value })} />
+                </label>
+              )}
+              {f.methods.includes("jar") && (
+                <label className="field">
+                  {t("ls_jar")}
+                  <input className="input" value={f.jar} placeholder={storedMask("jar") ?? "https://send.monobank.ua/jar/…"} onChange={(e) => set({ jar: e.target.value })} />
+                </label>
+              )}
+              {nonCash.length > 0 && (
+                <label className="field">
+                  {t("ls_recipient")}
+                  <input className="input" value={f.recipient} placeholder={stored?.recipient ?? ""} onChange={(e) => set({ recipient: e.target.value })} />
+                </label>
+              )}
+              {nonCash.some((m) => storedMask(m)) && <p className="hint small">{t("ls_pay_stored_hint")}</p>}
+              {nonCash.length === 0 && f.methods.length > 0 && <p className="hint small">{t("ls_pay_cash_hint")}</p>}
+              <p className="hint small">{t("ls_pay_hint")}</p>
+            </section>
           )}
         </>
       ),
-      action: next(0, !!blocking || !f.start),
-    } as LeaseStep]),
-    {
-      key: "money",
-      title: t("ls_step_money_title"),
-      fields: ["rent_amount", "rent_due_day", "deposit_amount"],
-      content: (
-        <section className="card">
-          <label className="field">
-            {t("ls_rent")}
-            <MoneyInput value={f.rent} placeholder="15 000" onChange={(rent) => set({ rent })} />
-          </label>
-          <p className="field">{t("ls_due_day")}</p>
-          <Segmented<number> name={t("ls_due_day")} value={f.dueDay} options={[1, 5, 10, 15, 20, 25]} label={String} onChange={(n) => set({ dueDay: n })} />
-          <p className="field">{t("ls_deposit")}</p>
-          <Segmented<Form["depositMode"]>
-            name={t("ls_deposit")}
-            value={f.depositMode}
-            options={["none", "month", "custom"]}
-            label={(v) => k(`ls_deposit_${v}`)}
-            onChange={(v) => set({ depositMode: v })}
-          />
-          {f.depositMode === "custom" && (
-            <label className="field">
-              {t("ls_deposit_sum")}
-              <MoneyInput value={f.deposit} onChange={(deposit) => set({ deposit })} />
-            </label>
-          )}
-        </section>
-      ),
-      action: next(1, !rentOk || !depositOk),
+      action: next(1, !moneyOk),
     },
-    ...(propose
-      ? []
-      : [
-          {
-            key: "pay",
-            title: t("ls_sec_pay"),
-            text: t("ls_pay_hint"),
-            fields: ["card", "iban", "jar_url", "recipient_name", "pay_details"],
-            content: (
-              <section className="card">
-                <Segmented<Form["payMethod"]>
-                  name={t("ls_sec_pay")}
-                  value={f.payMethod}
-                  options={["card", "iban", "jar", "cash"]}
-                  label={(v) => k(`ls_pay_${v}_short`)}
-                  onChange={(v) => set({ payMethod: v })}
-                />
-                {f.payMethod === "card" && (
-                  <label className="field">
-                    {t("ls_card")}
-                    <input className="input" inputMode="numeric" autoComplete="off" value={f.card} placeholder="0000 0000 0000 0000" onChange={(e) => set({ card: e.target.value })} />
-                  </label>
-                )}
-                {f.payMethod === "iban" && (
-                  <label className="field">
-                    {t("ls_iban")}
-                    <input className="input" autoComplete="off" value={f.iban} placeholder="UA…" onChange={(e) => set({ iban: e.target.value })} />
-                  </label>
-                )}
-                {f.payMethod === "jar" && (
-                  <label className="field">
-                    {t("ls_jar")}
-                    <input className="input" value={f.jar} placeholder="https://send.monobank.ua/jar/…" onChange={(e) => set({ jar: e.target.value })} />
-                  </label>
-                )}
-                {f.payMethod !== "cash" ? (
-                  <label className="field">
-                    {t("ls_recipient")}
-                    <input className="input" value={f.recipient} onChange={(e) => set({ recipient: e.target.value })} />
-                  </label>
-                ) : (
-                  <p className="hint small">{t("ls_pay_cash_hint")}</p>
-                )}
-                {lease && f.payMethod !== "cash" && <p className="hint small">{t("ls_pay_keep_hint")}</p>}
-                {offer && f.payMethod === offer.pay.method && f.payMethod !== "cash" && (
-                  <p className="hint small">{t("ro_pay_keep", { masked: offer.pay.masked ?? "" })}</p>
-                )}
-              </section>
-            ),
-          } as LeaseStep,
-        ]),
     {
-      key: "home",
-      title: t("ls_step_home_title"),
-      fields: ["visits_notice_hours", "minor_repairs", "major_repairs", "utilities_payer"],
+      key: "rules",
+      title: t("ls_step_rules_title"),
+      fields: ["visits_notice_hours", "minor_repairs", "utilities_payer", "pets_allowed", "residence_registration", "early_termination_notice_days"],
       content: (
         <section className="card">
           <p className="field">{t("ls_visits")}</p>
@@ -820,14 +814,6 @@ export function LeaseForm({
             label={(v) => k(`ls_side_${v}`)}
             onChange={(v) => term({ minor_repairs: v })}
           />
-          <p className="field">{t("ls_major")}</p>
-          <Segmented<LeaseTerms["major_repairs"]>
-            name={t("ls_major")}
-            value={f.terms.major_repairs}
-            options={["landlord", "tenant"]}
-            label={(v) => k(`ls_side_${v}`)}
-            onChange={(v) => term({ major_repairs: v })}
-          />
           <div className="field">
             {t("ls_utilities")}
             <Chips<LeaseTerms["utilities_payer"]>
@@ -837,15 +823,6 @@ export function LeaseForm({
               onChange={(v) => term({ utilities_payer: v })}
             />
           </div>
-        </section>
-      ),
-    },
-    {
-      key: "rules",
-      title: t("ls_step_rules_title"),
-      fields: ["pets_allowed", "residence_registration", "sublet_allowed", "early_termination_notice_days", "dispute_window_days"],
-      content: (
-        <section className="card">
           <p className="field">{t("ls_pets")}</p>
           <Segmented<boolean> name={t("ls_pets")} value={f.terms.pets_allowed} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => term({ pets_allowed: b })} />
           <p className="field">{t("ls_registration")}</p>
@@ -856,14 +833,6 @@ export function LeaseForm({
             label={(b) => (b ? t("pf_yes") : t("pf_no"))}
             onChange={(b) => term({ residence_registration: b })}
           />
-          <p className="field">{t("ls_sublet")}</p>
-          <Segmented<boolean>
-            name={t("ls_sublet")}
-            value={f.terms.sublet_allowed}
-            options={[false, true]}
-            label={(b) => (b ? t("ls_sublet_yes") : t("ls_sublet_no"))}
-            onChange={(b) => term({ sublet_allowed: b })}
-          />
           <p className="field">{t("ls_early")}</p>
           <Segmented<number>
             name={t("ls_early")}
@@ -872,50 +841,32 @@ export function LeaseForm({
             label={(n) => t("ls_days_n", { n: String(n) })}
             onChange={(n) => term({ early_termination_notice_days: n })}
           />
-          <p className="field">{t("ls_dispute")}</p>
-          <Segmented<LeaseTerms["dispute_window_days"]>
-            name={t("ls_dispute")}
-            value={f.terms.dispute_window_days}
-            options={[1, 3, 5, 7]}
-            label={(n) => t("ls_days_short", { n: String(n) })}
-            onChange={(n) => term({ dispute_window_days: n })}
-          />
-          <p className="hint small">{t("ls_dispute_hint")}</p>
+          <p className="hint small">{t("ls_rules_fixed_hint")}</p>
         </section>
       ),
+      action: next(2),
     },
     {
       key: "confirm",
       title: t(lease ? "ls_step_confirm_edit_title" : "ls_step_confirm_title"),
       content: (
         <section className="card">
-          {property && (
-            <div className="summary-head">
-              <span className="row-icon">
-                <Icon name={property.kind === "house" ? "home" : "building"} />
-              </span>
-              <p className="row-title">{formatAddress(property)}</p>
-            </div>
-          )}
           <dl className="summary-list">
             <SummaryRow
               label={offerMode ? t("ro_sec_term") : t("ls_sec_dates")}
               value={
                 offerMode
-                  ? t("ro_summary_term", { n: String(f.months), from: f.start ? t("ro_from", { date: formatDate(f.start) }) : t("ro_free_now").toLowerCase() })
+                  ? t("ro_summary_term", {
+                      n: f.minMonths == null ? t("ro_min_none") : t("ro_min_from", { n: String(f.minMonths) }),
+                      from: f.start > today ? t("ro_from", { date: formatDate(f.start) }) : t("ro_free_now").toLowerCase(),
+                    })
                   : t("ls_summary_dates", { from: formatDate(f.start), n: String(f.months) })
               }
               onEdit={() => go(0)}
             />
-            <SummaryRow
-              label={t("ls_sec_money")}
-              value={`${t("ls_rent_line", { rent: f.rent || "0", day: String(f.dueDay) })}${
-                f.depositMode === "none" ? "" : ` · ${t("ls_deposit_line", { sum: String(body().deposit_amount ?? 0) })}`
-              }`}
-              onEdit={() => go(1)}
-            />
-            {!propose && <SummaryRow label={t("ls_sec_pay")} value={keepPay && offer?.pay.masked ? `${payLine} · ${offer.pay.masked}` : payLine} onEdit={() => go(2)} />}
-            <SummaryRow label={t("ls_sec_terms")} value={t("ls_summary_terms")} onEdit={() => go(propose ? 2 : 3)} />
+            <SummaryRow label={t("ls_sec_money")} value={moneyLine} onEdit={() => go(1)} />
+            {!propose && <SummaryRow label={t("ls_sec_pay")} value={payLine} onEdit={() => go(1)} />}
+            <SummaryRow label={t("ls_sec_terms")} value={t("ls_summary_terms")} onEdit={() => go(2)} />
           </dl>
         </section>
       ),
@@ -923,16 +874,26 @@ export function LeaseForm({
         label: busy ? t("saving") : offerMode ? t("ro_save") : lease ? t(propose ? "ls_propose_send" : "ls_save") : t("ls_create"),
         final: true,
         icon: lease || offerMode ? "check" : "send",
-        disabled: busy || !rentOk || !depositOk || (!propose && !payOk) || !!blocking,
+        disabled: busy || !moneyOk || !!blocking,
         onClick: () => void submit(),
       },
     },
   ];
-  // Реквізити — окремий крок лише в «новій оренді» й зміні умов; кнопку «Далі» додаємо там, де її немає.
-  const steps = draft.map((s, i) => (s.action || i === draft.length - 1 ? s : { ...s, action: next(i, s.key === "pay" && !payOk) }));
 
   const title = offerMode ? t("ro_title") : propose ? t("ls_propose_title") : lease ? t("ls_edit_title") : t("ls_new_title");
-  return <Stepper steps={steps} at={at} onGo={go} onExit={onBack} title={title} error={error} open={!!lease || (offerMode && !!offer)} />;
+  const where = property ? formatAddress(property) : lease ? leaseAddress(lease) : undefined;
+  return (
+    <Stepper
+      steps={steps}
+      at={at}
+      onGo={go}
+      onExit={onBack}
+      title={title}
+      subtitle={where}
+      error={error}
+      open={!!lease || (offerMode && !!offer)}
+    />
+  );
 }
 
 function SummaryRow({ label, value, onEdit }: { label: string; value: string; onEdit: () => void }) {
@@ -963,7 +924,9 @@ function fieldLabel(field: string): string {
     iban: "ls_iban",
     jar_url: "ls_jar",
     recipient_name: "ls_recipient",
-    rent_amount: "ls_rent",
+    rent_amount: "ls_rent_monthly",
+    min_months: "ro_min_months",
+    available_from: "lst_from",
     rent_due_day: "ls_due_day",
     deposit_amount: "ls_deposit",
     end_date: "ls_months",
@@ -1129,12 +1092,13 @@ export function InviteAccept({
 export function termsLines(terms: LeaseTerms): string[] {
   return [
     t("ls_t_visits", { n: String(terms.visits_notice_hours) }),
-    t("ls_t_repairs", { minor: k(`ls_side_${terms.minor_repairs}`), major: k(`ls_side_${terms.major_repairs}`) }),
+    // Капітальний ремонт — завжди власник, піднайм — лише з письмової згоди (ADR 0028).
+    t("ls_t_repairs", { minor: k(`ls_side_${terms.minor_repairs}`), major: k("ls_side_landlord") }),
     terms.pets_allowed ? t("ls_t_pets_yes") : t("ls_t_pets_no"),
     t("ls_t_util", { who: k(`ls_util_${terms.utilities_payer}`) }),
     terms.residence_registration ? t("ls_t_reg_yes") : t("ls_t_reg_no"),
     t("ls_t_early", { n: String(terms.early_termination_notice_days) }),
-    terms.sublet_allowed ? t("ls_t_sublet_yes") : t("ls_t_sublet_no"),
+    t("ls_t_sublet_no"),
   ];
 }
 

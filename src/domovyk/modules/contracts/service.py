@@ -265,6 +265,7 @@ class ContractsService:
             "rent_due_day": lease.rent_due_day,
             "deposit_amount": lease.deposit_amount,
             "pay_method": lease.pay.method.value,
+            "pay_methods": [m.value for m in lease.pay.methods],
             "terms": lease.terms.model_dump(),
             "co_tenants": [],
         }

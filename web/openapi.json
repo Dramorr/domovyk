@@ -1865,7 +1865,7 @@
         "type": "string"
       },
       "LeaseConditions": {
-        "description": "Умови, які власник задає й може змінювати до активації.",
+        "description": "Умови, які власник задає й може змінювати до активації.\n\nРеквізити: незаповнені поля беруться зі збережених (оренди чи умов квартири).",
         "properties": {
           "deposit_amount": {
             "anyOf": [
@@ -1895,15 +1895,36 @@
             ]
           },
           "pay_method": {
-            "$ref": "#/components/schemas/PayMethod"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_methods": {
+            "items": {
+              "$ref": "#/components/schemas/PayMethod"
+            },
+            "title": "Pay Methods",
+            "type": "array"
           },
           "rent_amount": {
             "title": "Rent Amount",
             "type": "integer"
           },
           "rent_due_day": {
-            "title": "Rent Due Day",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Due Day"
           },
           "start_date": {
             "format": "date",
@@ -1917,9 +1938,7 @@
         "required": [
           "start_date",
           "months",
-          "rent_amount",
-          "rent_due_day",
-          "pay_method"
+          "rent_amount"
         ],
         "title": "LeaseConditions",
         "type": "object"
@@ -1954,7 +1973,21 @@
             ]
           },
           "pay_method": {
-            "$ref": "#/components/schemas/PayMethod"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_methods": {
+            "items": {
+              "$ref": "#/components/schemas/PayMethod"
+            },
+            "title": "Pay Methods",
+            "type": "array"
           },
           "property_id": {
             "format": "uuid",
@@ -1966,8 +1999,15 @@
             "type": "integer"
           },
           "rent_due_day": {
-            "title": "Rent Due Day",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Due Day"
           },
           "start_date": {
             "format": "date",
@@ -1994,8 +2034,6 @@
           "start_date",
           "months",
           "rent_amount",
-          "rent_due_day",
-          "pay_method",
           "property_id"
         ],
         "title": "LeaseCreate",
@@ -2393,32 +2431,12 @@
       "LeaseTerms": {
         "description": "Пункти договору (FR-LSE-2) з типовими значеннями (BOT_FLOWS LSE-NEW, крок 9).",
         "properties": {
-          "dispute_window_days": {
-            "default": 3,
-            "enum": [
-              1,
-              3,
-              5,
-              7
-            ],
-            "title": "Dispute Window Days",
-            "type": "integer"
-          },
           "early_termination_notice_days": {
             "default": 30,
             "maximum": 90.0,
             "minimum": 0.0,
             "title": "Early Termination Notice Days",
             "type": "integer"
-          },
-          "major_repairs": {
-            "default": "landlord",
-            "enum": [
-              "landlord",
-              "tenant"
-            ],
-            "title": "Major Repairs",
-            "type": "string"
           },
           "minor_repairs": {
             "default": "tenant",
@@ -2437,11 +2455,6 @@
           "residence_registration": {
             "default": false,
             "title": "Residence Registration",
-            "type": "boolean"
-          },
-          "sublet_allowed": {
-            "default": false,
-            "title": "Sublet Allowed",
             "type": "boolean"
           },
           "utilities_payer": {
@@ -4106,7 +4119,7 @@
         "type": "object"
       },
       "PayDisplay": {
-        "description": "Як показуємо реквізити до активації: замасковано (FR-PAY-8).",
+        "description": "Як показуємо реквізити до активації: замасковано (FR-PAY-8).\n\n`method` — основний спосіб (перший безготівковий), `methods` — усі дозволені (ADR 0028).",
         "properties": {
           "masked": {
             "anyOf": [
@@ -4119,8 +4132,22 @@
             ],
             "title": "Masked"
           },
+          "masks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Masks",
+            "type": "object"
+          },
           "method": {
             "$ref": "#/components/schemas/PayMethod"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/PayMethod"
+            },
+            "title": "Methods",
+            "type": "array"
           },
           "recipient": {
             "anyOf": [
@@ -4209,6 +4236,13 @@
           },
           "method": {
             "$ref": "#/components/schemas/PayMethod"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/PayMethod"
+            },
+            "title": "Methods",
+            "type": "array"
           },
           "period_month": {
             "format": "date",
@@ -4455,6 +4489,13 @@
           },
           "pay_method": {
             "$ref": "#/components/schemas/PayMethod"
+          },
+          "pay_methods": {
+            "items": {
+              "$ref": "#/components/schemas/PayMethod"
+            },
+            "title": "Pay Methods",
+            "type": "array"
           }
         },
         "required": [
@@ -5765,8 +5806,15 @@
             "type": "integer"
           },
           "rent_due_day": {
-            "title": "Rent Due Day",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Due Day"
           },
           "start_date": {
             "format": "date",
@@ -5780,8 +5828,7 @@
         "required": [
           "start_date",
           "months",
-          "rent_amount",
-          "rent_due_day"
+          "rent_amount"
         ],
         "title": "ProposalIn",
         "type": "object"
@@ -6136,7 +6183,7 @@
         "type": "object"
       },
       "RentOfferIn": {
-        "description": "Умови оренди квартири (ADR 0027): без конкретної дати — її обирають з орендарем.\n\nРеквізити: None при тому самому способі оплати — лишаються збережені (вводити вдруге не треба).",
+        "description": "Умови оренди квартири (ADR 0027): без конкретної дати — її обирають з орендарем.\n\nРеквізити: незаповнені поля лишаються збережені (вводити вдруге не треба).",
         "properties": {
           "available_from": {
             "anyOf": [
@@ -6161,11 +6208,18 @@
             ],
             "title": "Deposit Amount"
           },
-          "months": {
-            "maximum": 35.0,
-            "minimum": 1.0,
-            "title": "Months",
-            "type": "integer"
+          "min_months": {
+            "anyOf": [
+              {
+                "maximum": 35.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Months"
           },
           "pay_details": {
             "anyOf": [
@@ -6178,14 +6232,24 @@
             ]
           },
           "pay_method": {
-            "$ref": "#/components/schemas/PayMethod"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_methods": {
+            "items": {
+              "$ref": "#/components/schemas/PayMethod"
+            },
+            "title": "Pay Methods",
+            "type": "array"
           },
           "rent_amount": {
             "title": "Rent Amount",
-            "type": "integer"
-          },
-          "rent_due_day": {
-            "title": "Rent Due Day",
             "type": "integer"
           },
           "terms": {
@@ -6193,10 +6257,7 @@
           }
         },
         "required": [
-          "months",
-          "rent_amount",
-          "rent_due_day",
-          "pay_method"
+          "rent_amount"
         ],
         "title": "RentOfferIn",
         "type": "object"
@@ -6238,9 +6299,16 @@
             ],
             "title": "Invite Expires At"
           },
-          "months": {
-            "title": "Months",
-            "type": "integer"
+          "min_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Months"
           },
           "pay": {
             "$ref": "#/components/schemas/PayDisplay"
@@ -6254,10 +6322,6 @@
             "title": "Rent Amount",
             "type": "integer"
           },
-          "rent_due_day": {
-            "title": "Rent Due Day",
-            "type": "integer"
-          },
           "terms": {
             "$ref": "#/components/schemas/LeaseTerms"
           },
@@ -6269,9 +6333,8 @@
         },
         "required": [
           "property_id",
-          "months",
+          "min_months",
           "rent_amount",
-          "rent_due_day",
           "deposit_amount",
           "available_from",
           "pay",

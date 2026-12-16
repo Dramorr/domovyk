@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from domovyk.domain.leases import LeaseOrigin, LeaseStatus, MemberRole, PayMethod
+from domovyk.domain.leases import (
+    LeaseOrigin,
+    LeaseStatus,
+    MemberRole,
+    PayMethod,
+    default_due_day,
+)
 from domovyk.domain.properties import UnitKind
 from domovyk.modules.properties.service import PropertyOut
 
@@ -20,14 +26,13 @@ class LeaseTerms(BaseModel):
 
     visits_notice_hours: int = Field(default=24, ge=0, le=168)
     minor_repairs: Literal["tenant", "landlord"] = "tenant"
-    major_repairs: Literal["landlord", "tenant"] = "landlord"
     pets_allowed: bool = False
     utilities_payer: Literal["tenant_direct", "landlord", "included"] = "tenant_direct"
     residence_registration: bool = False
     early_termination_notice_days: int = Field(default=30, ge=0, le=90)
-    dispute_window_days: Literal[1, 3, 5, 7] = 3
-    # Піднайм (суборенда) — лише з письмової згоди власника (ст. 823 ЦКУ); типово заборонено.
-    sublet_allowed: bool = False
+    # Не поля, а сталі пункти (ADR 0028): капремонт — власник, піднайм — лише з письмової
+    # згоди власника (ст. 774, 823 ЦКУ), вікно оскарження оплат — PaymentsConfig.
+    # Старі оренди з цими ключами в jsonb читаються: зайве pydantic ігнорує.
 
 
 AgreementState = Literal["none", "agreed", "proposed", "declined"]
@@ -46,9 +51,16 @@ class ProposalIn(BaseModel):
     start_date: date
     months: int = Field(ge=1, le=35)
     rent_amount: int
-    rent_due_day: int
+    # Не задано — день початку оренди (до 28-го): гроші в день підписання (ADR 0028).
+    rent_due_day: int | None = None
     deposit_amount: int | None = None
     terms: LeaseTerms = Field(default_factory=LeaseTerms)
+
+    @model_validator(mode="after")
+    def _due_day(self) -> Self:
+        if self.rent_due_day is None:
+            self.rent_due_day = default_due_day(self.start_date)
+        return self
 
 
 class ProposalOut(BaseModel):
@@ -82,11 +94,28 @@ class RespondIn(BaseModel):
 
 
 class PayDisplay(BaseModel):
-    """Як показуємо реквізити до активації: замасковано (FR-PAY-8)."""
+    """Як показуємо реквізити до активації: замасковано (FR-PAY-8).
+
+    `method` — основний спосіб (перший безготівковий), `methods` — усі дозволені (ADR 0028).
+    """
 
     method: PayMethod
+    methods: list[PayMethod] = Field(default_factory=list)
     masked: str | None
     recipient: str | None
+    masks: dict[str, str] = Field(default_factory=dict)
+
+
+def _pay_methods(
+    single: PayMethod | None, many: list[PayMethod]
+) -> tuple[PayMethod, list[PayMethod]]:
+    """Кілька способів оплати (ADR 0028): порядок як у PayMethod; основний — безготівковий."""
+    chosen = set(many) | ({single} if single and not many else set())
+    if not chosen:
+        raise ValueError("Обери, як платити")
+    ordered = [m for m in PayMethod if m in chosen]
+    primary = next((m for m in ordered if m is not PayMethod.CASH), PayMethod.CASH)
+    return primary, ordered
 
 
 class PayDetailsIn(BaseModel):
@@ -99,39 +128,56 @@ class PayDetailsIn(BaseModel):
 
 
 class LeaseConditions(BaseModel):
-    """Умови, які власник задає й може змінювати до активації."""
+    """Умови, які власник задає й може змінювати до активації.
+
+    Реквізити: незаповнені поля беруться зі збережених (оренди чи умов квартири).
+    """
 
     start_date: date
     months: int = Field(ge=1, le=35)
     rent_amount: int
-    rent_due_day: int
+    # Не задано — день початку оренди (до 28-го): гроші в день підписання (ADR 0028).
+    rent_due_day: int | None = None
     deposit_amount: int | None = None
-    pay_method: PayMethod
+    pay_method: PayMethod | None = None
+    pay_methods: list[PayMethod] = Field(default_factory=list)
     pay_details: PayDetailsIn | None = None
     terms: LeaseTerms = Field(default_factory=LeaseTerms)
+
+    @model_validator(mode="after")
+    def _normalize(self) -> Self:
+        self.pay_method, self.pay_methods = _pay_methods(self.pay_method, self.pay_methods)
+        if self.rent_due_day is None:
+            self.rent_due_day = default_due_day(self.start_date)
+        return self
 
 
 class RentOfferIn(BaseModel):
     """Умови оренди квартири (ADR 0027): без конкретної дати — її обирають з орендарем.
 
-    Реквізити: None при тому самому способі оплати — лишаються збережені (вводити вдруге не треба).
+    Реквізити: незаповнені поля лишаються збережені (вводити вдруге не треба).
     """
 
-    months: int = Field(ge=1, le=35)
+    # Мінімальний строк; None — «не визначено» (ADR 0028). Строк самої оренди — при домовленості.
+    min_months: int | None = Field(default=None, ge=1, le=35)
     rent_amount: int
-    rent_due_day: int
     deposit_amount: int | None = None
     available_from: date | None = None
-    pay_method: PayMethod
+    pay_method: PayMethod | None = None
+    pay_methods: list[PayMethod] = Field(default_factory=list)
     pay_details: PayDetailsIn | None = None
     terms: LeaseTerms = Field(default_factory=LeaseTerms)
+
+    @model_validator(mode="after")
+    def _normalize(self) -> Self:
+        self.pay_method, self.pay_methods = _pay_methods(self.pay_method, self.pay_methods)
+        return self
 
 
 class RentOfferOut(BaseModel):
     property_id: uuid.UUID
-    months: int
+    min_months: int | None
     rent_amount: int
-    rent_due_day: int
     deposit_amount: int | None
     available_from: date | None
     pay: PayDisplay

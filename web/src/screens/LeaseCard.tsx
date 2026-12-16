@@ -188,7 +188,13 @@ export function LeaseBody({
   const landlordMustAgree =
     l.my_role === "landlord" && l.status === "awaiting_tenant" && !l.proposal && l.agreement.landlord !== "agreed";
   const payText =
-    l.pay.method === "cash" ? k("ls_pay_cash") : `${k(`ls_pay_${l.pay.method}`)} ${l.pay.masked ?? ""} · ${l.pay.recipient ?? ""}`;
+    // Кілька способів (ADR 0028): «на картку **** 1111, готівка · Ірина К.».
+    (l.pay.methods?.length ? l.pay.methods : [l.pay.method])
+      .map((m) => {
+        const mask = l.pay.masks?.[m] ?? (m === l.pay.method ? l.pay.masked : null);
+        return m === "cash" ? k("ls_pay_cash") : `${k(`ls_pay_${m}`)}${mask ? ` ${mask}` : ""}`;
+      })
+      .join(", ") + (l.pay.recipient ? ` · ${l.pay.recipient}` : "");
   const inviteResponsible = () => run(async () => onInvite(await api.newInvite(l.id, "responsible")));
 
   // ---------------------------------------------------------- кроки до активації

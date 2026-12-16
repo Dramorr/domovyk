@@ -121,7 +121,7 @@ async def test_auto_accept_then_confirmed_after_window(
     p = charge.payments[0]
     assert p.status is PaymentStatus.AUTO_ACCEPTED and p.mismatches == []
     assert p.amount == Decimal(18000) and p.receipt_bank == "monobank"
-    assert p.dispute_deadline == clock.now() + timedelta(days=3)
+    assert p.dispute_deadline == clock.now() + timedelta(days=7)  # стале вікно, ADR 0028
     assert charge.status is ChargeStatus.REPORTED
     assert "payment_auto_accepted" in _events(db)
     stored = db.payment.payments[p.id]
@@ -140,7 +140,7 @@ async def test_auto_accept_then_confirmed_after_window(
         )
 
     assert await s.payments.confirm_expired() == 0  # вікно ще триває
-    clock.advance(timedelta(days=3, minutes=1))
+    clock.advance(timedelta(days=7, minutes=1))
     assert await s.payments.confirm_expired() == 1
     charge = await _payment(s, lease_id, charge_id)
     assert charge.payments[0].status is PaymentStatus.CONFIRMED
@@ -233,3 +233,31 @@ def test_auto_accept_and_dispute_texts() -> None:
         )
     )
     assert disputed is not None and "Не надійшло" in disputed.text
+
+
+def test_recipient_any_of_several_requisites() -> None:
+    """ADR 0028: в оренді картка й IBAN — квитанція на будь-який з них підходить."""
+    from domovyk.adapters.receipts.base import ParsedReceipt
+    from domovyk.modules.payments.service import _recipient_ok
+
+    iban = "UA213223130000026007233566001"  # приклад з документації, вигаданий
+    details = {"card": "4111111111111111", "iban": iban, "recipient_name": "Ірина Коваль"}
+
+    def receipt(card: str | None = None, to_iban: str | None = None) -> ParsedReceipt:
+        return ParsedReceipt(
+            bank="monobank",
+            reference="TEST-1",
+            amount=Decimal(1),
+            fee=None,
+            operated_at=datetime(2026, 11, 27, tzinfo=UTC),
+            recipient_card=card,
+            recipient_iban=to_iban,
+            recipient_name="Ірина К.",
+            purpose=None,
+            bank_signed=True,
+        )
+
+    assert _recipient_ok(details, receipt(card="4111********1111"))
+    assert _recipient_ok(details, receipt(to_iban=iban))
+    assert not _recipient_ok(details, receipt(to_iban="UA903052992990004149123456789"))
+    assert not _recipient_ok({"card": "4111111111111111"}, receipt(to_iban=iban))

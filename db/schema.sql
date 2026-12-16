@@ -447,7 +447,7 @@ CREATE TABLE leases (
     rent_due_day        smallint NOT NULL CHECK (rent_due_day BETWEEN 1 AND 28),
     deposit_amount      integer,
     pay_method          pay_method NOT NULL,
-    pay_details         jsonb NOT NULL DEFAULT '{}',  -- лише для показу: {masked, recipient (скорочено)}
+    pay_details         jsonb NOT NULL DEFAULT '{}',  -- лише для показу: {methods, masks, masked, recipient (скорочено)}; ADR 0028
     pay_details_enc     text,                         -- повні реквізити, Fernet (FR-PAY-8)
     terms               jsonb NOT NULL DEFAULT '{}',  -- пункти договору: доступ, ремонти, тварини, КП, реєстрація…
     settings            jsonb NOT NULL DEFAULT '{}',  -- вікно оскарження оплати, нагадування тощо
@@ -534,13 +534,13 @@ CREATE INDEX ix_lease_invites_property ON lease_invites(property_id) WHERE prope
 -- й умови; нова оренда — знімок (підписане не змінюється від нових умов квартири).
 CREATE TABLE rent_offers (
     property_id     uuid PRIMARY KEY REFERENCES properties(id) ON DELETE CASCADE,
-    months          smallint NOT NULL CHECK (months BETWEEN 1 AND 35),   -- правило 6
+    -- Мінімальний строк; NULL — «не визначено» (ADR 0028). Строк оренди — з орендарем.
+    min_months      smallint CHECK (min_months BETWEEN 1 AND 35),   -- правило 6
     rent_amount     integer NOT NULL CHECK (rent_amount > 0),
-    rent_due_day    smallint NOT NULL CHECK (rent_due_day BETWEEN 1 AND 28),
     deposit_amount  integer CHECK (deposit_amount >= 0),
     available_from  date,
-    pay_method      pay_method NOT NULL,
-    pay_details     jsonb NOT NULL DEFAULT '{}',   -- лише маска й скорочене ім'я
+    pay_method      pay_method NOT NULL,           -- основний; усі дозволені — pay_details.methods
+    pay_details     jsonb NOT NULL DEFAULT '{}',   -- способи, маски й скорочене ім'я
     pay_details_enc text,                          -- повні реквізити, Fernet (FR-PAY-8)
     terms           jsonb NOT NULL DEFAULT '{}',
     updated_at      timestamptz NOT NULL DEFAULT now()

@@ -258,10 +258,9 @@ async def test_rent_offer_and_property_invite_db(services: Services, engine: Asy
     s = services
     data = await _setup(s, engine)
     offer = RentOfferIn(
-        months=11,
+        min_months=11,
         rent_amount=15000,
-        rent_due_day=5,
-        pay_method=PayMethod.CARD,
+        pay_methods=[PayMethod.CARD, PayMethod.CASH],
         pay_details=PayDetailsIn(card="4111111111111111", recipient_name="Тарас Шевченко"),
     )
     await s.leases.save_rent_offer(OWNER, data.property_id, offer)
@@ -294,5 +293,5 @@ async def test_rent_offer_and_property_invite_db(services: Services, engine: Asy
         await conn.rollback()
         # Строк у умовах квартири понад 35 місяців — CHECK у БД (правило 6).
         with pytest.raises(IntegrityError):
-            await conn.execute(text("UPDATE rent_offers SET months = 36"))
+            await conn.execute(text("UPDATE rent_offers SET min_months = 36"))
         await conn.rollback()

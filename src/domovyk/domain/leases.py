@@ -124,6 +124,11 @@ def add_months(start: date, months: int) -> date:
     return date(year, month, day)
 
 
+def default_due_day(start: date) -> int:
+    """День оплати за замовчуванням — день початку оренди, не пізніше 28-го (ADR 0028)."""
+    return min(start.day, DUE_DAY_MAX)
+
+
 def end_for_term(start: date, months: int) -> date:
     """Остання дата оренди на N місяців: 1.12.2026 + 11 міс → 31.10.2027."""
     if not 1 <= months <= MAX_TERM_MONTHS:

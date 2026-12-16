@@ -216,7 +216,17 @@ function useNativeBack(onBack?: () => void): boolean {
   return !!button;
 }
 
-export function Header({ onBack, title, actions }: { onBack?: () => void; title?: string; actions?: ReactNode }) {
+export function Header({
+  onBack,
+  title,
+  subtitle,
+  actions,
+}: {
+  onBack?: () => void;
+  title?: string;
+  subtitle?: string;
+  actions?: ReactNode;
+}) {
   const nav = useContext(NavContext);
   const [menu, setMenu] = useState(false);
   const art = useArt();
@@ -238,7 +248,16 @@ export function Header({ onBack, title, actions }: { onBack?: () => void; title?
       ) : (
         !onBack && logo
       )}
-      {title ? <span className="appbar-title">{title}</span> : <span className="brand">Домовик</span>}
+      {title && subtitle ? (
+        <span className="appbar-titles">
+          <span className="appbar-title">{title}</span>
+          <span className="appbar-sub">{subtitle}</span>
+        </span>
+      ) : title ? (
+        <span className="appbar-title">{title}</span>
+      ) : (
+        <span className="brand">Домовик</span>
+      )}
       {/* Дії сторінки (дзвіночок сповіщень тощо) — праворуч, перед меню. */}
       {(actions || nav) && (
         <span className="appbar-actions">
@@ -331,6 +350,7 @@ export function Screen({
   children,
   onBack,
   title,
+  subtitle,
   actions,
   tabs,
   center = false,
@@ -339,6 +359,8 @@ export function Screen({
   onBack?: () => void;
   /** Заголовок у верхній панелі (на внутрішніх екранах). */
   title?: string;
+  /** Другий рядок під заголовком (адреса, яку редагуємо). */
+  subtitle?: string;
   /** Іконки-дії сторінки в шапці. */
   actions?: ReactNode;
   /** Розділи сторінки в нижній панелі. */
@@ -349,7 +371,7 @@ export function Screen({
   const withTabs = !!tabs && tabs.length > 1;
   return (
     <div className={`app${withTabs ? " with-tabs" : ""}`}>
-      <Header onBack={onBack} title={title} actions={actions} />
+      <Header onBack={onBack} title={title} subtitle={subtitle} actions={actions} />
       <main className={`screen${center ? " center" : ""}`}>{children}</main>
       {withTabs && <PageTabs tabs={tabs} />}
     </div>

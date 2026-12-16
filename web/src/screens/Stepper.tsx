@@ -43,6 +43,7 @@ export function Stepper({
   onGo,
   onExit,
   title,
+  subtitle,
   error,
   open = false,
 }: {
@@ -51,6 +52,8 @@ export function Stepper({
   onGo: (index: number) => void;
   onExit: () => void;
   title?: string;
+  /** Під назвою у верхній панелі — що саме редагуємо (адреса). Панель закріплена. */
+  subtitle?: string;
   error?: string | null;
   /** Усі кроки вже заповнені (зміна наявного): крапками й свайпом можна йти куди завгодно. */
   open?: boolean;
@@ -80,7 +83,7 @@ export function Stepper({
   if (!step) return null;
   const action = step.action;
   return (
-    <Screen onBack={back} title={title}>
+    <Screen onBack={back} title={title} subtitle={subtitle}>
       <div className="intro stepper" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <div
           className="intro-viewport"

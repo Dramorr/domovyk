@@ -78,9 +78,8 @@ class RentOfferRecord:
     """Умови оренди квартири (ADR 0027)."""
 
     property_id: uuid.UUID
-    months: int
+    min_months: int | None
     rent_amount: int
-    rent_due_day: int
     deposit_amount: int | None
     available_from: date | None
     pay_method: PayMethod
@@ -201,9 +200,8 @@ def _invite(r: LeaseInviteRow) -> InviteRecord:
 def _offer(r: RentOfferRow) -> RentOfferRecord:
     return RentOfferRecord(
         property_id=r.property_id,
-        months=r.months,
+        min_months=r.min_months,
         rent_amount=r.rent_amount,
-        rent_due_day=r.rent_due_day,
         deposit_amount=r.deposit_amount,
         available_from=r.available_from,
         pay_method=r.pay_method,
@@ -470,9 +468,8 @@ class SqlLeasesRepository:
 
     async def save_rent_offer(self, offer: RentOfferRecord) -> None:
         values = {
-            "months": offer.months,
+            "min_months": offer.min_months,
             "rent_amount": offer.rent_amount,
-            "rent_due_day": offer.rent_due_day,
             "deposit_amount": offer.deposit_amount,
             "available_from": offer.available_from,
             "pay_method": offer.pay_method,
