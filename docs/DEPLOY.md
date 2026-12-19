@@ -51,6 +51,8 @@ domovyk-db (Postgres + PostGIS), domovyk-redis — лише у внутрішн�
 
 Адреса API вшивається в Mini App під час збірки: змінна репозиторію GitHub `API_URL` = `https://<піддомен>`, потім Actions → **pages** → Run workflow.
 
+Після зміни `API_URL` Mini App може казати «Немає зв'язку із сервером», хоча `/health` відповідає: Telegram показує закешовану збірку зі старою адресою. Допомагає очистити кеш Telegram.
+
 ## Оновлення коду: автодеплой
 
 Cron раз на 2 хв запускає [deploy/autodeploy.sh](../deploy/autodeploy.sh). Є новий коміт у `main`:
