@@ -9,7 +9,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
 import { Chip, errorReason, errorText, Fold, MascotTip, Sheet, SheetHead } from "../ui";
-import { Chips } from "./Leases";
+import { OneOf } from "../choice";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
@@ -173,11 +173,11 @@ function AddSlotSheet({
           </div>
           <div className="field">
             {t("sh_minutes")}
-            <Chips<number> value={minutes} options={DURATIONS} label={(m) => k("sh_minutes_n", { n: String(m) })} onChange={setMinutes} />
+            <OneOf<number> name={t("sh_minutes")} value={minutes} options={DURATIONS} label={(m) => k("sh_minutes_n", { n: String(m) })} onChange={setMinutes} />
           </div>
           <div className="field">
             {t("sh_capacity")}
-            <Chips<number> value={capacity} options={CAPACITIES} label={(n) => String(n)} onChange={setCapacity} />
+            <OneOf<number> name={t("sh_capacity")} value={capacity} options={CAPACITIES} label={(n) => String(n)} onChange={setCapacity} />
           </div>
           <p className="hint small">{capacity > 1 ? t("sh_group_hint") : t("sh_single_hint")}</p>
           {error && <p className="error">{error}</p>}

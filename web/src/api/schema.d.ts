@@ -2012,6 +2012,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/streets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suggest Streets */
+        get: operations["suggest_streets_api_v1_streets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{user_id}/avatar": {
         parameters: {
             query?: never;
@@ -2193,6 +2210,8 @@ export interface components {
             status: components["schemas"]["ApplicationStatus"];
             /** Unread */
             unread: number;
+            /** Viewed */
+            viewed: boolean;
         };
         /**
          * ApplicationIn
@@ -2237,6 +2256,8 @@ export interface components {
             status: components["schemas"]["ApplicationStatus"];
             /** Unread */
             unread: number;
+            /** Viewed */
+            viewed: boolean;
         };
         /**
          * ApplicationStatus
@@ -2997,6 +3018,7 @@ export interface components {
              * @enum {string}
              */
             minor_repairs: "tenant" | "landlord";
+            pets?: components["schemas"]["PetsPolicy"] | null;
             /**
              * Pets Allowed
              * @default false
@@ -4157,8 +4179,11 @@ export interface components {
         RentOfferIn: {
             /** Available From */
             available_from?: string | null;
+            children?: components["schemas"]["ChildrenPolicy"] | null;
             /** Deposit Amount */
             deposit_amount?: number | null;
+            /** Max Occupants */
+            max_occupants?: number | null;
             /** Min Months */
             min_months?: number | null;
             pay_details?: components["schemas"]["PayDetailsIn"] | null;
@@ -4167,6 +4192,7 @@ export interface components {
             pay_methods?: components["schemas"]["PayMethod"][];
             /** Rent Amount */
             rent_amount: number;
+            smoking?: components["schemas"]["SmokingPolicy"] | null;
             terms?: components["schemas"]["LeaseTerms"];
         };
         /** RentOfferOut */
@@ -9631,6 +9657,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_streets_api_v1_streets_get: {
+        parameters: {
+            query: {
+                q: string;
+                city?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
             };
             /** @description Validation Error */
             422: {

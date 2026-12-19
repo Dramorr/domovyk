@@ -16,6 +16,7 @@ from domovyk.adapters.receipts.pdf import PdfReceiptReader
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
 from domovyk.adapters.storage.encrypted import EncryptedFileStorage
 from domovyk.adapters.storage.local import LocalFileStorage
+from domovyk.adapters.streets.bundled import BundledStreets
 from domovyk.config import Settings
 from domovyk.core.clock import Clock, system_clock
 from domovyk.core.crypto import Cipher
@@ -175,6 +176,7 @@ class Container:
             properties_config(settings),
             notifier=self.notifier,
             images=images,
+            streets=BundledStreets(),
         )
         users.set_city_check(properties.has_city)
         chat = ChatService(SqlChatRepository)

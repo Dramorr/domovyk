@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 
+import { Option } from "../choice";
 import { Icon } from "../icons";
 import { t, type TextKey } from "../i18n";
 import { formatMoneyInput, MoneyInput } from "../money";
@@ -16,7 +17,6 @@ import {
   GROUP_TITLE,
   hasOther,
   isCounter,
-  isWideList,
   OTHER_MAX,
   unitOf,
   type FieldSpec,
@@ -91,45 +91,33 @@ export function Answer({
     case "choice":
       return (
         <div className="pq-options" role="radiogroup" aria-label={label(`pf_${spec.key}`)}>
-          {spec.options.map((o) => {
-            const on = value === o;
-            return (
-              <button
-                key={o}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                className={`pq-option${on ? " on" : ""}`}
-                onClick={() => onChange(on ? null : o)}
-              >
-                <OptionIcon field={spec.key} option={o} />
-                <span className="pq-option-text">{label(`pf_${spec.key}__${o}`)}</span>
-                <span className="pq-radio" aria-hidden />
-              </button>
-            );
-          })}
+          {spec.options.map((o) => (
+            <Option
+              key={o}
+              kind="one"
+              on={value === o}
+              icon={<OptionIcon field={spec.key} option={o} />}
+              onClick={() => onChange(value === o ? null : o)}
+            >
+              {label(`pf_${spec.key}__${o}`)}
+            </Option>
+          ))}
         </div>
       );
     case "bool":
       return (
         <div className="pq-options pq-two" role="radiogroup" aria-label={label(`pf_${spec.key}`)}>
-          {([true, false] as const).map((b) => {
-            const on = value === b;
-            return (
-              <button
-                key={String(b)}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                className={`pq-option${on ? " on" : ""}`}
-                onClick={() => onChange(on ? null : b)}
-              >
-                <OptionIcon field="bool" option={String(b)} />
-                <span className="pq-option-text">{b ? t("pf_yes") : t("pf_no")}</span>
-                <span className="pq-radio" aria-hidden />
-              </button>
-            );
-          })}
+          {([true, false] as const).map((b) => (
+            <Option
+              key={String(b)}
+              kind="one"
+              on={value === b}
+              icon={<OptionIcon field="bool" option={String(b)} />}
+              onClick={() => onChange(value === b ? null : b)}
+            >
+              {b ? t("pf_yes") : t("pf_no")}
+            </Option>
+          ))}
         </div>
       );
     case "multi": {
@@ -140,31 +128,27 @@ export function Answer({
         onChange(base.includes(o) ? base.filter((x) => x !== o) : [...base, o]);
       };
       return (
-        <div className={`pq-options${isWideList(spec) ? " pq-wide" : ""}`} aria-label={label(`pf_${spec.key}`)}>
-          {spec.options.map((o) => {
-            const on = !!selected?.includes(o);
-            return (
-              <button key={o} type="button" aria-pressed={on} className={`pq-option${on ? " on" : ""}`} onClick={() => toggle(o)}>
-                <OptionIcon field={spec.key} option={o} />
-                <span className="pq-option-text">{label(`pf_${spec.key}__${o}`)}</span>
-                <span className="pq-check" aria-hidden>
-                  {on && <Icon name="check" size={16} />}
-                </span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            aria-pressed={none}
-            className={`pq-option pq-none${none ? " on" : ""}`}
+        <div className="pq-options" role="group" aria-label={label(`pf_${spec.key}`)}>
+          {spec.options.map((o) => (
+            <Option
+              key={o}
+              kind="many"
+              on={!!selected?.includes(o)}
+              icon={<OptionIcon field={spec.key} option={o} />}
+              onClick={() => toggle(o)}
+            >
+              {label(`pf_${spec.key}__${o}`)}
+            </Option>
+          ))}
+          <Option
+            kind="many"
+            on={none}
+            className="pq-none"
+            icon={<OptionIcon field="none" option="none" />}
             onClick={() => onChange(none ? null : [])}
           >
-            <OptionIcon field="none" option="none" />
-            <span className="pq-option-text">{t("pf_none_of_these")}</span>
-            <span className="pq-check" aria-hidden>
-              {none && <Icon name="check" size={16} />}
-            </span>
-          </button>
+            {t("pf_none_of_these")}
+          </Option>
         </div>
       );
     }
@@ -310,6 +294,28 @@ function stepsOf(section: SectionSpec): FieldSpec[][] {
   return steps;
 }
 
+/** Два вигляди розділу: по одному питанню чи всі списком. */
+function ViewToggle({ steps, onChange }: { steps: boolean; onChange: () => void }) {
+  return (
+    <div className="view-toggle" role="radiogroup" aria-label={t("pf_view")}>
+      {([true, false] as const).map((mode) => (
+        <button
+          key={String(mode)}
+          type="button"
+          role="radio"
+          aria-checked={steps === mode}
+          aria-label={t(mode ? "pf_by_step" : "pf_as_list")}
+          title={t(mode ? "pf_by_step" : "pf_as_list")}
+          className={steps === mode ? "active" : ""}
+          onClick={() => steps !== mode && onChange()}
+        >
+          <Icon name={mode ? "card" : "list"} size={18} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Покроково: одне питання за раз, для першого заповнення розділу. */
 function Steps({
   section,
@@ -343,9 +349,7 @@ function Steps({
     <div className="pq-steps">
       <div className="pq-steps-top">
         <span>{t("pf_step", { n: String(i + 1), total: String(steps.length) })}</span>
-        <button type="button" className="link small" onClick={onDone}>
-          {t("pf_as_list")}
-        </button>
+        <ViewToggle steps onChange={onDone} />
       </div>
       <div className="pq-progress" aria-hidden>
         <span style={{ width: `${(100 * (i + 1)) / steps.length}%` }} />
@@ -486,11 +490,7 @@ export function SectionQuestions({
     <>
       <div className="pq-head">
         <span className="hint small">{t("pf_section_progress", { n: String(done), total: String(section.fields.length) })}</span>
-        {done < section.fields.length && (
-          <button type="button" className="link small" onClick={() => setSteps(true)}>
-            {t("pf_by_step")}
-          </button>
-        )}
+        <ViewToggle steps={false} onChange={() => setSteps(true)} />
       </div>
       <Summary section={section} values={values} important={important} onChange={onChange} />
     </>

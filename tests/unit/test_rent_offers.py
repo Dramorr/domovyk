@@ -27,7 +27,7 @@ from domovyk.modules.leases.schemas import (
     PayDetailsIn,
     RentOfferIn,
 )
-from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
+from domovyk.modules.properties.schemas import AddressIn, PropertyCreate, PropertyDetails
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 
 OWNER, TENANT, STRANGER = 52, 53, 54
@@ -365,3 +365,28 @@ async def test_several_pay_methods(env: tuple[Services, FakeDb]) -> None:
         OWNER, pid, _offer(pay_method=PayMethod.CASH, pay_details=None)
     )
     assert db.lease.offers[pid].pay_details_enc is None and out.pay.masks == {}
+
+
+# ---------------------------------------------------- правила проживання (ADR 0033)
+
+
+async def test_offer_rules_land_on_the_property(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid = await _flat(s, db)
+    terms = LeaseTerms(pets="cats", residence_registration=True)  # type: ignore[arg-type]
+    assert terms.pets_allowed
+    out = await s.leases.save_rent_offer(
+        OWNER, pid, _offer(terms=terms, children="yes", smoking="balcony", max_occupants=3)
+    )
+    assert out.terms.pets == "cats"
+    d = (await s.properties.get_mine(OWNER, pid)).details
+    assert (d.pets, d.children, d.smoking, d.max_occupants) == ("cats", "yes", "balcony", 3)
+    assert d.residence_registration is True
+    # Анкета правил не затирає, навіть якщо прийшла зі старими.
+    await s.properties.update_profile(OWNER, pid, PropertyDetails(heating="central", pets="no"))  # type: ignore[arg-type]
+    d = (await s.properties.get_mine(OWNER, pid)).details
+    assert (d.heating, d.pets, d.smoking) == ("central", "cats", "balcony")
+    # Не передали — лишається; передали порожнє — стирається.
+    await s.leases.save_rent_offer(OWNER, pid, _offer(pay_details=None, smoking=None))
+    d = (await s.properties.get_mine(OWNER, pid)).details
+    assert (d.pets, d.children, d.smoking) == ("cats", "yes", None)

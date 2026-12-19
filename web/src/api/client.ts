@@ -201,6 +201,8 @@ export const api = {
 
   // Об'єкти (M2)
   cities: () => request<City[]>("GET", "/api/v1/cities"),
+  streets: (q: string, city?: string) =>
+    request<string[]>("GET", `/api/v1/streets?q=${encodeURIComponent(q)}${city ? `&city=${encodeURIComponent(city)}` : ""}`),
   searchAddress: (q: string, city?: string) =>
     request<AddressCandidate[]>(
       "GET",

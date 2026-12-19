@@ -18,6 +18,7 @@ from domovyk.adapters.geocoder.base import Geocoder, GeocoderError
 from domovyk.adapters.images.base import ImageProcessor, ImageRejected
 from domovyk.adapters.notifier.base import Notifier, NotifierError, try_delete_message
 from domovyk.adapters.storage.base import FileStorage
+from domovyk.adapters.streets.base import StreetDirectory
 from domovyk.core.clock import Clock
 from domovyk.core.errors import (
     Conflict,
@@ -68,6 +69,7 @@ from domovyk.modules.properties.repository import (
 )
 from domovyk.modules.properties.schemas import (
     OTHER_TEXT_FIELDS,
+    RULE_KEYS,
     AddressCandidate,
     CityOut,
     CompletenessOut,
@@ -78,6 +80,7 @@ from domovyk.modules.properties.schemas import (
     PropertyCreate,
     PropertyDetails,
     PropertyOut,
+    PropertyRules,
     PropertyUpdate,
     QueueItem,
     RoomIn,
@@ -97,6 +100,7 @@ __all__ = [
     "PropertyCreate",
     "PropertyDetails",
     "PropertyOut",
+    "PropertyRules",
     "PropertyUpdate",
     "QueueItem",
     "RoomIn",
@@ -151,6 +155,7 @@ class PropertiesService:
         config: PropertiesConfig,
         notifier: Notifier | None = None,
         images: ImageProcessor | None = None,
+        streets: StreetDirectory | None = None,
     ) -> None:
         self._tx = tx
         self._repo = repo
@@ -164,6 +169,7 @@ class PropertiesService:
         self._config = config
         self._notifier = notifier
         self._images = images
+        self._streets = streets
         self._release: Callable[[PropertyOut], Awaitable[bool]] | None = None
         self._listing_guard: Callable[[PropertyOut], Awaitable[None]] | None = None
 
@@ -191,6 +197,16 @@ class PropertiesService:
         if city is None or city.status != "active":
             raise InvalidInput("У цьому місті Домовик поки не працює", field="city")
         return city
+
+    async def suggest_streets(
+        self, telegram_uid: int, query: str, city_code: str | None = None
+    ) -> list[str]:
+        """PRP-NEW: підказки вулиць під час набору — зі свого довідника, без геокодера."""
+        await self.require_owner_account(telegram_uid)
+        city = await self._active_city(city_code)
+        if self._streets is None or len(query.strip()) < QUERY_MIN:
+            return []
+        return self._streets.suggest(query, city_code=city.code)
 
     async def search_address(
         self, telegram_uid: int, query: str, city_code: str | None = None
@@ -345,10 +361,26 @@ class PropertiesService:
             repo = self._repo(tx)
             prop = await self._owned(repo, property_id, user.id)
             _check_profile(prop, details)
-            data = details.model_dump(mode="json", exclude_none=True)
+            data = details.model_dump(mode="json", exclude_none=True, exclude=set(RULE_KEYS))
+            # Правила проживання змінюють умови оренди, не анкета: лишаємо збережені.
+            data |= _rules_of(prop)
             data["v"] = PROFILE_VERSION
             await repo.set_profile(property_id, data)
             return await self._must_get(repo, property_id)
+
+    async def set_rules(
+        self, telegram_uid: int, property_id: uuid.UUID, rules: PropertyRules
+    ) -> None:
+        """Правила проживання з умов оренди (ADR 0033). Чого не передали — лишається."""
+        user = await self._users.require_active(telegram_uid)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            prop = await self._owned(repo, property_id, user.id)
+            data = prop.details.model_dump(mode="json", exclude_none=True)
+            data |= rules.model_dump(mode="json", exclude_unset=True)
+            data = {k: v for k, v in data.items() if v is not None}
+            data["v"] = PROFILE_VERSION
+            await repo.set_profile(property_id, data)
 
     async def get_mine(self, telegram_uid: int, property_id: uuid.UUID) -> PropertyOut:
         user = await self._users.require_active(telegram_uid)
@@ -1172,6 +1204,10 @@ class PropertiesService:
             log.exception("Не вдалося видалити файл зі сховища")
             return False
         return True
+
+
+def _rules_of(prop: PropertyOut) -> dict[str, object]:
+    return prop.details.model_dump(mode="json", exclude_none=True, include=set(RULE_KEYS))
 
 
 def _check_profile(prop: PropertyOut, d: PropertyDetails) -> None:

@@ -389,6 +389,14 @@ def create_app(
     async def list_cities(auth: Auth) -> list[CityOut]:
         return await svc.properties.cities()
 
+    @app.get("/api/v1/streets")
+    async def suggest_streets(
+        auth: Auth,
+        q: Annotated[str, Query(max_length=120)],
+        city: Annotated[str | None, Query(max_length=32)] = None,
+    ) -> list[str]:
+        return await svc.properties.suggest_streets(auth.user.id, q, city)
+
     @app.get("/api/v1/addresses")
     async def search_addresses(
         auth: Auth,

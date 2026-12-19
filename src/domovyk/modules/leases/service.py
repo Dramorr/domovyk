@@ -92,7 +92,12 @@ from domovyk.modules.notifications.service import (
     NotificationsService,
     NotificationType,
 )
-from domovyk.modules.properties.service import PhotoOut, PropertiesService, PropertyOut
+from domovyk.modules.properties.service import (
+    PhotoOut,
+    PropertiesService,
+    PropertyOut,
+    PropertyRules,
+)
 from domovyk.modules.users.service import UserOut, UsersService
 
 __all__ = [
@@ -715,6 +720,9 @@ class LeasesService:
         today = to_kyiv(self._clock.now()).date()
         available = clean_available_from(data.available_from, today)
         now = self._clock.now()
+        rules = data.model_dump(
+            include={"children", "smoking", "max_occupants"}, exclude_unset=True
+        ) | _term_rules(data.terms)
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             old = await repo.rent_offer(prop.id)
@@ -739,6 +747,7 @@ class LeasesService:
             invite = await repo.pending_property_invite(prop.id, now)
         if saved is None:
             raise NotFound("Умови не збереглися")
+        await self._properties.set_rules(telegram_uid, prop.id, PropertyRules(**rules))
         out = _offer_out(saved, invite)
         if self._offer_hook is not None:
             await self._offer_hook([u.id for u in prop.units], out)
@@ -772,6 +781,11 @@ class LeasesService:
             saved = await repo.rent_offer(ctx.prop.id)
         if saved is None:
             raise NotFound("Умови не збереглися")
+        await self._properties.set_rules(
+            telegram_uid,
+            ctx.prop.id,
+            PropertyRules(**_term_rules(LeaseTerms.model_validate(saved.terms))),
+        )
         out = _offer_out(saved)
         if self._offer_hook is not None:
             await self._offer_hook([u.id for u in ctx.prop.units], out)
@@ -1548,6 +1562,14 @@ def _pay_display(method: PayMethod, details: dict[str, Any]) -> PayDisplay:
         recipient=details.get("recipient"),
         masks=masks,
     )
+
+
+def _term_rules(terms: LeaseTerms) -> dict[str, Any]:
+    """Пункти договору, які орендар бачить і шукає в оголошенні (ADR 0033)."""
+    rules: dict[str, Any] = {"residence_registration": terms.residence_registration}
+    if terms.pets is not None:
+        rules["pets"] = terms.pets
+    return rules
 
 
 def _offer_out(offer: RentOfferRecord, invite: InviteRecord | None = None) -> RentOfferOut:

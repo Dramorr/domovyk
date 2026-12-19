@@ -289,7 +289,6 @@ class Section(StrEnum):
     UTILITIES = "utilities"
     BLACKOUT = "blackout"
     EQUIPMENT = "equipment"
-    RULES = "rules"
 
 
 @dataclass(frozen=True)
@@ -339,12 +338,6 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("appliances", Section.EQUIPMENT, 3),
     FieldWeight("comfort", Section.EQUIPMENT, 2),
     FieldWeight("accessibility", Section.EQUIPMENT, 1),
-    # правила
-    FieldWeight("pets", Section.RULES, 3, important=True),
-    FieldWeight("children", Section.RULES, 2, important=True),
-    FieldWeight("smoking", Section.RULES, 1),
-    FieldWeight("max_occupants", Section.RULES, 2),
-    FieldWeight("residence_registration", Section.RULES, 2, important=True),
 )
 FIELD_KEYS = frozenset(f.key for f in FIELDS)
 DESCRIPTION_MIN = 80  # опис коротший — не рахується: «здам квартиру» нічого не каже

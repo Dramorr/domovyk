@@ -356,6 +356,13 @@ export function ContractBlock({
               )}
             </>
           )}
+          {/* Роздрукували й підписали ручкою: той самий PDF, уже з підписами. */}
+          {s.can_upload_external && c.source === "generated" && (
+            <label className={`button ghost file-button${busy ? " disabled" : ""}`}>
+              {t("ct_have_contract")}
+              <input type="file" accept="application/pdf,.pdf" hidden onChange={onExternal} />
+            </label>
+          )}
           {!s.can_sign && other && !other.signature && <p className="hint small">{t("ct_wait_other", { name: other.display_name })}</p>}
         </>
       )}

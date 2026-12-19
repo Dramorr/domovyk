@@ -26,8 +26,13 @@ const TONE: Record<Application["status"], Tone> = {
   lease_created: "ok",
 };
 
-export function ApplicationChip({ status }: { status: Application["status"] }) {
-  return <Chip tone={TONE[status]}>{k(`ap_status_${status}`)}</Chip>;
+/** Поки власник не відкрив заявку: орендарю — «Не переглянуто», власнику — «Нова». */
+export function ApplicationChip({ item }: { item: Pick<Application, "status" | "viewed" | "my_role"> }) {
+  if (item.status === "pending" && !item.viewed) {
+    const mine = item.my_role === "tenant";
+    return <Chip tone={mine ? "neutral" : "warn"}>{k(mine ? "ap_status_unseen" : "ap_status_new")}</Chip>;
+  }
+  return <Chip tone={TONE[item.status]}>{k(`ap_status_${item.status}`)}</Chip>;
 }
 
 /** +380670000001 → +380 67 000 00 01 */
@@ -102,8 +107,6 @@ export function ApplySheet({
           onChange={(e) => setText(e.target.value)}
         />
       </label>
-      <p className="hint small">{t("ap_new_contacts_later")}</p>
-      <MascotTip tone="calm">{t("src_no_money")}</MascotTip>
       {error && <p className="error">{error}</p>}
       <button className="button" disabled={busy} onClick={send}>
         <Icon name="send" size={20} />
@@ -144,7 +147,7 @@ function ApplicationRow({ item, onOpen }: { item: Application; onOpen: () => voi
         </span>
         <span className="result-line hint">{k("ap_sent_at", { date: formatDate(item.created_at) })}</span>
         <span className="result-meta">
-          <ApplicationChip status={item.status} />
+          <ApplicationChip item={item} />
         </span>
       </span>
     </button>
@@ -291,7 +294,7 @@ export function ApplicationScreen({
       <section className="card">
         <div className="stat">
           <h2 style={{ margin: 0, flex: 1 }}>{t("ap_status")}</h2>
-          <ApplicationChip status={card.status} />
+          <ApplicationChip item={card} />
         </div>
         <p className="hint small">{statusHint}</p>
         {card.can_approve && (

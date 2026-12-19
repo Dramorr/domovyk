@@ -7,7 +7,7 @@ import { api, ApiFailure, type ListingState, type ListingStatus, type Property, 
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
-import { Chip, errorCode, errorText, formatAddress, formatDate, MascotTip, Screen } from "../ui";
+import { Chip, errorCode, errorText, formatAddress, formatDate, Screen } from "../ui";
 import { IncomingApplications } from "./Applications";
 import { OfferSummary } from "./Leases";
 import { ShowingsBlock } from "./Showings";
@@ -249,7 +249,6 @@ export function ListingScreen({
       )}
 
       {!editing && error && <p className="error">{error}</p>}
-      <MascotTip tone="calm">{t("lst_tip")}</MascotTip>
     </>
   );
   return embedded ? content : <Screen onBack={onBack}>{content}</Screen>;

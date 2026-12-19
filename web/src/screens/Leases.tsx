@@ -25,6 +25,9 @@ import { confirm, openTelegramLink, type WebApp } from "../telegram";
 import { useHelper } from "../helper";
 import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, PathSteps, Screen, toast } from "../ui";
 import { MoneyInput } from "../money";
+import { ManyOf, OneOf } from "../choice";
+import { RULE_FIELDS } from "../profileSpec";
+import { Answer, type Values } from "./ProfileQuestions";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -69,10 +72,10 @@ export async function shareLink(webApp: WebApp | null, link: string): Promise<vo
 }
 
 /** Умови оренди коротко: ціна жирним і рядок «депозит 16 000 ₴ · на 11 міс · комуналка окремо». */
-export function OfferSummary({ offer: o }: { offer: RentOffer }) {
+export function OfferSummary({ offer: o, price = true }: { offer: RentOffer; price?: boolean }) {
   return (
     <>
-      <p className="row-title">{t("ls_rent_month", { rent: money(o.rent_amount) })}</p>
+      {price && <p className="row-title">{t("ls_rent_month", { rent: money(o.rent_amount) })}</p>}
       <p className="hint small">{offerLine(o)}</p>
     </>
   );
@@ -338,7 +341,7 @@ function blankForm(start: string, rent = ""): Form {
     unitId: null,
     start,
     months: 6,
-    minMonths: null,
+    minMonths: 1,
     rent,
     dueDay: null,
     deposit: rent,
@@ -380,66 +383,6 @@ function fromOffer(o: RentOffer, start: string): Form {
     methods: payMethods(o.pay),
     terms: { ...DEFAULT_TERMS, ...o.terms },
   };
-}
-
-export function Chips<T extends string | number | boolean>({
-  value,
-  options,
-  label,
-  onChange,
-}: {
-  value: T;
-  options: T[];
-  label: (v: T) => string;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="chips">
-      {options.map((o) => (
-        <button
-          key={String(o)}
-          type="button"
-          className={`chip${value === o ? " active" : ""}`}
-          aria-pressed={value === o}
-          onClick={() => onChange(o)}
-        >
-          {label(o)}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** Перемикач в один рядок для коротких варіантів (дні, місяці, так/ні). */
-function Segmented<T extends string | number | boolean>({
-  value,
-  options,
-  label,
-  onChange,
-  name,
-}: {
-  value: T;
-  options: T[];
-  label: (v: T) => string;
-  onChange: (v: T) => void;
-  name: string;
-}) {
-  return (
-    <div className="segmented" role="radiogroup" aria-label={name}>
-      {options.map((o) => (
-        <button
-          key={String(o)}
-          type="button"
-          role="radio"
-          aria-checked={value === o}
-          className={value === o ? "active" : ""}
-          onClick={() => onChange(o)}
-        >
-          {label(o)}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 const MONTHS = [6, 11, 12, 24, 35];
@@ -484,7 +427,7 @@ export function LeaseForm({
   initialRent?: number;
 }) {
   const today = isoDate(new Date());
-  const [f, setF] = useState<Form>(() => {
+  function initial(): Form {
     if (lease) return fromLease(lease);
     if (offerMode) {
       // «Вільна з» — за замовчуванням сьогодні: минула чи порожня дата означає «вже вільна».
@@ -494,6 +437,14 @@ export function LeaseForm({
     const next = firstOfNextMonth();
     if (offer) return fromOffer(offer, offer.available_from && offer.available_from > next ? offer.available_from : next);
     return blankForm(next, initialRent ? String(initialRent) : "");
+  }
+  const [f, setF] = useState<Form>(() => {
+    const form = initial();
+    // Старі умови не знають, кого саме можна: відповідь лежить в об'єкті (ADR 0033).
+    const d = property?.details;
+    if (lease || form.terms.pets || !d) return form;
+    const registration = offer ? form.terms.residence_registration : d.residence_registration === true;
+    return { ...form, terms: { ...form.terms, pets: d.pets ?? null, residence_registration: registration } };
   });
   // Зміна наявного відкривається з підсумку: олівцем — у потрібний розділ.
   const [at, setAt] = useState(lease || (offerMode && offer) ? 3 : 0);
@@ -502,6 +453,21 @@ export function LeaseForm({
   // Незавершені оренди цього об'єкта: другу на те саме не створити (сервер відповість 409).
   const [taken, setTaken] = useState<LeaseSummary[]>([]);
   const set = (patch: Partial<Form>) => setF((s) => ({ ...s, ...patch }));
+  // Правила квартири, яких немає в договорі; тварини й реєстрація живуть у f.terms.
+  const [rules, setRules] = useState<Values>(() => {
+    const d = (property?.details ?? {}) as Values;
+    return { children: d.children ?? null, smoking: d.smoking ?? null, max_occupants: d.max_occupants ?? null };
+  });
+  const ruleValue = (key: string): unknown => {
+    if (key === "pets") return f.terms.pets ?? (lease ? (f.terms.pets_allowed ? "any" : "no") : null);
+    if (key === "residence_registration") return f.terms.residence_registration;
+    return rules[key];
+  };
+  const setRule = (key: string, v: unknown) => {
+    if (key === "pets") term({ pets: v as LeaseTerms["pets"], ...(v === null ? { pets_allowed: false } : {}) });
+    else if (key === "residence_registration") term({ residence_registration: v === true });
+    else setRules((s) => ({ ...s, [key]: v }));
+  };
   const term = (patch: Partial<LeaseTerms>) => setF((s) => ({ ...s, terms: { ...s.terms, ...patch } }));
 
   useEffect(() => {
@@ -560,6 +526,7 @@ export function LeaseForm({
       pay_methods: f.methods,
       pay_details: payDetails(),
       terms: f.terms,
+      ...(rules as Pick<RentOfferIn, "children" | "smoking" | "max_occupants">),
     };
   }
 
@@ -687,7 +654,7 @@ export function LeaseForm({
                     </button>
                   </div>
                   <p className="field">{t("ls_months")}</p>
-                  <Segmented<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
+                  <OneOf<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
                   {!MONTHS.includes(f.months) && <p className="hint small">{t("ls_months_custom", { n: String(f.months) })}</p>}
                   <label className="field">
                     {t("ls_months_other")}
@@ -744,20 +711,13 @@ export function LeaseForm({
           {!propose && (
             <section className="card">
               <p className="field">{t("ls_pay_how")}</p>
-              <div className="chips">
-                {METHODS.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`chip${f.methods.includes(m) ? " active" : ""}`}
-                    aria-pressed={f.methods.includes(m)}
-                    onClick={() => toggle(m)}
-                  >
-                    {f.methods.includes(m) && <Icon name="check" size={16} />}
-                    {k(`ls_pay_${m}_short`)}
-                  </button>
-                ))}
-              </div>
+              <ManyOf<Method>
+                name={t("ls_pay_how")}
+                values={f.methods}
+                options={METHODS}
+                label={(m) => k(`ls_pay_${m}_short`)}
+                onToggle={toggle}
+              />
               <p className="hint small">{t("ls_pay_several_hint")}</p>
               {f.methods.includes("card") && (
                 <label className="field">
@@ -785,7 +745,6 @@ export function LeaseForm({
               )}
               {nonCash.some((m) => storedMask(m)) && <p className="hint small">{t("ls_pay_stored_hint")}</p>}
               {nonCash.length === 0 && f.methods.length > 0 && <p className="hint small">{t("ls_pay_cash_hint")}</p>}
-              <p className="hint small">{t("ls_pay_hint")}</p>
             </section>
           )}
         </>
@@ -795,11 +754,11 @@ export function LeaseForm({
     {
       key: "rules",
       title: t("ls_step_rules_title"),
-      fields: ["visits_notice_hours", "minor_repairs", "utilities_payer", "pets_allowed", "residence_registration", "early_termination_notice_days"],
+      fields: ["visits_notice_hours", "minor_repairs", "utilities_payer", "pets_allowed", "residence_registration", "max_occupants", "early_termination_notice_days"],
       content: (
         <section className="card">
           <p className="field">{t("ls_visits")}</p>
-          <Segmented<number>
+          <OneOf<number>
             name={t("ls_visits")}
             value={f.terms.visits_notice_hours}
             options={[12, 24, 48]}
@@ -807,7 +766,7 @@ export function LeaseForm({
             onChange={(n) => term({ visits_notice_hours: n })}
           />
           <p className="field">{t("ls_minor")}</p>
-          <Segmented<LeaseTerms["minor_repairs"]>
+          <OneOf<LeaseTerms["minor_repairs"]>
             name={t("ls_minor")}
             value={f.terms.minor_repairs}
             options={["tenant", "landlord"]}
@@ -816,25 +775,23 @@ export function LeaseForm({
           />
           <div className="field">
             {t("ls_utilities")}
-            <Chips<LeaseTerms["utilities_payer"]>
+            <OneOf<LeaseTerms["utilities_payer"]>
+name={t("ls_utilities")}
               value={f.terms.utilities_payer}
               options={["tenant_direct", "landlord", "included"]}
               label={(v) => k(`ls_util_${v}`)}
               onChange={(v) => term({ utilities_payer: v })}
             />
           </div>
-          <p className="field">{t("ls_pets")}</p>
-          <Segmented<boolean> name={t("ls_pets")} value={f.terms.pets_allowed} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => term({ pets_allowed: b })} />
-          <p className="field">{t("ls_registration")}</p>
-          <Segmented<boolean>
-            name={t("ls_registration")}
-            value={f.terms.residence_registration}
-            options={[true, false]}
-            label={(b) => (b ? t("pf_yes") : t("pf_no"))}
-            onChange={(b) => term({ residence_registration: b })}
-          />
+          {/* Тварини й реєстрація — пункти договору; решта правил (ADR 0033) — лише про квартиру. */}
+          {RULE_FIELDS.filter((r) => offerMode || r.key === "pets" || r.key === "residence_registration").map((r) => (
+            <div key={r.key} className="rule-field">
+              <p className="field">{k(`pf_${r.key}`)}</p>
+              <Answer spec={r} value={ruleValue(r.key)} onChange={(v) => setRule(r.key, v)} />
+            </div>
+          ))}
           <p className="field">{t("ls_early")}</p>
-          <Segmented<number>
+          <OneOf<number>
             name={t("ls_early")}
             value={f.terms.early_termination_notice_days}
             options={[14, 30, 60]}
@@ -1094,7 +1051,9 @@ export function termsLines(terms: LeaseTerms): string[] {
     t("ls_t_visits", { n: String(terms.visits_notice_hours) }),
     // Капітальний ремонт — завжди власник, піднайм — лише з письмової згоди (ADR 0028).
     t("ls_t_repairs", { minor: k(`ls_side_${terms.minor_repairs}`), major: k("ls_side_landlord") }),
-    terms.pets_allowed ? t("ls_t_pets_yes") : t("ls_t_pets_no"),
+    terms.pets
+      ? t("ls_t_pets", { who: k(`pf_pets__${terms.pets}`) })
+      : t(terms.pets_allowed ? "ls_t_pets_yes" : "ls_t_pets_no"),
     t("ls_t_util", { who: k(`ls_util_${terms.utilities_payer}`) }),
     terms.residence_registration ? t("ls_t_reg_yes") : t("ls_t_reg_no"),
     t("ls_t_early", { n: String(terms.early_termination_notice_days) }),
@@ -1242,15 +1201,18 @@ export function LeaseNotifications({ id, onBack }: { id: string; onBack: () => v
       <section className="card">
         <div className="field">
           {t("nt_chat")}
-          <Chips<boolean> value={p.chat_message ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ chat_message: b })} />
+          <OneOf<boolean> name={t("nt_chat")} value={p.chat_message ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ chat_message: b })} />
+name={t("nt_chat")}
         </div>
         <div className="field">
           {t("nt_lease")}
-          <Chips<boolean> value={p.lease_update ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ lease_update: b })} />
+          <OneOf<boolean> name={t("nt_lease")} value={p.lease_update ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ lease_update: b })} />
+name={t("nt_lease")}
         </div>
         <div className="field">
           {t("nt_meters")}
-          <Chips<boolean> value={p.meter_reminder ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ meter_reminder: b })} />
+          <OneOf<boolean> name={t("nt_meters")} value={p.meter_reminder ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ meter_reminder: b })} />
+name={t("nt_meters")}
         </div>
         <div className="field">
           {t("nt_quiet")}

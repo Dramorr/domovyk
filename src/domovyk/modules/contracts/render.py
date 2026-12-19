@@ -114,7 +114,9 @@ def render_contract(snapshot: dict[str, Any]) -> str:
         "visits_notice_hours": terms.get("visits_notice_hours", 24),
         "minor_repairs_text": _WHO[terms.get("minor_repairs", "tenant")],
         "major_repairs_text": _WHO[terms.get("major_repairs", "landlord")],
-        "pets_allowed": bool(terms.get("pets_allowed")),
+        "pets_text": _PETS.get(
+            terms.get("pets") or "", "дозволено" if terms.get("pets_allowed") else "не дозволено"
+        ),
         "residence_registration": bool(terms.get("residence_registration")),
         "sublet_allowed": bool(terms.get("sublet_allowed")),
         "early_termination_notice_days": terms.get("early_termination_notice_days", 30),
@@ -127,5 +129,13 @@ def render_contract(snapshot: dict[str, Any]) -> str:
     return _ENV.get_template(f"{snapshot['template_code']}.html").render(**context)
 
 
+# Уточнення «кого саме» (ADR 0033); старі умови — просто «дозволено / не дозволено».
+_PETS = {
+    "no": "не дозволено",
+    "cats": "дозволено лише котів",
+    "small_dogs": "дозволено котів і собак вагою до 10 кг",
+    "any": "дозволено",
+    "discuss": "лише за письмовою згодою Наймодавця",
+}
 _KIND = {"apartment": "квартиру", "house": "житловий будинок"}
 _KIND_IN = {"apartment": "квартирі", "house": "житловому будинку"}

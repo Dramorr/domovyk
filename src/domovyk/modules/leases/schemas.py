@@ -16,9 +16,13 @@ from domovyk.domain.leases import (
     default_due_day,
 )
 from domovyk.domain.properties import UnitKind
+from domovyk.domain.property_profile import ChildrenPolicy, PetsPolicy, SmokingPolicy
 from domovyk.modules.properties.service import PropertyOut
 
 PartyRole = Literal["landlord", "responsible", "co_tenant"]
+
+
+PETS_ALLOWED = frozenset({PetsPolicy.CATS, PetsPolicy.SMALL_DOGS, PetsPolicy.ANY})
 
 
 class LeaseTerms(BaseModel):
@@ -26,6 +30,8 @@ class LeaseTerms(BaseModel):
 
     visits_notice_hours: int = Field(default=24, ge=0, le=168)
     minor_repairs: Literal["tenant", "landlord"] = "tenant"
+    # Уточнення до pets_allowed (ADR 0033). None — старі умови: лише «так / ні».
+    pets: PetsPolicy | None = None
     pets_allowed: bool = False
     utilities_payer: Literal["tenant_direct", "landlord", "included"] = "tenant_direct"
     residence_registration: bool = False
@@ -33,6 +39,12 @@ class LeaseTerms(BaseModel):
     # Не поля, а сталі пункти (ADR 0028): капремонт — власник, піднайм — лише з письмової
     # згоди власника (ст. 774, 823 ЦКУ), вікно оскарження оплат — PaymentsConfig.
     # Старі оренди з цими ключами в jsonb читаються: зайве pydantic ігнорує.
+
+    @model_validator(mode="after")
+    def _pets_agree(self) -> Self:
+        if self.pets is not None:
+            self.pets_allowed = self.pets in PETS_ALLOWED
+        return self
 
 
 AgreementState = Literal["none", "agreed", "proposed", "declined"]
@@ -167,6 +179,10 @@ class RentOfferIn(BaseModel):
     pay_methods: list[PayMethod] = Field(default_factory=list)
     pay_details: PayDetailsIn | None = None
     terms: LeaseTerms = Field(default_factory=LeaseTerms)
+    # Правила, яких немає в договорі (ADR 0033); тварини й реєстрація — у terms.
+    children: ChildrenPolicy | None = None
+    smoking: SmokingPolicy | None = None
+    max_occupants: int | None = Field(default=None, ge=1, le=20)
 
     @model_validator(mode="after")
     def _normalize(self) -> Self:

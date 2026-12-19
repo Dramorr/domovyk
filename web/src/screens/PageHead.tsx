@@ -19,6 +19,7 @@ export function PageHead({
   heroAction,
   sub,
   titleAside,
+  children,
 }: {
   photos: Photo[];
   source: PhotoSource;
@@ -36,6 +37,8 @@ export function PageHead({
   sub?: string | null;
   /** Праворуч від адреси (напр. кільце анкети з олівцем). */
   titleAside?: ReactNode;
+  /** Під фактами (напр. анкета коротко). */
+  children?: ReactNode;
 }) {
   const hero = photos.length > 0;
   return (
@@ -71,6 +74,7 @@ export function PageHead({
             ))}
           </dl>
         )}
+        {children}
       </section>
     </>
   );

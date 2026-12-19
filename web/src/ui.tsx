@@ -246,7 +246,7 @@ export function Header({
           {logo}
         </button>
       ) : (
-        !onBack && logo
+        logo
       )}
       {title && subtitle ? (
         <span className="appbar-titles">

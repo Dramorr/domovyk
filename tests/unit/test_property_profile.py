@@ -190,7 +190,8 @@ async def test_profile_saved_and_scored(env: tuple[Services, FakeDb]) -> None:
     assert updated.completeness.percent == 100
     assert updated.details.heating == "central"
     stored = next(iter(db.prop.properties.values())).details
-    assert stored["v"] == PROFILE_VERSION and "smoking" in stored
+    assert stored["v"] == PROFILE_VERSION and "stove" in stored
+    assert "smoking" not in stored  # правила змінюють умови оренди (ADR 0033)
     listed = await s.properties.list_mine(OWNER)
     assert listed[0].completeness is not None and listed[0].completeness.percent == 100
 

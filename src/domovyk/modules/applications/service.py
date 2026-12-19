@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -265,6 +265,11 @@ class ApplicationsService:
     async def card(self, telegram_uid: int, application_id: uuid.UUID) -> ApplicationCard:
         user = await self._users.require_active(telegram_uid)
         ctx = await self._ctx(user, application_id)
+        if ctx.role == "landlord" and ctx.app.viewed_at is None:
+            now = self._clock.now()
+            async with self._tx.begin() as tx:
+                await self._repo(tx).update(ctx.app.id, viewed_at=now)
+            ctx = replace(ctx, app=replace(ctx.app, viewed_at=now))
         out = await self._out(user, ctx)
         status = ctx.app.status
         revealed = status in REVEALED
@@ -828,6 +833,7 @@ class ApplicationsService:
             id=ctx.app.id,
             status=ctx.app.status,
             my_role="tenant" if ctx.role == "tenant" else "landlord",
+            viewed=ctx.app.viewed_at is not None,
             message=ctx.app.message,
             decline_reason=DeclineReason(ctx.app.decline_reason)
             if ctx.app.decline_reason

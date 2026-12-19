@@ -39,6 +39,8 @@ class ApplicationRow(Base):
     showing_tenant_answer: Mapped[str | None] = mapped_column(Text)
     showing_landlord_answer: Mapped[str | None] = mapped_column(Text)
     contacts_revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Власник відкрив картку заявки; None — «не переглянуто».
+    viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

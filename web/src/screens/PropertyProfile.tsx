@@ -1,13 +1,14 @@
 // Анкета об'єкта й рівень заповненості (FR-PRP-8). Форма будується з profileSpec.ts.
 // Розділи — акордеоном (ProfileSections); окремі екрани лишились для анкети з оголошення й фото з шапки.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, type Photo, type Property, type PropertyDetails } from "../api/client";
 import { t, type TextKey } from "../i18n";
-import { PROFILE_KEYS, PROFILE_SECTIONS } from "../profileSpec";
+import { FORM_SECTIONS, PROFILE_KEYS } from "../profileSpec";
 import { Icon } from "../icons";
 import { PhotoEditButton, PhotoSheet, PhotoSlider } from "./Photos";
+import { FlatDetails } from "./Properties";
 import { answered, SectionQuestions, type Values } from "./ProfileQuestions";
 import type { WebApp } from "../telegram";
 import { errorCode, errorField, errorText, Fold, formatAddress, Ring, Screen } from "../ui";
@@ -58,7 +59,7 @@ function saveError(e: unknown): { text: string; section?: string } {
       : field
         ? t("prp_bad_field", { field: label(`pf_${field}`) })
         : errorText(e);
-  const where = field ? PROFILE_SECTIONS.find((s) => s.fields.some((f) => f.key === field)) : undefined;
+  const where = field ? FORM_SECTIONS.find((s) => s.fields.some((f) => f.key === field)) : undefined;
   return { text, section: where?.key };
 }
 
@@ -66,49 +67,52 @@ function bodyOf(values: Values): PropertyDetails {
   return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined)) as PropertyDetails;
 }
 
-/** Анкета акордеоном (ADR 0023): фото й розділи згорнуті, «Заповнено x з n» — лише всередині
- *  розділу. Одна кнопка «Зберегти» на всю анкету з'являється внизу, щойно є зміни; вихід зі
- *  сторінки чи вкладки зберігає незбережене сам. */
+const SAVE_AFTER_MS = 800;
+
+/** Анкета акордеоном (ADR 0023): розділи згорнуті, «Заповнено x з n» — лише всередині розділу.
+ *  Кнопки «Зберегти» немає: зміни йдуть на сервер самі за мить після відповіді й при виході. */
 export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Property) => void }) {
   const [values, setValues] = useState<Values>(() => ({ ...(p.details ?? {}) }));
   const [opened, setOpened] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<string | null>(null);
-
-  const saved = (p.details ?? {}) as Values;
-  const dirty = PROFILE_KEYS.some((key) => !sameValue(values[key], saved[key]));
   const missing = p.completeness?.missing_important ?? [];
 
-  // Автозбереження при виході: останні значення — в ref, бо прибирання ефекту бачить лише перший рендер.
-  const latest = useRef({ values, dirty, id: p.id, onSaved });
-  latest.current = { values, dirty, id: p.id, onSaved };
-  useEffect(
-    () => () => {
-      const last = latest.current;
-      if (last.dirty) api.updateProfile(last.id, bodyOf(last.values)).then(last.onSaved, () => undefined);
-    },
-    [],
-  );
+  // Порівнюємо з тим, що вже надіслали, а не з відповіддю сервера: він підчищає текст,
+  // і курсор у полі не має стрибати.
+  const sent = useRef<Values>(values);
+  const latest = useRef({ values, onSaved });
+  latest.current = { values, onSaved };
+  // Запити йдуть по черзі: пізніша відповідь не має затерти новішу анкету.
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
-  async function save() {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const updated = await api.updateProfile(p.id, bodyOf(values));
-      onSaved(updated);
-      setValues({ ...(updated.details ?? {}) });
-      setMessage(t("pf_saved"));
-    } catch (e) {
-      const { text, section } = saveError(e);
-      setError(text);
-      // Помилка в полі — відкриваємо той розділ.
-      if (section) setOpened(section);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const flush = useCallback(() => {
+    const next = latest.current.values;
+    if (PROFILE_KEYS.every((key) => sameValue(next[key], sent.current[key]))) return;
+    const before = sent.current;
+    sent.current = next;
+    setStatus("saving");
+    queue.current = queue.current.then(async () => {
+      try {
+        latest.current.onSaved(await api.updateProfile(p.id, bodyOf(next)));
+        setError(null);
+        setStatus("saved");
+      } catch (e) {
+        // Не збереглося: наступна зміна (чи вихід) спробує ще раз.
+        if (sent.current === next) sent.current = before;
+        const { text, section } = saveError(e);
+        setStatus("idle");
+        setError(text);
+        if (section) setOpened(section);
+      }
+    });
+  }, [p.id]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(flush, SAVE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [values, flush]);
+  useEffect(() => flush, [flush]);
 
   return (
     <>
@@ -117,7 +121,7 @@ export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Prop
         <CompletenessBar p={p} />
         <PublishHint p={p} />
       </section>
-      {PROFILE_SECTIONS.map((s) => {
+      {FORM_SECTIONS.map((s) => {
         const done = s.fields.filter((f) => answered(values[f.key])).length;
         return (
           <Fold
@@ -135,24 +139,21 @@ export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Prop
               section={s}
               values={values}
               missing={missing}
-              onChange={(key, v) => {
-                setMessage(null);
-                setValues((x) => ({ ...x, [key]: v }));
-              }}
+              onChange={(key, v) => setValues((x) => ({ ...x, [key]: v }))}
             />
           </Fold>
         );
       })}
-      {(dirty || error || message) && (
-        <div className="sticky-actions">
-          {error && <p className="error">{error}</p>}
-          {message && !dirty && <p className="ok">{message}</p>}
-          {dirty && (
-            <button className="button" onClick={save} disabled={busy}>
-              {busy ? t("saving") : t("pf_save")}
-            </button>
-          )}
-        </div>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : (
+        status !== "idle" && (
+          <p className="save-status" role="status">
+            {status === "saving" ? t("saving") : t("pf_saved")}
+          </p>
+        )
       )}
     </>
   );
@@ -201,7 +202,7 @@ export function PropertyProfile({
   }
 
 
-  const section = only ? PROFILE_SECTIONS.find((s) => s.key === only) : undefined;
+  const section = only ? FORM_SECTIONS.find((s) => s.key === only) : undefined;
   if (section) {
     const missing = prop.completeness?.missing_important ?? [];
     const save = async () => {
@@ -230,7 +231,7 @@ export function PropertyProfile({
         <div className="sticky-actions">
           {error && <p className="error">{error}</p>}
           <button className="button" onClick={save} disabled={busy}>
-            {busy ? t("saving") : t("pf_save")}
+            {busy ? t("saving") : t("save")}
           </button>
         </div>
       </Screen>
@@ -254,8 +255,9 @@ export function PropertyProfile({
       {photoSheet && photos && (
         <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />
       )}
-      <p className="hint">{formatAddress(prop)}</p>
+      <p className="hint profile-address">{formatAddress(prop)}</p>
       <p className="hint small">{t("pf_intro")}</p>
+      <FlatDetails p={prop} onSaved={setProp} />
       <ProfileSections p={prop} onSaved={setProp} />
     </Screen>
   );

@@ -14,6 +14,7 @@ from domovyk.adapters.geocoder.manual import ManualGeocoder
 from domovyk.adapters.images.pillow import PillowImageProcessor
 from domovyk.adapters.receipts.pdf import PdfReceiptReader
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
+from domovyk.adapters.streets.bundled import BundledStreets
 from domovyk.container import Services, wire_contracts, wire_guards, wire_listings
 from domovyk.core.clock import Clock, FixedClock
 from domovyk.core.crypto import Cipher
@@ -374,6 +375,7 @@ def make_fake_services(
         properties_config or PropertiesConfig(),
         notifier=db.notifier,
         images=PillowImageProcessor(),
+        streets=BundledStreets(),
     )
     users.set_city_check(properties.has_city)
     chat = ChatService(lambda _: FakeChatRepository(db.lease))

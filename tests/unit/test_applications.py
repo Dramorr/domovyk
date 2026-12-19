@@ -116,7 +116,11 @@ async def test_apply_hides_contacts_until_approval(env: tuple[Services, FakeDb])
 
     (incoming,) = await s.applications.incoming(OWNER)
     assert incoming.id == card.id and incoming.other.display_name == "Андрій"
+    # «Не переглянуто», доки власник не відкрив картку; список заявок — ще не перегляд.
+    assert not incoming.viewed
+    assert not (await s.applications.card(TENANT, card.id)).viewed
     landlord = await s.applications.card(OWNER, card.id)
+    assert landlord.viewed and (await s.applications.card(TENANT, card.id)).viewed
     assert landlord.can_approve and landlord.can_decline and not landlord.can_create_lease
 
 

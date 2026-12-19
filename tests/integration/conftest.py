@@ -17,6 +17,7 @@ from domovyk.adapters.geocoder.manual import ManualGeocoder
 from domovyk.adapters.images.pillow import PillowImageProcessor
 from domovyk.adapters.receipts.pdf import PdfReceiptReader
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
+from domovyk.adapters.streets.bundled import BundledStreets
 from domovyk.container import Services, wire_contracts, wire_guards, wire_listings
 from domovyk.core.clock import FixedClock
 from domovyk.core.crypto import Cipher
@@ -132,6 +133,7 @@ def services(engine: AsyncEngine, it_clock: FixedClock) -> Services:
         PropertiesConfig(),
         notifier=FakeNotifier(),
         images=PillowImageProcessor(),
+        streets=BundledStreets(),
     )
     chat = ChatService(SqlChatRepository)
     leases = LeasesService(

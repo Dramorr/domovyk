@@ -113,6 +113,7 @@ class ApplicationOut(BaseModel):
     my_role: Literal["tenant", "landlord"]
     message: str | None
     decline_reason: DeclineReason | None
+    viewed: bool  # власник уже відкривав заявку
     created_at: datetime
     decided_at: datetime | None
     expires_at: datetime

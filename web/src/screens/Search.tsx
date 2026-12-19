@@ -639,7 +639,7 @@ export function ListingView({
           {mine ? (
             <button className="button secondary" onClick={() => onApplication(mine.id)}>
               <Icon name="send" size={20} />
-              {t("ap_open_application")} · <ApplicationChip status={mine.status} />
+              {t("ap_open_application")} · <ApplicationChip item={mine} />
             </button>
           ) : (
             <button className="button" disabled={mine === undefined} onClick={() => setApplying(true)}>

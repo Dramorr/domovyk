@@ -1,5 +1,6 @@
 // Власник: об'єкти й власність (BOT_FLOWS §3: PRP-LIST, PRP-NEW, PRP-CARD, PRP-UNITS, PRP-OWN).
 
+import { OneOf } from "../choice";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -29,6 +30,7 @@ import {
   errorCode,
   errorField,
   errorText,
+  Fold,
   formatAddress,
   formatDate,
   ListRow,
@@ -49,7 +51,6 @@ import { isCriticalNow, NowCard, type NowTarget, useNowHelper } from "./NowCard"
 import { PageHead } from "./PageHead";
 import { PhotoEditButton, PhotoSheet } from "./Photos";
 import { digestSections, ProfileDigest } from "./ProfileDigest";
-import { ProfileSections } from "./PropertyProfile";
 import { ShowingsBlock } from "./Showings";
 import { Stepper, type Step } from "./Stepper";
 
@@ -204,8 +205,8 @@ export function PropertyList({
 
 type Draft = {
   kind: "apartment" | "house";
+  /** Точка на карті й район, якщо геокодер знає цей будинок. */
   address: AddressCandidate | null;
-  manual: boolean;
   street: string;
   house: string;
   apartment: string;
@@ -218,7 +219,6 @@ type Draft = {
 const EMPTY: Draft = {
   kind: "apartment",
   address: null,
-  manual: false,
   street: "",
   house: "",
   apartment: "",
@@ -232,18 +232,90 @@ const DOC_MAX_MB = 10; // як OWNERSHIP_MAX_DOCUMENT_MB на бекенді
 
 type Doc = { blob: Blob; name: string };
 
+const letters = (s: string) => s.toLowerCase().replace(/[’ʼ`]/g, "'").split(/[^\p{L}\d']+/u).filter(Boolean);
+/** Тип вулиці («вул.», «просп.») геокодер пише повністю — порівнюємо лише назву. */
+const STREET_TYPE = /^(вул|просп|пл|бульв|пров|наб)$/;
+
+function sameHouse(a: AddressCandidate, street: string, house: string): boolean {
+  const plain = (s: string) => s.toLowerCase().replace(/[\s-]/g, "");
+  const there = letters(a.street);
+  return plain(a.house_number) === plain(house) && letters(street).every((w) => STREET_TYPE.test(w) || there.includes(w));
+}
+
+/** Вулиця з підказками від трьох букв. Немає в довіднику (нова) — лишаємо, як написали. */
+function StreetInput({ value, city, onChange }: { value: string; city?: string; onChange: (street: string) => void }) {
+  const [found, setFound] = useState<string[] | null>(null);
+  const [picked, setPicked] = useState(value);
+  const q = value.trim();
+
+  useEffect(() => {
+    if (q.length < 3 || value === picked) {
+      setFound(null);
+      return;
+    }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api
+        .streets(q, city)
+        .then((all) => live && setFound(all))
+        .catch(() => live && setFound(null));
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, value, picked, city]);
+
+  const open = !!found && found.length > 0;
+  return (
+    <>
+      <label className="field" htmlFor="prp-street">
+        {t("prp_street")}
+      </label>
+      <div className={`search-field street${open ? " open" : ""}`}>
+        <input
+          id="prp-street"
+          className="input"
+          autoComplete="off"
+          value={value}
+          maxLength={100}
+          placeholder={t("prp_street_placeholder")}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        {open && (
+          <div className="suggest" role="listbox" aria-label={t("prp_street")}>
+            {found.map((street) => (
+              <button
+                key={street}
+                type="button"
+                role="option"
+                aria-selected={false}
+                className="suggest-item"
+                onClick={() => {
+                  setPicked(street);
+                  setFound(null);
+                  onChange(street);
+                }}
+              >
+                <span className="row-title">{street}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <p className="hint small">{t(found && !open ? "prp_street_unknown" : "prp_street_source")}</p>
+    </>
+  );
+}
+
 /** PRP-NEW: слайдер кроків. Довідку можна додати одразу (тоді перевірка йде сама) або пізніше. */
 export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreated: (p: Property) => void }) {
   const [at, setAt] = useState(0);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [doc, setDoc] = useState<Doc | null>(null);
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<AddressCandidate[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Property | null>(null);
-  // «Додати довідку зараз» з підсумку: після вибору файлу повертаємось одразу до підсумку.
-  const [backToConfirm, setBackToConfirm] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // ADR 0008: місто з довідника. Вибір показуємо, лише коли активних міст більше одного.
   const [cities, setCities] = useState<City[]>([]);
@@ -269,32 +341,20 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
     setError(null);
     setAt(i);
   };
-  const LAST = 3;
-  const afterDoc = () => {
-    go(backToConfirm ? LAST : 1);
-    setBackToConfirm(false);
-  };
 
-  function pick(a: AddressCandidate) {
-    set({ address: a, manual: false, street: a.street, house: a.house_number });
-    setFound(null);
-    go(2);
-  }
-
-  async function search() {
-    if (query.trim().length < 3 || busy) return;
+  /** «Далі»: шукаємо будинок заради району й точки на карті. Не знайшовся — не біда, адреса є. */
+  async function locate() {
     setBusy(true);
     setError(null);
     try {
-      const result = await api.searchAddress(query, city);
-      setFound(result);
-      // Єдиний збіг — не змушуємо тицяти в нього: це і є адреса.
-      if (result.length === 1 && result[0]) pick(result[0]);
-    } catch (e) {
-      setError(errorText(e));
+      const found = await api.searchAddress(`${draft.street}, ${draft.house}`, city);
+      set({ address: found.find((a) => sameHouse(a, draft.street, draft.house)) ?? null });
+    } catch {
+      set({ address: null });
     } finally {
       setBusy(false);
     }
+    go(1);
   }
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -318,18 +378,15 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
     const a = draft.address;
     return {
       kind: draft.kind,
-      address:
-        draft.manual || !a
-          ? { city_code: city ?? null, street: draft.street, house_number: draft.house }
-          : {
-              city_code: a.city_code,
-              street: a.street,
-              house_number: a.house_number,
-              district: a.district ?? null,
-              lat: a.lat ?? null,
-              lon: a.lon ?? null,
-              place_id: a.place_id ?? null,
-            },
+      address: {
+        city_code: city ?? null,
+        street: draft.street,
+        house_number: draft.house,
+        district: a?.district ?? null,
+        lat: a?.lat ?? null,
+        lon: a?.lon ?? null,
+        place_id: a?.place_id ?? null,
+      },
       apartment: draft.kind === "apartment" ? draft.apartment : null,
       entrance: draft.entrance || null,
       floor: numberOrNull(draft.floor),
@@ -364,15 +421,91 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
     onCreated(prop);
   }
 
-  const summary = formatAddress({
-    street: draft.street,
-    house_number: draft.house,
-    apartment: draft.kind === "apartment" ? draft.apartment : null,
-  });
-  const choosing = !draft.manual && !!found && found.length > 1;
-  const addressReady = draft.manual ? draft.street.trim().length >= 2 && !!draft.house.trim() : !!draft.address && !choosing;
+  const addressReady = draft.street.trim().length >= 2 && !!draft.house.trim();
 
   const steps: Step[] = [
+    {
+      key: "address",
+      title: t("prp_step_address_title"),
+      content: (
+        <>
+          <section className="card">
+            {cities.length > 1 && city && (
+              <div className="field">
+                {t("prp_city")}
+                <OneOf<string>
+                  name={t("prp_city")}
+                  value={city}
+                  options={cities.map((c) => c.code)}
+                  label={(code) => cities.find((c) => c.code === code)?.name ?? code}
+                  onChange={(code) => {
+                    setCity(code);
+                    set({ street: "", address: null });
+                  }}
+                />
+              </div>
+            )}
+            <StreetInput value={draft.street} city={city} onChange={(street) => set({ street, address: null })} />
+            <label className="field">
+              {t("prp_house")}
+              <input
+                className="input"
+                value={draft.house}
+                maxLength={20}
+                placeholder="12"
+                onChange={(e) => set({ house: e.target.value, address: null })}
+              />
+            </label>
+          </section>
+          {addressReady && (
+            <section className="card">
+          <OneOf<Draft["kind"]>
+            name={t("prp_kind_question")}
+            value={draft.kind}
+            options={["apartment", "house"]}
+            label={(kind) => t(kind === "apartment" ? "prp_kind_apartment_plain" : "prp_kind_house_plain")}
+            onChange={(kind) => set({ kind })}
+          />
+          {draft.kind === "apartment" && (
+            <label className="field">
+              {t("prp_apartment")}
+              <input className="input" value={draft.apartment} maxLength={10} onChange={(e) => set({ apartment: e.target.value })} />
+            </label>
+          )}
+          <div className="pair">
+            <label className="field">
+              {t("prp_entrance")} <span className="hint">({t("prp_optional")})</span>
+              <input className="input" value={draft.entrance} maxLength={10} onChange={(e) => set({ entrance: e.target.value })} />
+            </label>
+            <label className="field">
+              {t("prp_floor")} <span className="hint">({t("prp_optional")})</span>
+              <input className="input" inputMode="numeric" value={draft.floor} maxLength={3} onChange={(e) => set({ floor: e.target.value })} />
+            </label>
+          </div>
+          <p className="field">{t("prp_rooms")}</p>
+          <OneOf<number>
+            name={t("prp_rooms")}
+            value={draft.rooms}
+            options={[0, 1, 2, 3, 4, 5]}
+            label={(n) => (n === 0 ? t("rooms_studio") : n === 5 ? "5+" : String(n))}
+            onChange={(rooms) => set({ rooms })}
+          />
+          <label className="field">
+            {t("prp_area")} <span className="hint">({t("prp_optional")})</span>
+            <input className="input" inputMode="decimal" value={draft.area} maxLength={7} onChange={(e) => set({ area: e.target.value })} />
+          </label>
+            </section>
+          )}
+        </>
+      ),
+      action: addressReady
+        ? {
+            label: busy ? t("saving") : t("next"),
+            disabled: busy || (draft.kind === "apartment" && !draft.apartment.trim()),
+            onClick: () => void locate(),
+          }
+        : undefined,
+    },
     {
       key: "doc",
       title: t("prp_step_doc_title"),
@@ -397,237 +530,34 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
           <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={onFile} />
         </section>
       ),
-      action: doc
-        ? { label: t("next"), onClick: afterDoc }
-        : { label: t("wiz_skip"), secondary: true, onClick: afterDoc },
-    },
-    {
-      key: "address",
-      title: t("prp_step_address_title"),
-      content: (
-        <>
-          <div className="segmented" role="radiogroup" aria-label={t("prp_kind_question")}>
-            {(["apartment", "house"] as const).map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                role="radio"
-                aria-checked={draft.kind === kind}
-                className={draft.kind === kind ? "active" : ""}
-                onClick={() => set({ kind })}
-              >
-                <Icon name={kind === "apartment" ? "building" : "home"} size={20} />
-                {t(kind === "apartment" ? "prp_kind_apartment_plain" : "prp_kind_house_plain")}
-              </button>
-            ))}
-          </div>
-
-          {draft.manual ? (
-            <section className="card">
-              <p className="hint small">{t("prp_manual_hint")}</p>
-              <label className="field">
-                {t("prp_street")}
-                <input className="input" value={draft.street} maxLength={100} onChange={(e) => set({ street: e.target.value, address: null })} />
-              </label>
-              <label className="field">
-                {t("prp_house")}
-                <input className="input" value={draft.house} maxLength={20} onChange={(e) => set({ house: e.target.value, address: null })} />
-              </label>
-              <button className="button ghost small" onClick={() => set({ manual: false })}>
-                <Icon name="search" size={18} />
-                {t("prp_back_to_search")}
-              </button>
-            </section>
-          ) : (
-            <section className="card">
-              {cities.length > 1 && (
-                <div className="field">
-                  {t("prp_city")}
-                  <div className="chips">
-                    {cities.map((c) => (
-                      <button
-                        key={c.code}
-                        className={`chip${c.code === city ? " active" : ""}`}
-                        aria-pressed={c.code === city}
-                        onClick={() => {
-                          setCity(c.code);
-                          setFound(null);
-                        }}
-                      >
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <label className="field" htmlFor="prp-search">
-                {t("prp_street_label")}
-              </label>
-              <div className={`search-field${found && found.length > 1 ? " open" : ""}`}>
-                <input
-                  id="prp-search"
-                  className="input"
-                  type="search"
-                  enterKeyHint="search"
-                  value={query}
-                  maxLength={120}
-                  placeholder={t("prp_street_placeholder")}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setFound(null);
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && void search()}
-                />
-                <button
-                  type="button"
-                  className="search-go"
-                  aria-label={t("prp_search")}
-                  disabled={busy || query.trim().length < 3}
-                  onClick={() => void search()}
-                >
-                  {busy ? <span className="spinner" /> : <Icon name="search" size={20} />}
-                </button>
-                {found && found.length > 1 && (
-                  <div className="suggest" role="listbox" aria-label={t("prp_found_question")}>
-                    {found.map((a) => (
-                      <button
-                        key={`${a.street}|${a.house_number}|${a.place_id ?? ""}`}
-                        role="option"
-                        aria-selected={draft.address === a}
-                        className="suggest-item"
-                        onClick={() => pick(a)}
-                      >
-                        <span className="row-title">{formatAddress(a)}</span>
-                        {a.district && <span className="row-sub">{a.district}</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {found && found.length > 1 && <p className="hint small">{t("prp_found_question")}</p>}
-              {found && found.length === 0 && <p className="hint">{t("prp_not_found")}</p>}
-              {draft.address && !found && (
-                <p className="picked-address">
-                  <Icon name="check" size={18} />
-                  {formatAddress(draft.address)}
-                </p>
-              )}
-              <button
-                className="button ghost small"
-                onClick={() => set({ manual: true, address: null, street: draft.address ? draft.street : "", house: draft.address ? draft.house : "" })}
-              >
-                <Icon name="pen" size={18} />
-                {t("prp_manual")}
-              </button>
-            </section>
-          )}
-        </>
-      ),
-      action: addressReady ? { label: t("next"), onClick: () => go(2) } : undefined,
-    },
-    {
-      key: "details",
-      title: t("prp_step_details_title"),
-      content: (
-        <section className="card">
-          <p className="row-title">{formatAddress({ street: draft.street, house_number: draft.house })}</p>
-          {draft.kind === "apartment" && (
-            <label className="field">
-              {t("prp_apartment")}
-              <input className="input" value={draft.apartment} maxLength={10} onChange={(e) => set({ apartment: e.target.value })} />
-            </label>
-          )}
-          <div className="pair">
-            <label className="field">
-              {t("prp_entrance")} <span className="hint">({t("prp_optional")})</span>
-              <input className="input" value={draft.entrance} maxLength={10} onChange={(e) => set({ entrance: e.target.value })} />
-            </label>
-            <label className="field">
-              {t("prp_floor")} <span className="hint">({t("prp_optional")})</span>
-              <input className="input" inputMode="numeric" value={draft.floor} maxLength={3} onChange={(e) => set({ floor: e.target.value })} />
-            </label>
-          </div>
-          <p className="field">{t("prp_rooms")}</p>
-          <div className="segmented rooms" role="radiogroup" aria-label={t("prp_rooms")}>
-            {[0, 1, 2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={draft.rooms === n}
-                className={draft.rooms === n ? "active" : ""}
-                onClick={() => set({ rooms: n })}
-              >
-                {n === 0 ? t("rooms_studio") : n === 5 ? "5+" : n}
-              </button>
-            ))}
-          </div>
-          <label className="field">
-            {t("prp_area")} <span className="hint">({t("prp_optional")})</span>
-            <input className="input" inputMode="decimal" value={draft.area} maxLength={7} onChange={(e) => set({ area: e.target.value })} />
-          </label>
-        </section>
-      ),
-      action: { label: t("next"), disabled: draft.kind === "apartment" && !draft.apartment.trim(), onClick: () => go(LAST) },
-    },
-    {
-      key: "confirm",
-      title: t("prp_confirm_title"),
-      content: (
-        <section className="card">
-          <div className="summary-head">
-            <span className="row-icon">
-              <Icon name={draft.kind === "house" ? "home" : "building"} />
-            </span>
-            <div>
-              <p className="row-title">{summary}</p>
-              <p className="hint small">
-                {roomsText(draft.rooms)}
-                {draft.area && ` · ${t("sqm", { area: draft.area })}`}
-                {draft.entrance && ` · ${t("prp_entrance")} ${draft.entrance}`}
-                {draft.floor && ` · ${t("prp_floor")} ${draft.floor}`}
-              </p>
-            </div>
-          </div>
-          <p className={`summary-doc${doc ? " ok" : ""}`}>
-            <Icon name={doc ? "doc" : "alert"} size={18} />
-            <span>{doc ? t("prp_confirm_doc", { name: doc.name }) : t("prp_confirm_no_doc")}</span>
-          </p>
-          {!doc && !created && (
-            <button
-              className="button ghost small"
-              onClick={() => {
-                setBackToConfirm(true);
-                go(0);
-              }}
-            >
-              <Icon name="upload" size={18} />
-              {t("prp_doc_add_now")}
-            </button>
-          )}
-        </section>
-      ),
       action: created
         ? { label: t("prp_open_property"), final: true, onClick: () => onCreated(created) }
-        : { label: busy ? t("saving") : t("prp_create"), final: true, icon: "check", disabled: busy, onClick: () => void create() },
+        : {
+            label: busy ? t("saving") : t(doc ? "prp_create" : "prp_create_no_doc"),
+            final: true,
+            icon: "check",
+            secondary: !doc,
+            disabled: busy,
+            onClick: () => void create(),
+          },
     },
   ];
 
-  return <Stepper steps={steps} at={at} onGo={go} onExit={onBack} title={t("prp_new_title")} error={error} />;
+  return <Stepper steps={steps} at={at} onGo={go} onExit={onBack} error={error} />;
 }
 
 // ------------------------------------------------------------------ PRP-CARD
 
 // Сторінка квартири (ADR 0023): шапка, картка «Зараз» і вкладки за етапом.
-// «Огляд» завжди перший, «Квартира» завжди остання; середина залежить від етапу.
-type PropTab = "overview" | "listing" | "applications" | "contract" | "flat";
-const PROP_TABS = ["overview", "listing", "applications", "contract", "flat"] as const;
+// «Огляд» завжди перший, решта залежить від етапу. Деталі квартири — в анкеті.
+type PropTab = "overview" | "listing" | "applications" | "contract";
+const PROP_TABS = ["overview", "listing", "applications", "contract"] as const;
 const STAGE_TABS: Record<Stage, PropTab[]> = {
-  preparing: ["overview", "flat"],
-  renting: ["overview", "listing", "applications", "flat"],
-  signing: ["overview", "contract", "flat"],
-  rented: ["overview", "contract", "flat"],
-  ending: ["overview", "contract", "flat"],
+  preparing: ["overview"],
+  renting: ["overview", "listing", "applications"],
+  signing: ["overview", "contract"],
+  rented: ["overview", "contract"],
+  ending: ["overview", "contract"],
 };
 
 export function PropertyCard({
@@ -669,15 +599,13 @@ export function PropertyCard({
 }) {
   const [prop, setProp] = useState<Property | null>(null);
   const [ov, setOv] = useState<PropertyOverview | null>(null);
-  // Оренди цієї квартири: поточна (для шапки) і історія (вкладка «Квартира»).
+  // Оренди цієї квартири: поточна (для шапки) і історія (низ «Огляду»).
   const [leases, setLeases] = useState<LeaseSummary[] | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [listing, setListing] = useState<Listing | null | undefined>(undefined);
   const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
-  const [edit, setEdit] = useState(false);
-  const [form, setForm] = useState({ entrance: "", floor: "", rooms: 1, area: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useStoredTab<PropTab>(`prop-tab:${id}`, PROP_TABS, "overview");
@@ -739,16 +667,6 @@ export function PropertyCard({
       </Screen>
     );
   }
-
-  const startEdit = () => {
-    setForm({
-      entrance: prop.entrance ?? "",
-      floor: prop.floor?.toString() ?? "",
-      rooms: prop.rooms,
-      area: prop.area ?? "",
-    });
-    setEdit(true);
-  };
 
   async function remove() {
     const question = prop?.ownership_status === "pending" ? "prp_delete_confirm_pending" : "prp_delete_confirm";
@@ -821,12 +739,28 @@ export function PropertyCard({
       />
     );
 
+  const historyBlock = history.length > 0 && (
+    <section className="card">
+      <h2>{t("prp_history_title")}</h2>
+      <LeaseRows
+        items={history}
+        webApp={webApp}
+        showAddress={false}
+        onOpen={onOpenLease}
+        onHidden={(lid) => setLeases((xs) => xs?.filter((x) => x.id !== lid) ?? null)}
+      />
+    </section>
+  );
+
   const overview = (
     <>
       {/* Звичайний крок каже Домовик у кутку; на сторінці лишається лише критичне. */}
       {ov && ov.stage !== "signing" && isCriticalNow(ov.now) && <NowCard now={ov.now} onTarget={goTarget} />}
       {withLease ? (
-        leaseBody("overview")
+        <>
+          {leaseBody("overview")}
+          {historyBlock}
+        </>
       ) : (
         <>
           {offer !== undefined && <OfferCard offer={offer} propertyId={id} onEdit={onTerms} onChanged={reload} />}
@@ -843,96 +777,15 @@ export function PropertyCard({
               onTerms={onTerms}
             />
           )}
-          <ProfileCard p={prop} onEdit={openProfile} />
           {/* Непідтверджена власність блокує оренду й оголошення — тримаємо її на виду. */}
           {!verified && ownership}
+          {historyBlock}
           <Divider />
           {error && <p className="error">{error}</p>}
           <button className="link danger" onClick={remove} disabled={busy}>
             {t("prp_delete")}
           </button>
         </>
-      )}
-    </>
-  );
-
-  const flat = (
-    <>
-      <section className="card">
-        <h2>{t("prp_details")}</h2>
-        {!edit ? (
-          <>
-            <p className="small">
-              {prop.entrance && `${t("prp_entrance")}: ${prop.entrance} · `}
-              {prop.floor !== null && prop.floor !== undefined && `${t("prp_floor")}: ${prop.floor} · `}
-              {t("prp_rooms")}: {prop.rooms === 0 ? t("rooms_studio") : prop.rooms}
-              {prop.area && ` · ${t("sqm", { area: prop.area })}`}
-            </p>
-            <button className="link" onClick={startEdit}>
-              {t("edit")}
-            </button>
-          </>
-        ) : (
-          <>
-            <div className="pair">
-              <label className="field">
-                {t("prp_entrance")}
-                <input className="input" value={form.entrance} maxLength={10} onChange={(e) => setForm({ ...form, entrance: e.target.value })} />
-              </label>
-              <label className="field">
-                {t("prp_floor")}
-                <input className="input" inputMode="numeric" value={form.floor} maxLength={3} onChange={(e) => setForm({ ...form, floor: e.target.value })} />
-              </label>
-            </div>
-            <div className="pair">
-              <label className="field">
-                {t("prp_rooms")}
-                <input className="input" type="number" min={0} max={30} value={form.rooms} onChange={(e) => setForm({ ...form, rooms: Number(e.target.value) })} />
-              </label>
-              <label className="field">
-                {t("prp_area")}
-                <input className="input" inputMode="decimal" value={form.area} maxLength={7} onChange={(e) => setForm({ ...form, area: e.target.value })} />
-              </label>
-            </div>
-            {error && <p className="error">{error}</p>}
-            <button
-              className="button"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  const updated = await api.updateProperty(id, {
-                    entrance: form.entrance || null,
-                    floor: numberOrNull(form.floor),
-                    rooms: form.rooms,
-                    area: numberOrNull(form.area),
-                  });
-                  setEdit(false);
-                  return updated;
-                })
-              }
-            >
-              {t("save")}
-            </button>
-            <button className="link" onClick={() => setEdit(false)}>
-              {t("cancel")}
-            </button>
-          </>
-        )}
-      </section>
-
-      <ProfileSections p={prop} onSaved={setProp} />
-
-      {history.length > 0 && (
-        <section className="card">
-          <h2>{t("prp_history_title")}</h2>
-          <LeaseRows
-            items={history}
-            webApp={webApp}
-            showAddress={false}
-            onOpen={onOpenLease}
-            onHidden={(lid) => setLeases((xs) => xs?.filter((x) => x.id !== lid) ?? null)}
-          />
-        </section>
       )}
     </>
   );
@@ -965,7 +818,6 @@ export function PropertyCard({
       : []),
     ...(stage === "signing" ? [tabFor("contract", "doc", t("ls_tab_contract")), ...chatTab] : []),
     ...(stage === "rented" || stage === "ending" ? [...metersTab, ...chatTab, tabFor("contract", "doc", t("ls_tab_contract"))] : []),
-    tabFor("flat", "building", t("prp_tab_flat")),
   ];
 
   return (
@@ -1029,7 +881,9 @@ export function PropertyCard({
             </button>
           )
         }
-      />
+      >
+        {!withLease && <ProfileBrief p={prop} onEdit={openProfile} />}
+      </PageHead>
 
       {photoSheet && photos && (
         <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />
@@ -1050,7 +904,6 @@ export function PropertyCard({
       )}
       {shown === "applications" && applications}
       {shown === "contract" && leaseBody("contract")}
-      {shown === "flat" && flat}
     </Screen>
   );
 }
@@ -1187,78 +1040,156 @@ export function OfferCard({
       toast(errorText(e));
     }
   }
+  if (!offer) {
+    return (
+      <section className="card">
+        <h2>{t("ro_title")}</h2>
+        <p className="hint small">{t("ro_empty")}</p>
+        <button className="button" onClick={onEdit}>
+          <Icon name="plus" size={20} />
+          {t("ro_set")}
+        </button>
+      </section>
+    );
+  }
+  // Одним рядком: назва й ціна; решта — по тапу.
   return (
-    <section className="card">
-      <div className="stat">
-        <h2 style={{ margin: 0, flex: 1 }}>{t("ro_title")}</h2>
-        {offer && (
-          <button type="button" className="icon-button" onClick={onEdit} aria-label={t("ro_edit")}>
-            <Icon name="edit" size={20} />
+    <Fold
+      id={`offer:${propertyId}`}
+      title={t("ro_title")}
+      aside={t("ls_rent_month", { rent: offer.rent_amount.toLocaleString("uk-UA") })}
+    >
+      <OfferSummary offer={offer} price={false} />
+      {offer.invite_expires_at && (
+        <p className="hint small">
+          {t("ro_invite_pending", { date: formatDate(offer.invite_expires_at) })}{" "}
+          <button className="link" onClick={() => void revoke()}>
+            {t("ro_invite_revoke")}
           </button>
-        )}
-      </div>
-      {offer ? (
-        <>
-          <OfferSummary offer={offer} />
-          {offer.invite_expires_at && (
-            <p className="hint small">
-              {t("ro_invite_pending", { date: formatDate(offer.invite_expires_at) })}{" "}
-              <button className="link" onClick={() => void revoke()}>
-                {t("ro_invite_revoke")}
-              </button>
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="hint small">{t("ro_empty")}</p>
-          <button className="button" onClick={onEdit}>
-            <Icon name="plus" size={20} />
-            {t("ro_set")}
-          </button>
-        </>
+        </p>
       )}
-    </section>
+      <button className="button secondary" onClick={onEdit}>
+        <Icon name="edit" size={20} />
+        {t("ro_edit")}
+      </button>
+    </Fold>
   );
 }
 
-/** Анкета коротко — так, як її бачать орендарі в оголошенні; олівець — до анкети. */
-export function ProfileCard({ p, onEdit }: { p: Property; onEdit: () => void }) {
+/** Анкета коротко в шапці квартири — так, як її бачать орендарі. Правити — кільцем поруч з адресою. */
+function ProfileBrief({ p, onEdit }: { p: Property; onEdit: () => void }) {
   const [all, setAll] = useState(false);
   const details = (p.details ?? {}) as Record<string, unknown>;
   const sections = digestSections(details).length;
-  const filled = sections > 0 || !!details.description;
-  // Довге — згорнуте до кількох рядків; «Показати все» розгортає.
-  const long = sections > 2;
-  return (
-    <section className="card">
-      <div className="stat">
-        <h2 style={{ margin: 0, flex: 1 }}>{t("prp_digest_title")}</h2>
-        <button type="button" className="icon-button" onClick={onEdit} aria-label={t("prp_profile_open")}>
+  if (!sections && !details.description) {
+    return (
+      <div className="head-brief">
+        <p className="hint small">{t("prp_digest_empty")}</p>
+        <button className="button secondary" onClick={onEdit}>
           <Icon name="edit" size={20} />
+          {t("lst_lock_fill")}
         </button>
       </div>
-      {filled ? (
-        <>
-          <div className={long && !all ? "pd-clip" : undefined}>
-            <ProfileDigest details={details} />
-          </div>
-          {long && (
-            <button className="link" onClick={() => setAll((x) => !x)}>
-              {all ? t("prp_digest_less") : t("prp_digest_more")}
-            </button>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="hint small">{t("prp_digest_empty")}</p>
-          <button className="button" onClick={onEdit}>
-            <Icon name="edit" size={20} />
-            {t("lst_lock_fill")}
-          </button>
-        </>
+    );
+  }
+  // Довге — згорнуте до кількох рядків; «Показати все» розгортає.
+  const long = sections > 1;
+  return (
+    <div className="head-brief">
+      <div className={long && !all ? "pd-clip tight" : undefined}>
+        <ProfileDigest details={details} />
+      </div>
+      {long && (
+        <button className="link" onClick={() => setAll((x) => !x)}>
+          {all ? t("prp_digest_less") : t("prp_digest_more")}
+        </button>
       )}
-    </section>
+    </div>
+  );
+}
+
+/** Під'їзд, поверх, кімнати й площа — верхня картка анкети. */
+export function FlatDetails({ p, onSaved }: { p: Property; onSaved: (p: Property) => void }) {
+  const [edit, setEdit] = useState(false);
+  const [form, setForm] = useState({ entrance: "", floor: "", rooms: 1, area: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(
+        await api.updateProperty(p.id, {
+          entrance: form.entrance || null,
+          floor: numberOrNull(form.floor),
+          rooms: form.rooms,
+          area: numberOrNull(form.area),
+        }),
+      );
+      setEdit(false);
+    } catch (e) {
+      setError(propertyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+  <section className="card">
+        <h2>{t("prp_details")}</h2>
+        {!edit ? (
+          <>
+            <p className="small">
+              {p.entrance && `${t("prp_entrance")}: ${p.entrance} · `}
+              {p.floor !== null && p.floor !== undefined && `${t("prp_floor")}: ${p.floor} · `}
+              {t("prp_rooms")}: {p.rooms === 0 ? t("rooms_studio") : p.rooms}
+              {p.area && ` · ${t("sqm", { area: p.area })}`}
+            </p>
+            <button className="link" onClick={() => {
+                setForm({ entrance: p.entrance ?? "", floor: p.floor?.toString() ?? "", rooms: p.rooms, area: p.area ?? "" });
+                setEdit(true);
+              }}>
+              {t("edit")}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="pair">
+              <label className="field">
+                {t("prp_entrance")}
+                <input className="input" value={form.entrance} maxLength={10} onChange={(e) => setForm({ ...form, entrance: e.target.value })} />
+              </label>
+              <label className="field">
+                {t("prp_floor")}
+                <input className="input" inputMode="numeric" value={form.floor} maxLength={3} onChange={(e) => setForm({ ...form, floor: e.target.value })} />
+              </label>
+            </div>
+            <div className="pair">
+              <label className="field">
+                {t("prp_rooms")}
+                <input className="input" type="number" min={0} max={30} value={form.rooms} onChange={(e) => setForm({ ...form, rooms: Number(e.target.value) })} />
+              </label>
+              <label className="field">
+                {t("prp_area")}
+                <input className="input" inputMode="decimal" value={form.area} maxLength={7} onChange={(e) => setForm({ ...form, area: e.target.value })} />
+              </label>
+            </div>
+            {error && <p className="error">{error}</p>}
+            <button
+              className="button"
+              disabled={busy}
+              onClick={() => void save()}
+            >
+              {t("save")}
+            </button>
+            <button className="link" onClick={() => setEdit(false)}>
+              {t("cancel")}
+            </button>
+          </>
+        )}
+      </section>
+
   );
 }
 

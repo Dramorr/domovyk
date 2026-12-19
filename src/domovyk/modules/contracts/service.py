@@ -48,7 +48,7 @@ from domovyk.domain.contracts import (
     names_match,
     sha256_hex,
 )
-from domovyk.domain.leases import LeaseOrigin, LeaseStatus, add_months, months_between
+from domovyk.domain.leases import LeaseStatus, add_months, months_between
 from domovyk.modules.chat.service import ChatService, SystemCode
 from domovyk.modules.contracts.render import render_contract
 from domovyk.modules.contracts.repository import (
@@ -569,14 +569,12 @@ class ContractsService:
     async def upload_external(
         self, telegram_uid: int, lease_id: uuid.UUID, filename: str, data: bytes
     ) -> ContractState:
-        """CTR-EXT: власник завантажує вже підписаний договір (лише оренда за запрошенням)."""
+        """CTR-EXT: власник завантажує вже підписаний договір — свій або наш паперовий."""
         if not data or len(data) > self._config.external_max_bytes or not looks_like_pdf(data):
             raise InvalidInput("Потрібен PDF до 10 МБ", field="file")
         info = await self._leases.for_contract(telegram_uid, lease_id)
         if info.lease.my_role != "landlord":
             raise PermissionDenied("Договір завантажує власник")
-        if info.origin is not LeaseOrigin.INVITE:
-            raise Conflict("Лише для оренди за запрошенням", field="origin")
         if info.lease.status is not LeaseStatus.AWAITING_SIGNATURES or not info.responsible_user_id:
             raise Conflict("Спершу орендар має погодити умови", field="status")
         now = self._clock.now()
@@ -588,6 +586,13 @@ class ContractsService:
             current = await repo.current_for_lease(lease_id)
             if current is not None and current.status is ContractStatus.SIGNED:
                 raise Conflict("Договір уже підписано", field="status")
+            if (
+                current is not None
+                and current.status in LIVE_STATUSES
+                and current.conditions_hash == info.conditions_hash
+                and await repo.signatures(current.id)
+            ):
+                raise Conflict("Договір уже підписують електронно", field="status")
             if current is not None:
                 await self._void(repo, current, "superseded")
             await repo.create(
@@ -860,7 +865,6 @@ class ContractsService:
             and not signed_by_anyone,
             can_upload_external=my_role == "landlord"
             and awaiting
-            and info.origin is LeaseOrigin.INVITE
             and info.responsible_user_id is not None
             and not signed_by_anyone,
             can_sign=bool(can_sign),

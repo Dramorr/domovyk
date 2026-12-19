@@ -389,6 +389,7 @@ CREATE TABLE applications (
     showing_tenant_answer   text CHECK (showing_tenant_answer IN ('done', 'no_show', 'moved')),
     showing_landlord_answer text CHECK (showing_landlord_answer IN ('done', 'no_show', 'moved')),
     contacts_revealed_at    timestamptz,
+    viewed_at               timestamptz,            -- власник відкрив картку; NULL — «не переглянуто»
     decided_at              timestamptz,
     expires_at              timestamptz NOT NULL,   -- FR-APP-3: без відповіді 72 год → expired
     created_at              timestamptz NOT NULL DEFAULT now(),

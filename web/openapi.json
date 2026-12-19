@@ -387,6 +387,10 @@
           "unread": {
             "title": "Unread",
             "type": "integer"
+          },
+          "viewed": {
+            "title": "Viewed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -395,6 +399,7 @@
           "my_role",
           "message",
           "decline_reason",
+          "viewed",
           "created_at",
           "decided_at",
           "expires_at",
@@ -523,6 +528,10 @@
           "unread": {
             "title": "Unread",
             "type": "integer"
+          },
+          "viewed": {
+            "title": "Viewed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -531,6 +540,7 @@
           "my_role",
           "message",
           "decline_reason",
+          "viewed",
           "created_at",
           "decided_at",
           "expires_at",
@@ -2464,6 +2474,16 @@
             ],
             "title": "Minor Repairs",
             "type": "string"
+          },
+          "pets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PetsPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pets_allowed": {
             "default": false,
@@ -6215,6 +6235,16 @@
             ],
             "title": "Available From"
           },
+          "children": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChildrenPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "deposit_amount": {
             "anyOf": [
               {
@@ -6225,6 +6255,19 @@
               }
             ],
             "title": "Deposit Amount"
+          },
+          "max_occupants": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Occupants"
           },
           "min_months": {
             "anyOf": [
@@ -6269,6 +6312,16 @@
           "rent_amount": {
             "title": "Rent Amount",
             "type": "integer"
+          },
+          "smoking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SmokingPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "terms": {
             "$ref": "#/components/schemas/LeaseTerms"
@@ -16098,6 +16151,83 @@
           }
         },
         "summary": "Cancel Showing Slot"
+      }
+    },
+    "/api/v1/streets": {
+      "get": {
+        "operationId": "suggest_streets_api_v1_streets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Suggest Streets Api V1 Streets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Streets"
       }
     },
     "/api/v1/users/{user_id}/avatar": {

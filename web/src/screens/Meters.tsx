@@ -18,7 +18,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
 import { Chip, errorText, formatDate, MascotTip, Screen, Sheet } from "../ui";
-import { Chips } from "./Leases";
+import { OneOf } from "../choice";
 
 const k = (key: string) => t(key as TextKey);
 const KINDS: MeterKind[] = ["electricity", "water_cold", "water_hot", "gas", "heat"];
@@ -282,11 +282,12 @@ function MeterSheet({
           <section className="card">
             <div className="field">
               {t("mt_form_kind")}
-              <Chips<MeterKind> value={kind} options={KINDS} label={(v) => `${EMOJI[v]} ${k(`mt_kind_${v}`)}`} onChange={setKind} />
+              <OneOf<MeterKind> name={t("mt_form_kind")} value={kind} options={KINDS} label={(v) => `${EMOJI[v]} ${k(`mt_kind_${v}`)}`} onChange={setKind} />
             </div>
             <div className="field">
               {t("mt_form_provider")}
-              <Chips<number>
+              <OneOf<number>
+name={t("mt_form_provider")}
                 value={providerId ?? 0}
                 options={[...forKind.map((p) => p.id), 0]}
                 label={(id) => (id === 0 ? t("mt_form_no_provider") : (providers.find((p) => p.id === id)?.name ?? ""))}
@@ -304,7 +305,8 @@ function MeterSheet({
             </label>
             <div className="field">
               {t("mt_form_submits")}
-              <Chips<MeterIn["submits"] & string>
+              <OneOf<MeterIn["submits"] & string>
+name={t("mt_form_submits")}
                 value={submits ?? "tenant"}
                 options={["tenant", "landlord"]}
                 label={(v) => k(`mt_role_${v}`)}
@@ -313,7 +315,8 @@ function MeterSheet({
             </div>
             <div className="field">
               {t("mt_form_pays")}
-              <Chips<MeterIn["pays"] & string>
+              <OneOf<MeterIn["pays"] & string>
+name={t("mt_form_pays")}
                 value={pays ?? "tenant"}
                 options={["tenant", "landlord"]}
                 label={(v) => k(`mt_role_${v}`)}

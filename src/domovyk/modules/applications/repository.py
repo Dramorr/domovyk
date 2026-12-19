@@ -30,6 +30,7 @@ class ApplicationRecord:
     slot_id: uuid.UUID | None = None
     showing_tenant_answer: str | None = None
     showing_landlord_answer: str | None = None
+    viewed_at: datetime | None = None
 
 
 def _record(r: ApplicationRow) -> ApplicationRecord:
@@ -48,6 +49,7 @@ def _record(r: ApplicationRow) -> ApplicationRecord:
         slot_id=r.slot_id,
         showing_tenant_answer=r.showing_tenant_answer,
         showing_landlord_answer=r.showing_landlord_answer,
+        viewed_at=r.viewed_at,
     )
 
 

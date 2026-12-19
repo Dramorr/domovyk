@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, type City, type LeaseSummary, type Personal, type User } from "../api/client";
+import { BirthDateInput } from "../birthDate";
 import { t, type TextKey } from "../i18n";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
@@ -248,17 +249,10 @@ export function Profile({
               />
             </label>
             <p className="hint small">{t("prof_legal_name_hint")}</p>
-            <label className="field">
+            <div className="field">
               {t("prof_birth_date")}
-              <input
-                className="input"
-                type="date"
-                value={form.birth_date}
-                min="1900-01-01"
-                max={new Date().toISOString().slice(0, 10)}
-                onChange={(e) => edit({ birth_date: e.target.value })}
-              />
-            </label>
+              <BirthDateInput value={form.birth_date} onChange={(iso) => edit({ birth_date: iso })} />
+            </div>
             <p className="hint small">{t("prof_birth_date_hint")}</p>
             <label className="field">
               {t("prof_city")}

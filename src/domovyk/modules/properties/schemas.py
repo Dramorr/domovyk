@@ -113,7 +113,20 @@ OTHER_MAX = 80  # «інше: свій варіант» — коротко, од
 OTHER_TEXT_FIELDS = ("heating",)
 
 
-class PropertyDetails(BaseModel):
+class PropertyRules(BaseModel):
+    """Правила проживання: питаємо в умовах оренди (ADR 0033), а лежать поруч з анкетою."""
+
+    pets: PetsPolicy | None = None
+    children: ChildrenPolicy | None = None
+    smoking: SmokingPolicy | None = None
+    max_occupants: int | None = Field(default=None, ge=1, le=20)
+    residence_registration: bool | None = None
+
+
+RULE_KEYS = frozenset(PropertyRules.model_fields)
+
+
+class PropertyDetails(PropertyRules):
     """Анкета об'єкта (FR-PRP-8, ADR 0003). Усе необов'язкове: None — «ще не відповів».
 
     False, 0 чи порожній перелік — теж відповідь («ні», «нічого з переліку»).
@@ -152,12 +165,6 @@ class PropertyDetails(BaseModel):
     appliances: list[Appliance] | None = None
     comfort: list[Comfort] | None = None
     accessibility: list[Accessibility] | None = None
-    # правила (типові для оголошень цього об'єкта)
-    pets: PetsPolicy | None = None
-    children: ChildrenPolicy | None = None
-    smoking: SmokingPolicy | None = None
-    max_occupants: int | None = Field(default=None, ge=1, le=20)
-    residence_registration: bool | None = None
 
     @field_validator(
         "building_features", "meters", "blackout_ready", "appliances", "comfort", "accessibility"

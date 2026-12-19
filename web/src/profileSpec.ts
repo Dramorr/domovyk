@@ -122,11 +122,14 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
   },
 ];
 
+/** Правила проживання питаємо в умовах оренди (ADR 0033); в оголошенні вони — поруч з анкетою. */
+export const RULE_FIELDS: FieldSpec[] = PROFILE_SECTIONS.find((s) => s.key === "rules")?.fields ?? [];
+
+/** Розділи самої анкети. */
+export const FORM_SECTIONS: SectionSpec[] = PROFILE_SECTIONS.filter((s) => s.key !== "rules");
+
 /** Мале ціле (балкони, скільки людей) — лічильником −/+, а не клавіатурою. */
 export const isCounter = (spec: FieldSpec): boolean => spec.kind === "int" && spec.max - spec.min <= 20;
-
-/** Довгий перелік коротких назв (техніка, зручності) — плитками у дві колонки. */
-export const isWideList = (spec: FieldSpec): boolean => spec.kind === "multi" && spec.options.length > 6;
 
 /** Одиниця числа (м², ₴/міс) — ключ у uk.json; без одиниці — undefined. */
 export const unitOf = (spec: FieldSpec): string | undefined =>
@@ -139,6 +142,6 @@ export const OTHER_MAX = 80;
 export const hasOther = (spec: FieldSpec): boolean => spec.kind === "choice" && spec.options.includes("other");
 
 /** Усі ключі анкети, разом зі «своїми варіантами» — щоб помічати незбережені зміни. */
-export const PROFILE_KEYS: string[] = PROFILE_SECTIONS.flatMap((s) =>
+export const PROFILE_KEYS: string[] = FORM_SECTIONS.flatMap((s) =>
   s.fields.flatMap((f) => (hasOther(f) ? [f.key, `${f.key}_other`] : [f.key])),
 );

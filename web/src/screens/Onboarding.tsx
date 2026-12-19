@@ -1,8 +1,9 @@
 // Онбординг (BOT_FLOWS §1, FR-USR-1/7): знайомство (слайди, згода на останньому) → ім'я → номер.
 
-import { useEffect, useRef, useState, type TouchEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 
 import { api, ApiFailure, type Me, type User } from "../api/client";
+import { BirthDateInput } from "../birthDate";
 import { t, type TextKey } from "../i18n";
 import { openLink, requestContact, type WebApp } from "../telegram";
 import { Icon, type IconName } from "../icons";
@@ -27,6 +28,7 @@ export function ConsentAndName({
 }) {
   const [step, setStep] = useState<"intro" | "name">("intro");
   const [introAt, setIntroAt] = useState(0);
+  const [role, setRole] = useState<Role | null>(null);
   const [name, setName] = useState(me.telegram.first_name);
   const [birth, setBirth] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +38,8 @@ export function ConsentAndName({
     return (
       <Intro
         startAt={introAt}
+        role={role}
+        onRole={setRole}
         error={error}
         onTerms={() => openLink(webApp, me.consent.terms_url)}
         onPrivacy={() => openLink(webApp, me.consent.privacy_url)}
@@ -65,10 +69,11 @@ export function ConsentAndName({
         privacy_version: me.consent.privacy_version,
         birth_date: birth,
       });
-      onRegistered(user);
+      // Роль обрано на слайдері. Не збереглась — спитаємо ще раз після номера (ModeChoice).
+      onRegistered(role ? await api.setMode(role).catch(() => user) : user);
     } catch (e) {
       if (e instanceof ApiFailure && e.code === "consent_outdated") {
-        setIntroAt(SLIDES.length);
+        setIntroAt(Infinity);
         setStep("intro");
         setError(t("onb_consent_outdated"));
       } else if (e instanceof ApiFailure && e.code === "too_young") {
@@ -88,7 +93,7 @@ export function ConsentAndName({
   return (
     <Screen
       onBack={() => {
-        setIntroAt(SLIDES.length);
+        setIntroAt(Infinity);
         setStep("intro");
       }}
     >
@@ -105,17 +110,10 @@ export function ConsentAndName({
           autoFocus
         />
       </label>
-      <label className="field">
+      <div className="field">
         {t("prof_birth_date")}
-        <input
-          className="input"
-          type="date"
-          value={birth}
-          min="1900-01-01"
-          max={new Date().toISOString().slice(0, 10)}
-          onChange={(e) => setBirth(e.target.value)}
-        />
-      </label>
+        <BirthDateInput value={birth} onChange={setBirth} />
+      </div>
       <p className="hint small">{t("onb_birth_hint")}</p>
       {error && <p className="error">{error}</p>}
       <button className="button" onClick={submit} disabled={busy}>
@@ -127,21 +125,27 @@ export function ConsentAndName({
 
 // ---------------------------------------------------------------- знайомство (ONB-0, FR-USR-7)
 
-type SlideKey = "welcome" | "cycle" | "trust";
+type Role = "tenant" | "landlord";
+type SlideKey = "welcome" | "how" | "contract" | "next" | "t_search" | "t_apply" | "l_add" | "l_pick";
 
-/** Слайди знайомства: хто я → коло оренди (ми надовго, не на один пошук) → чесні правила.
+/** Спільні слайди → вибір «орендую / здаю» → слайди ролі → згода.
  *  Тексти — у uk.json (`onb_intro_<key>_title/_text`). */
-const SLIDES: SlideKey[] = ["welcome", "cycle", "trust"];
+const COMMON: SlideKey[] = ["welcome", "how", "contract", "next"];
+const BY_ROLE: Record<Role, SlideKey[]> = { tenant: ["t_search", "t_apply"], landlord: ["l_add", "l_pick"] };
+const ROLE_AT = COMMON.length;
+
+const ART: Record<Exclude<SlideKey, "next">, { pose: Pose; icon?: IconName }> = {
+  welcome: { pose: "wave" },
+  how: { pose: "lantern", icon: "shield" },
+  contract: { pose: "contract", icon: "pen" },
+  t_search: { pose: "search", icon: "bell" },
+  t_apply: { pose: "celebrate", icon: "key" },
+  l_add: { pose: "point", icon: "building" },
+  l_pick: { pose: "tea", icon: "users" },
+};
 
 /** Коло оренди від пошуку до виїзду — по черзі підсвічуємо етапи. */
-const CYCLE: IconName[] = ["search", "home", "pen", "meter", "chat", "star"];
-
-/** Правила, на яких тримається довіра (ті самі, що на лендингу). */
-const TRUST: { icon: IconName; key: TextKey }[] = [
-  { icon: "shield", key: "onb_intro_trust_owner" },
-  { icon: "pen", key: "onb_intro_trust_sign" },
-  { icon: "key", key: "onb_intro_trust_money" },
-];
+const CYCLE: IconName[] = ["search", "home", "pen", "meter", "chat", "key"];
 
 const SWIPE_PX = 48;
 
@@ -190,57 +194,68 @@ function CycleArt({ active }: { active: boolean }) {
 }
 
 function SlideBody({ slide, active }: { slide: SlideKey; active: boolean }) {
-  if (slide === "cycle") {
-    return (
-      <>
-        <CycleArt active={active} />
-        <h1>{t("onb_intro_cycle_title")}</h1>
-        <p>{t("onb_intro_cycle_text")}</p>
-      </>
-    );
-  }
-  if (slide === "trust") {
-    return (
-      <>
-        <SlideArt icon="shield" pose="lantern" active={active} />
-        <h1>{t("onb_intro_trust_title")}</h1>
-        <ul className="trust-list">
-          {TRUST.map((r) => (
-            <li key={r.key}>
-              <span className="trust-icon">
-                <Icon name={r.icon} size={20} />
-              </span>
-              {t(r.key)}
-            </li>
-          ))}
-        </ul>
-      </>
-    );
-  }
   return (
     <>
-      <SlideArt active={active} />
-      <h1>{t("onb_intro_welcome_title")}</h1>
-      <p>{t("onb_intro_welcome_text")}</p>
+      {slide === "next" ? <CycleArt active={active} /> : <SlideArt {...ART[slide]} active={active} />}
+      <h1>{t(`onb_intro_${slide}_title` as TextKey)}</h1>
+      <p>{t(`onb_intro_${slide}_text` as TextKey)}</p>
     </>
   );
 }
 
-/** Кілька слайдів перед реєстрацією; останній — бета, правила й кнопка згоди. */
+/** Картка «орендую / здаю»: та сама на слайдері й у ModeChoice. */
+function RoleCard({
+  role,
+  title,
+  picked,
+  disabled,
+  onClick,
+}: {
+  role: Role;
+  title: string;
+  picked: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={`choice-big mode-row ${role}${picked ? " picked" : ""}`}
+      aria-pressed={picked}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="row-icon">
+        <Icon name={role === "tenant" ? "search" : "building"} />
+      </span>
+      <span className="mode-row-text">
+        {title}
+        <span className="quick-sub">{t(role === "tenant" ? "mode_tenant_sub" : "mode_landlord_sub")}</span>
+      </span>
+      <MascotArt className="mode-peek" tone={role} appear={false} />
+    </button>
+  );
+}
+
+/** Слайди перед реєстрацією; без вибраної ролі далі вибору не пускаємо. Останній — згода. */
 export function Intro({
   startAt = 0,
+  role,
+  onRole,
   error,
   onTerms,
   onPrivacy,
   onAccept,
 }: {
   startAt?: number;
+  role: Role | null;
+  onRole: (role: Role) => void;
   error: string | null;
   onTerms: () => void;
   onPrivacy: () => void;
   onAccept: () => void;
 }) {
-  const last = SLIDES.length; // індекс фінального слайда (згода)
+  const roleSlides = role ? BY_ROLE[role] : [];
+  const last = role ? ROLE_AT + roleSlides.length + 1 : ROLE_AT; // згода, а до вибору — сам вибір
   const [at, setAt] = useState(Math.min(startAt, last));
   const touchX = useRef<number | null>(null);
   const go = (i: number) => setAt(Math.max(0, Math.min(last, i)));
@@ -266,14 +281,31 @@ export function Intro({
     go(to < from ? at + 1 : at - 1);
   }
 
-  const dots = [...SLIDES, "final"];
+  const dots = [...COMMON, "role", ...(role ? [...roleSlides, "final"] : [])];
+
+  function pick(next: Role) {
+    onRole(next);
+    setAt(ROLE_AT + 1);
+  }
+
+  const slideAt = (key: string, i: number, body: ReactNode) => (
+    <section
+      key={key}
+      className="intro-slide"
+      aria-roledescription={t("onb_intro_slide")}
+      aria-hidden={i !== at}
+      {...inert(i !== at)}
+    >
+      {body}
+    </section>
+  );
 
   return (
     <Screen>
       <div className="intro" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <div className="intro-top">
-          {at < last && (
-            <button className="link" onClick={() => go(last)}>
+          {at < last && at !== ROLE_AT && (
+            <button className="link" onClick={() => go(role ? last : ROLE_AT)}>
               {t("onb_intro_skip")}
             </button>
           )}
@@ -281,39 +313,45 @@ export function Intro({
 
         <div className="intro-viewport" aria-roledescription={t("onb_intro_carousel")}>
           <div className="intro-track" style={{ transform: `translateX(-${at * 100}%)` }}>
-            {SLIDES.map((sl, i) => (
-              <section
-                key={sl}
-                className="intro-slide"
-                aria-roledescription={t("onb_intro_slide")}
-                aria-hidden={i !== at}
-                {...inert(i !== at)}
-              >
-                <SlideBody slide={sl} active={i === at} />
-              </section>
-            ))}
-            <section
-              className="intro-slide"
-              aria-roledescription={t("onb_intro_slide")}
-              aria-hidden={at !== last}
-              {...inert(at !== last)}
-            >
-              <SlideArt pose="contract" active={at === last} />
-              <h1>{t("onb_intro_final_title")}</h1>
-              <p>
-                <span className="badge">{t("onb_intro_beta")}</span> {t("onb_beta_note")}
-              </p>
-              <p>{t("onb_consent_text")}</p>
-              <p className="links">
-                <button className="link" onClick={onTerms}>
-                  {t("onb_terms")}
-                </button>
-                {" · "}
-                <button className="link" onClick={onPrivacy}>
-                  {t("onb_privacy")}
-                </button>
-              </p>
-            </section>
+            {COMMON.map((key, i) => slideAt(key, i, <SlideBody slide={key} active={i === at} />))}
+            {slideAt(
+              "role",
+              ROLE_AT,
+              <>
+                <SlideArt pose="point" active={at === ROLE_AT} />
+                <h1>{t("onb_intro_role_title")}</h1>
+                <div className="mode-cards">
+                  <RoleCard role="tenant" title={t("onb_intro_tenant_role")} picked={role === "tenant"} onClick={() => pick("tenant")} />
+                  <RoleCard role="landlord" title={t("onb_intro_landlord_role")} picked={role === "landlord"} onClick={() => pick("landlord")} />
+                </div>
+                <p>{t("onb_intro_role_text")}</p>
+              </>,
+            )}
+            {roleSlides.map((key, n) =>
+              slideAt(key, ROLE_AT + 1 + n, <SlideBody slide={key} active={at === ROLE_AT + 1 + n} />),
+            )}
+            {role &&
+              slideAt(
+                "final",
+                last,
+                <>
+                  <SlideArt pose="contract" active={at === last} />
+                  <h1>{t("onb_intro_final_title")}</h1>
+                  <p>
+                    <span className="badge">{t("onb_intro_beta")}</span> {t("onb_beta_note")}
+                  </p>
+                  <p>{t("onb_consent_text")}</p>
+                  <p className="links">
+                    <button className="link" onClick={onTerms}>
+                      {t("onb_terms")}
+                    </button>
+                    {" · "}
+                    <button className="link" onClick={onPrivacy}>
+                      {t("onb_privacy")}
+                    </button>
+                  </p>
+                </>,
+              )}
           </div>
         </div>
 
@@ -330,8 +368,8 @@ export function Intro({
             ))}
           </div>
           {error && <p className="error">{error}</p>}
-          {at < last ? (
-            <button className="button" onClick={() => go(at + 1)}>
+          {at < last || !role ? (
+            <button className="button" disabled={at === ROLE_AT && !role} onClick={() => go(at + 1)}>
               {t("onb_intro_next")} <Icon name="chevron" size={20} />
             </button>
           ) : (
@@ -420,31 +458,14 @@ export function ModeChoice({ onDone }: { onDone: (user: User) => void }) {
     }
   }
 
-  const card = (mode: "tenant" | "landlord") => (
-    <button
-      className={`choice-big mode-row ${mode}${picked === mode ? " picked" : ""}`}
-      disabled={busy}
-      onClick={() => choose(mode)}
-    >
-      <span className="row-icon">
-        <Icon name={mode === "tenant" ? "search" : "building"} />
-      </span>
-      <span className="mode-row-text">
-        {t(mode === "tenant" ? "mode_tenant_title" : "mode_landlord_title")}
-        <span className="quick-sub">{t(mode === "tenant" ? "mode_tenant_sub" : "mode_landlord_sub")}</span>
-      </span>
-      <MascotArt className="mode-peek" tone={mode} appear={false} />
-    </button>
-  );
-
   return (
     <Screen>
       <Mascot size="md" />
       <h1 className="center-text">{t("mode_question")}</h1>
       <p className="hint center-text">{t("mode_question_hint")}</p>
       <div className="mode-cards">
-        {card("tenant")}
-        {card("landlord")}
+        <RoleCard role="tenant" title={t("mode_tenant_title")} picked={picked === "tenant"} disabled={busy} onClick={() => choose("tenant")} />
+        <RoleCard role="landlord" title={t("mode_landlord_title")} picked={picked === "landlord"} disabled={busy} onClick={() => choose("landlord")} />
       </div>
       {error && <p className="error">{error}</p>}
     </Screen>

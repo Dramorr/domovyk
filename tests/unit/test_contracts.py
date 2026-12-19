@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import uuid
 import zipfile
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -34,7 +35,7 @@ from domovyk.domain.contracts import (
     names_match,
     sha256_hex,
 )
-from domovyk.domain.leases import LeaseStatus, MemberRole, PayMethod
+from domovyk.domain.leases import LeaseOrigin, LeaseStatus, MemberRole, PayMethod
 from domovyk.domain.properties import OwnershipStatus, PropertyKind, VerificationStatus
 from domovyk.modules.contracts.render import months_word, render_contract
 from domovyk.modules.contracts.service import ContractsConfig
@@ -591,3 +592,27 @@ async def test_preview_draft_then_real_file(env: tuple[Services, FakeDb]) -> Non
     _, real = await s.contracts.document(OWNER, state.contract.id)
     _, data, draft = await s.contracts.preview(TENANT, lease_id)
     assert not draft and data == real
+
+
+async def test_paper_contract_for_application_lease(env: tuple[Services, FakeDb]) -> None:
+    """ADR 0032: роздрукували договір Домовика й підписали ручкою — і для оренди із заявки."""
+    s, db = env
+    lease_id, contract_id, _ = await _generated(s, db)
+    db.lease.leases[lease_id] = replace(db.lease.leases[lease_id], origin=LeaseOrigin.APPLICATION)
+    assert (await s.contracts.state(OWNER, lease_id)).can_upload_external
+    state = await s.contracts.upload_external(OWNER, lease_id, "scan.pdf", b"%PDF-1.4 scan")
+    assert db.contract.contracts[contract_id].status is ContractStatus.VOID
+    assert state.contract is not None
+    await s.contracts.decide_external(TENANT, state.contract.id, True)
+    assert (await s.leases.get(OWNER, lease_id)).status is LeaseStatus.ACTIVE
+
+
+async def test_paper_contract_not_after_electronic_signature(
+    env: tuple[Services, FakeDb],
+) -> None:
+    s, db = env
+    lease_id, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    assert not (await s.contracts.state(OWNER, lease_id)).can_upload_external
+    with pytest.raises(Conflict):
+        await s.contracts.upload_external(OWNER, lease_id, "scan.pdf", b"%PDF-1.4 scan")
