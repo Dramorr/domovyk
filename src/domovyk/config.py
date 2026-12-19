@@ -68,9 +68,11 @@ class Settings(BaseSettings):
 
     # Сховище файлів (документи власності — зашифровані FERNET_KEY). Папка не в git.
     storage_dir: str = "storage"
-    # Документи власності: розмір і скільки днів зберігати після рішення (FR-PRP-4).
+    # Документи власності (FR-PRP-4, ADR 0029): файли стираються одразу після рішення.
     ownership_doc_max_mb: int = Field(default=10, ge=1, le=20)
-    ownership_doc_retention_days: int = Field(default=30, ge=1)
+    # Копії документів у чаті модератора (довідка, договір, підпис) прибираємо
+    # щонайпізніше через N годин (межа Telegram — 48).
+    moderator_chat_copy_hours: int = Field(default=24, ge=1, le=47)
     # Неперевірений об'єкт без документів стільки днів — прибираємо (ADR 0024).
     unverified_property_ttl_days: int = Field(default=7, ge=1)
     # Рівні заповненості анкети об'єкта (FR-PRP-8), відсотки.
@@ -78,6 +80,8 @@ class Settings(BaseSettings):
     profile_high_from: int = Field(default=75, ge=0, le=100)
     # Договори (M4, ADR 0010). Поки немає криптоперевірки підпису — кожен підпис дивиться модератор.
     contracts_require_moderator: bool = True
+    # Скільки місяців після завершення оренди зберігати договір і підписи (FR-CTR-9, ADR 0029).
+    contract_retention_months: int = Field(default=6, ge=1, le=120)
     # Де сторона підписує PDF Дія.Підписом (FR-CTR-3).
     diia_sign_url: str = "https://id.gov.ua/sign"
     # WeasyPrint на Windows: тека з DLL Pango (MSYS2), напр. C:\msys64\mingw64\bin.

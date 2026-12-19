@@ -261,7 +261,13 @@ class LeasesService:
             responsible_user_id=responsible.user_id if responsible else None,
             viewer_user_id=viewer,
             conditions_hash=conditions_fingerprint(_agreed(ctx.lease)),
+            ended_at=ctx.lease.ended_at,
         )
+
+    async def ended_before(self, before: datetime) -> list[uuid.UUID]:
+        """Оренди, завершені раніше за момент, — модуль contracts стирає їхні договори."""
+        async with self._tx.begin() as tx:
+            return await self._repo(tx).ended_before(before)
 
     async def activate(self, tx: Tx, lease_id: uuid.UUID) -> None:
         """FR-LSE-6: договір підписано обома сторонами (або підтверджено CTR-EXT) → active."""

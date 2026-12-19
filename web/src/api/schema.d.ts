@@ -2503,11 +2503,15 @@ export interface components {
             created_at: string;
             /** Filename */
             filename: string;
+            /** Files Deleted */
+            files_deleted: boolean;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Kept Until */
+            kept_until: string | null;
             /** Pdf Sha256 */
             pdf_sha256: string;
             /** Signed At */

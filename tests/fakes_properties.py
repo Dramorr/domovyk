@@ -19,6 +19,7 @@ from domovyk.modules.notifications.repository import GIVE_UP_ATTEMPTS
 from domovyk.modules.notifications.schemas import FeedEntry, PendingNotification
 from domovyk.modules.properties.repository import (
     AddressClaim,
+    ChatCopy,
     NewBuilding,
     NewProperty,
     PendingRow,
@@ -111,6 +112,7 @@ class PropDb:
     units: dict[uuid.UUID, _Unit] = field(default_factory=dict)
     verifications: dict[uuid.UUID, _Verification] = field(default_factory=dict)
     documents: dict[uuid.UUID, StoredDocument] = field(default_factory=dict)
+    chat_copies: dict[uuid.UUID, tuple[ChatCopy, uuid.UUID, datetime]] = field(default_factory=dict)
     photos: dict[uuid.UUID, StoredPhoto] = field(default_factory=dict)
     phashes: dict[uuid.UUID, int] = field(default_factory=dict)
     # «Зараз» для created_at в outbox: make_fake_services підставляє годинник тесту.
@@ -438,13 +440,30 @@ class FakePropertiesRepository:
             d.id, d.verification_id, d.storage_key, d.filename, d.size_bytes, d.uploaded_at, at
         )
 
-    async def documents_to_purge(self, decided_before: datetime) -> list[StoredDocument]:
+    async def documents_to_purge(self) -> list[StoredDocument]:
         out = []
         for d in self.db.documents.values():
             v = self.db.verifications[d.verification_id]
-            if d.deleted_at is None and v.decided_at is not None and v.decided_at < decided_before:
+            if d.deleted_at is None and v.decided_at is not None:
                 out.append(d)
         return out
+
+    async def add_chat_copy(
+        self, verification_id: uuid.UUID, chat_id: int, message_id: int, at: datetime
+    ) -> None:
+        copy = ChatCopy(uuid.uuid4(), chat_id, message_id)
+        self.db.chat_copies[copy.id] = (copy, verification_id, at)
+
+    async def chat_copies_to_remove(self, sent_before: datetime) -> list[ChatCopy]:
+        out = []
+        for copy, verification_id, at in self.db.chat_copies.values():
+            v = self.db.verifications.get(verification_id)
+            if v is None or v.decided_at is not None or at < sent_before:
+                out.append(copy)
+        return out
+
+    async def delete_chat_copy(self, copy_id: uuid.UUID) -> None:
+        self.db.chat_copies.pop(copy_id, None)
 
     async def all_documents_of_property(self, property_id: uuid.UUID) -> list[StoredDocument]:
         ids = {v.id for v in self.db.verifications.values() if v.property_id == property_id}
@@ -618,6 +637,7 @@ class FakeNotifier:
     def __init__(self, fail: NotifierError | None = None) -> None:
         self.messages: list[SentMessage] = []
         self.documents: list[tuple[int, str, bytes]] = []
+        self.deleted: list[tuple[int, int]] = []
         self.fail = fail
 
     async def send_message(
@@ -629,10 +649,16 @@ class FakeNotifier:
 
     async def send_document(
         self, chat_id: int, filename: str, data: bytes, caption: str | None = None
-    ) -> None:
+    ) -> int:
         if self.fail:
             raise self.fail
         self.documents.append((chat_id, filename, data))
+        return len(self.documents)
+
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        if self.fail:
+            raise self.fail
+        self.deleted.append((chat_id, message_id))
 
 
 PDF = b"%PDF-1.4\n% fake test document\n%%EOF\n"

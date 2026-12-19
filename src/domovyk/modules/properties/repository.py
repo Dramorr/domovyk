@@ -1,5 +1,5 @@
 """Доступ до districts, buildings, properties, units, user_verifications (ownership),
-verification_documents. Лише всередині модуля properties."""
+verification_documents, document_chat_copies. Лише всередині модуля properties."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
-from sqlalchemy import Row, delete, func, literal_column, select, text, update
+from sqlalchemy import Row, delete, func, literal_column, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
@@ -19,6 +19,7 @@ from domovyk.modules.properties.models import (
     BuildingRow,
     CityRow,
     DistrictRow,
+    DocumentChatCopyRow,
     PropertyPhotoRow,
     PropertyRow,
     UnitRow,
@@ -72,6 +73,15 @@ class StoredDocument:
     size_bytes: int
     uploaded_at: datetime
     deleted_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ChatCopy:
+    """Повідомлення з документом у чаті модератора."""
+
+    id: uuid.UUID
+    chat_id: int
+    message_id: int
 
 
 @dataclass(frozen=True)
@@ -187,7 +197,12 @@ class PropertiesRepository(Protocol):
     async def list_documents(self, verification_id: uuid.UUID) -> list[StoredDocument]: ...
     async def delete_document(self, document_id: uuid.UUID) -> None: ...
     async def mark_document_deleted(self, document_id: uuid.UUID, at: datetime) -> None: ...
-    async def documents_to_purge(self, decided_before: datetime) -> list[StoredDocument]: ...
+    async def documents_to_purge(self) -> list[StoredDocument]: ...
+    async def add_chat_copy(
+        self, verification_id: uuid.UUID, chat_id: int, message_id: int, at: datetime
+    ) -> None: ...
+    async def chat_copies_to_remove(self, sent_before: datetime) -> list[ChatCopy]: ...
+    async def delete_chat_copy(self, copy_id: uuid.UUID) -> None: ...
     async def all_documents_of_property(self, property_id: uuid.UUID) -> list[StoredDocument]: ...
 
     async def list_photos(self, property_id: uuid.UUID) -> list[StoredPhoto]: ...
@@ -742,17 +757,45 @@ class SqlPropertiesRepository:
             .values(deleted_at=at)
         )
 
-    async def documents_to_purge(self, decided_before: datetime) -> list[StoredDocument]:
+    async def documents_to_purge(self) -> list[StoredDocument]:
+        """Файли перевірок, за якими вже є рішення."""
         rows = await self._s.scalars(
             select(VerificationDocumentRow)
             .join(VerificationRow, VerificationRow.id == VerificationDocumentRow.verification_id)
             .where(
                 VerificationDocumentRow.deleted_at.is_(None),
                 VerificationRow.decided_at.is_not(None),
-                VerificationRow.decided_at < decided_before,
             )
         )
         return [self._doc(r) for r in rows]
+
+    async def add_chat_copy(
+        self, verification_id: uuid.UUID, chat_id: int, message_id: int, at: datetime
+    ) -> None:
+        self._s.add(
+            DocumentChatCopyRow(
+                verification_id=verification_id, chat_id=chat_id, message_id=message_id, sent_at=at
+            )
+        )
+        await self._s.flush()
+
+    async def chat_copies_to_remove(self, sent_before: datetime) -> list[ChatCopy]:
+        """Рішення вже є, перевірку стерто або копія застара."""
+        rows = await self._s.scalars(
+            select(DocumentChatCopyRow)
+            .outerjoin(VerificationRow, VerificationRow.id == DocumentChatCopyRow.verification_id)
+            .where(
+                or_(
+                    DocumentChatCopyRow.verification_id.is_(None),
+                    VerificationRow.decided_at.is_not(None),
+                    DocumentChatCopyRow.sent_at < sent_before,
+                )
+            )
+        )
+        return [ChatCopy(r.id, r.chat_id, r.message_id) for r in rows]
+
+    async def delete_chat_copy(self, copy_id: uuid.UUID) -> None:
+        await self._s.execute(delete(DocumentChatCopyRow).where(DocumentChatCopyRow.id == copy_id))
 
     async def all_documents_of_property(self, property_id: uuid.UUID) -> list[StoredDocument]:
         rows = await self._s.scalars(

@@ -16,7 +16,7 @@ from pathlib import PurePath
 
 from domovyk.adapters.geocoder.base import Geocoder, GeocoderError
 from domovyk.adapters.images.base import ImageProcessor, ImageRejected
-from domovyk.adapters.notifier.base import Notifier, NotifierError
+from domovyk.adapters.notifier.base import Notifier, NotifierError, try_delete_message
 from domovyk.adapters.storage.base import FileStorage
 from domovyk.core.clock import Clock
 from domovyk.core.errors import (
@@ -63,6 +63,7 @@ from domovyk.modules.properties.repository import (
     NewBuilding,
     NewProperty,
     PropertiesRepository,
+    StoredDocument,
     StoredPhoto,
 )
 from domovyk.modules.properties.schemas import (
@@ -115,7 +116,8 @@ class PropertiesConfig:
     allow_self_review: bool = False  # модератор перевіряє власний об'єкт — лише в dev
     max_documents: int = 5
     max_document_bytes: int = 10 * 1024 * 1024  # OWN-2: PDF до 10 МБ
-    document_retention_days: int = 30  # FR-PRP-4, п. 4
+    # Копія документа в чаті модератора живе не довше (ADR 0029; межа Telegram — 48 год).
+    chat_copy_hours: int = 24
     queue_limit: int = 50
     # Рівень заповненості анкети (FR-PRP-8): з якого відсотка «середній» і «високий».
     completeness_medium_from: int = 40
@@ -669,10 +671,13 @@ class PropertiesService:
                 source=EventSource.MINI_APP,
                 props={"dev_bypass": True},
             )
-            out = await self._ownership_out(repo, await self._must_get(repo, property_id))
         for key in files:
             await self._delete_file(key)
-        return out
+        if current is not None:
+            await self._decided(current.id)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            return await self._ownership_out(repo, await self._must_get(repo, property_id))
 
     # ---------------------------------------------------- власність: модератор
 
@@ -731,9 +736,18 @@ class PropertiesService:
         for doc in docs:
             data = await self._storage.get(doc.storage_key)
             try:
-                await self._notifier.send_document(telegram_uid, doc.filename, data)
+                message_id = await self._notifier.send_document(telegram_uid, doc.filename, data)
             except NotifierError as exc:
                 raise ServiceUnavailable("Не вдалося надіслати файл у чат") from exc
+            try:
+                async with self._tx.begin() as tx:
+                    await self._repo(tx).add_chat_copy(
+                        verification_id, telegram_uid, message_id, self._clock.now()
+                    )
+            except Exception:
+                # Не запам'ятали — потім не приберемо. Тож прибираємо зараз.
+                await try_delete_message(self._notifier, telegram_uid, message_id)
+                raise
             sent += 1
         return sent
 
@@ -778,10 +792,9 @@ class PropertiesService:
                 _address_payload(prop),
                 dedupe_key=f"ownership_verified:{v.id}",
             )
-            case = await self._case(tx, repo, v.id)
         for key in files:
             await self._delete_file(key)
-        return case
+        return await self._decided(verification_id)
 
     async def reject(
         self, telegram_uid: int, verification_id: uuid.UUID, reason: str
@@ -820,7 +833,16 @@ class PropertiesService:
                 {**_address_payload(prop), "reason": reason},
                 dedupe_key=f"ownership_rejected:{v.id}",
             )
-            return await self._case(tx, repo, v.id)
+        return await self._decided(verification_id)
+
+    async def _decided(self, verification_id: uuid.UUID) -> VerificationCase:
+        """Рішення є — документ більше не потрібен (ADR 0029): стираємо файли й копії в чаті."""
+        async with self._tx.begin() as tx:
+            docs = await self._repo(tx).list_documents(verification_id)
+        await self._erase_documents([d for d in docs if d.deleted_at is None])
+        await self.remove_chat_copies()
+        async with self._tx.begin() as tx:
+            return await self._case(tx, self._repo(tx), verification_id)
 
     # ------------------------------------------------------------------ воркер
 
@@ -850,17 +872,36 @@ class PropertiesService:
         return closed
 
     async def purge_documents(self) -> int:
-        """FR-PRP-4, п. 4: файли видаляються через N днів після рішення."""
-        cutoff = self._clock.now() - timedelta(days=self._config.document_retention_days)
+        """FR-PRP-4, п. 4: страховка — файли, які не стерлися одразу після рішення."""
         async with self._tx.begin() as tx:
-            docs = await self._repo(tx).documents_to_purge(cutoff)
-        purged = 0
+            docs = await self._repo(tx).documents_to_purge()
+        return await self._erase_documents(docs)
+
+    async def _erase_documents(self, docs: list[StoredDocument]) -> int:
+        erased = 0
         for doc in docs:
-            await self._delete_file(doc.storage_key)
+            if not await self._delete_file(doc.storage_key):
+                continue  # не позначаємо стертим: спробує purge_documents
             async with self._tx.begin() as tx:
                 await self._repo(tx).mark_document_deleted(doc.id, self._clock.now())
-            purged += 1
-        return purged
+            erased += 1
+        return erased
+
+    async def remove_chat_copies(self) -> int:
+        """ADR 0029: прибрати документи з чатів модераторів — після рішення або за строком."""
+        if self._notifier is None:
+            return 0
+        before = self._clock.now() - timedelta(hours=self._config.chat_copy_hours)
+        async with self._tx.begin() as tx:
+            copies = await self._repo(tx).chat_copies_to_remove(before)
+        removed = 0
+        for copy in copies:
+            if not await try_delete_message(self._notifier, copy.chat_id, copy.message_id):
+                continue
+            async with self._tx.begin() as tx:
+                await self._repo(tx).delete_chat_copy(copy.id)
+            removed += 1
+        return removed
 
     # --------------------------------------------------------------- службове
 
@@ -1124,11 +1165,13 @@ class PropertiesService:
             rival_claims=len(await repo.rival_claims(v.property_id)),
         )
 
-    async def _delete_file(self, key: str) -> None:
+    async def _delete_file(self, key: str) -> bool:
         try:
             await self._storage.delete(key)
         except Exception:  # файл видалить наступне прибирання; не валимо операцію
             log.exception("Не вдалося видалити файл зі сховища")
+            return False
+        return True
 
 
 def _check_profile(prop: PropertyOut, d: PropertyDetails) -> None:

@@ -276,8 +276,8 @@ CREATE UNIQUE INDEX uq_open_ownership_verification
 CREATE INDEX idx_verifications_user  ON user_verifications(user_id);
 CREATE INDEX idx_verifications_queue ON user_verifications(submitted_at) WHERE status = 'pending';
 
--- Файли до перевірки. Лежать у сховищі зашифрованими (Fernet); видаляються
--- через OWNERSHIP_DOC_RETENTION_DAYS після рішення (deleted_at, рядок лишається).
+-- Файли до перевірки. Лежать у сховищі зашифрованими (Fernet); стираються одразу
+-- після рішення (deleted_at, рядок лишається) — ADR 0029.
 CREATE TABLE property_photos (                -- FR-PRP-10, ADR 0011
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     property_id     uuid NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
@@ -301,6 +301,17 @@ CREATE TABLE verification_documents (
     deleted_at      timestamptz
 );
 CREATE INDEX idx_verification_documents_verification ON verification_documents(verification_id);
+
+-- Документи, які бот надіслав модератору в чат: після рішення (або за строком)
+-- бот видаляє ці повідомлення (ADR 0029). NULL — перевірку стерто разом з об'єктом.
+CREATE TABLE document_chat_copies (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    verification_id uuid REFERENCES user_verifications(id) ON DELETE SET NULL,
+    chat_id         bigint NOT NULL,
+    message_id      bigint NOT NULL,
+    sent_at         timestamptz NOT NULL
+);
+CREATE INDEX idx_document_chat_copies_verification ON document_chat_copies(verification_id);
 
 -- =====================================================================
 --  3. ОГОЛОШЕННЯ
@@ -575,7 +586,8 @@ CREATE TABLE contracts (
     external_decided_at timestamptz,           -- CTR-EXT: орендар підтвердив / відхилив
     created_by          uuid NOT NULL REFERENCES users(id),
     created_at          timestamptz NOT NULL DEFAULT now(),
-    signed_at           timestamptz
+    signed_at           timestamptz,
+    files_deleted_at    timestamptz            -- FR-CTR-9: стерто PDF, підписи, data_snapshot і ПІБ
 );
 CREATE INDEX idx_contracts_lease ON contracts(lease_id);
 -- Один «живий» або підписаний договір кожного виду на оренду.
@@ -604,6 +616,16 @@ CREATE INDEX idx_contract_signatures_tax ON contract_signatures(signer_tax_id_ha
     WHERE signer_tax_id_hash IS NOT NULL;
 CREATE INDEX idx_contract_signatures_review ON contract_signatures(uploaded_at)
     WHERE check_status IN ('not_checked', 'auto_ok', 'mismatch');
+
+-- Договір і файл підпису в чаті модератора: бот видаляє їх після рішення (ADR 0029).
+CREATE TABLE signature_chat_copies (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    signature_id    uuid REFERENCES contract_signatures(id) ON DELETE SET NULL,
+    chat_id         bigint NOT NULL,
+    message_id      bigint NOT NULL,
+    sent_at         timestamptz NOT NULL
+);
+CREATE INDEX idx_signature_chat_copies_signature ON signature_chat_copies(signature_id);
 
 -- =====================================================================
 --  7. ОПЛАТИ (тільки облік — гроші йдуть напряму власнику)

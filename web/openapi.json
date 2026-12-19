@@ -1181,10 +1181,26 @@
             "title": "Filename",
             "type": "string"
           },
+          "files_deleted": {
+            "title": "Files Deleted",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kept_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Until"
           },
           "pdf_sha256": {
             "title": "Pdf Sha256",
@@ -1233,7 +1249,9 @@
           "pdf_sha256",
           "filename",
           "created_at",
-          "signed_at"
+          "signed_at",
+          "kept_until",
+          "files_deleted"
         ],
         "title": "ContractOut",
         "type": "object"

@@ -46,6 +46,11 @@ async def purge_ownership_documents(ctx: dict[str, Any]) -> int:
     return await jobs.purge_ownership_documents(container.services)
 
 
+async def remove_chat_copies(ctx: dict[str, Any]) -> int:
+    container: Container = ctx["container"]
+    return await jobs.remove_chat_copies(container.services)
+
+
 async def remind_unsigned_contracts(ctx: dict[str, Any]) -> int:
     container: Container = ctx["container"]
     return await jobs.remind_unsigned_contracts(container.services)
@@ -101,6 +106,7 @@ class WorkerSettings:
         heartbeat,
         send_notifications,
         purge_ownership_documents,
+        remove_chat_copies,
         remind_unsigned_contracts,
         finish_leases,
         payments_daily,
@@ -113,6 +119,7 @@ class WorkerSettings:
         cron(heartbeat, minute={0, 15, 30, 45}, run_at_startup=True),
         cron(send_notifications, second={0, 15, 30, 45}),
         cron(purge_ownership_documents, hour={3}, minute={30}),
+        cron(remove_chat_copies, minute={18, 48}),
         cron(remind_unsigned_contracts, minute={5, 35}),
         cron(finish_leases, hour={0, 6, 12, 18}, minute={10}),
         # О 9:00 за Києвом (UTC+2/+3) — нагадування приходять зранку, не вночі.

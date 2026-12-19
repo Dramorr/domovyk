@@ -191,6 +191,23 @@ class VerificationDocumentRow(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class DocumentChatCopyRow(Base):
+    """Документ, який бот надіслав модератору в чат: прибираємо після рішення (ADR 0029)."""
+
+    __tablename__ = "document_chat_copies"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    # NULL — перевірку стерто разом з об'єктом; копію в чаті все одно треба прибрати.
+    verification_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("user_verifications.id", ondelete="SET NULL")
+    )
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PropertyPhotoRow(Base):
     __tablename__ = "property_photos"
 

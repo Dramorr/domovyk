@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
@@ -18,7 +18,12 @@ from domovyk.domain.contracts import (
     PartyRole,
     SignatureCheck,
 )
-from domovyk.modules.contracts.models import ContractPartyRow, ContractRow, SignatureRow
+from domovyk.modules.contracts.models import (
+    ContractPartyRow,
+    ContractRow,
+    SignatureChatCopyRow,
+    SignatureRow,
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,8 @@ class ContractRecord:
     created_by: uuid.UUID
     created_at: datetime
     signed_at: datetime | None
+    # FR-CTR-9: минув строк зберігання — PDF, підписи й знімок даних стерто.
+    files_deleted_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,15 @@ class NewSignature:
     uploaded_at: datetime
 
 
+@dataclass(frozen=True)
+class ChatCopy:
+    """Повідомлення з договором чи підписом у чаті модератора."""
+
+    id: uuid.UUID
+    chat_id: int
+    message_id: int
+
+
 class ContractsRepository(Protocol):
     async def party_names(self, lease_id: uuid.UUID) -> dict[uuid.UUID, str]: ...
     async def set_party_name(
@@ -97,6 +113,8 @@ class ContractsRepository(Protocol):
     async def current_for_lease(self, lease_id: uuid.UUID) -> ContractRecord | None: ...
     async def latest_version(self, lease_id: uuid.UUID) -> int: ...
     async def file_keys_for_lease(self, lease_id: uuid.UUID) -> list[str]: ...
+    async def leases_with_files(self, lease_ids: list[uuid.UUID]) -> list[uuid.UUID]: ...
+    async def erase_for_lease(self, lease_id: uuid.UUID, at: datetime) -> None: ...
     async def update(self, contract_id: uuid.UUID, **values: Any) -> None: ...
     async def live_older_than(self, before: datetime) -> list[ContractRecord]: ...
     async def signatures(self, contract_id: uuid.UUID) -> list[SignatureRecord]: ...
@@ -111,6 +129,11 @@ class ContractsRepository(Protocol):
         reason: str | None,
     ) -> None: ...
     async def signatures_to_review(self, limit: int) -> list[SignatureRecord]: ...
+    async def add_chat_copy(
+        self, signature_id: uuid.UUID, chat_id: int, message_id: int, at: datetime
+    ) -> None: ...
+    async def chat_copies_to_remove(self, sent_before: datetime) -> list[ChatCopy]: ...
+    async def delete_chat_copy(self, copy_id: uuid.UUID) -> None: ...
     async def lease_ids_signed_by(
         self, tax_id_hash: str, role: PartyRole, exclude_lease: uuid.UUID
     ) -> list[uuid.UUID]: ...
@@ -132,6 +155,7 @@ def _contract(r: ContractRow) -> ContractRecord:
         created_by=r.created_by,
         created_at=r.created_at,
         signed_at=r.signed_at,
+        files_deleted_at=r.files_deleted_at,
     )
 
 
@@ -235,6 +259,31 @@ class SqlContractsRepository:
         )
         return [*pdfs, *sigs]
 
+    async def leases_with_files(self, lease_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        """Які з оренд ще мають нестерті договори."""
+        rows = await self._s.scalars(
+            select(ContractRow.lease_id)
+            .where(ContractRow.lease_id.in_(lease_ids), ContractRow.files_deleted_at.is_(None))
+            .distinct()
+        )
+        return list(rows)
+
+    async def erase_for_lease(self, lease_id: uuid.UUID, at: datetime) -> None:
+        """Прибрати персональні дані договорів оренди. Лишаються дати, статус і SHA-256 PDF."""
+        ids = select(ContractRow.id).where(ContractRow.lease_id == lease_id)
+        await self._s.execute(
+            update(SignatureRow)
+            .where(SignatureRow.contract_id.in_(ids))
+            .values(signer_name=None, signer_tax_id_hash=None, signature_filename="")
+            .execution_options(synchronize_session=False)
+        )
+        await self._s.execute(delete(ContractPartyRow).where(ContractPartyRow.lease_id == lease_id))
+        await self._s.execute(
+            update(ContractRow)
+            .where(ContractRow.lease_id == lease_id)
+            .values(data_snapshot={}, files_deleted_at=at)
+        )
+
     async def update(self, contract_id: uuid.UUID, **values: Any) -> None:
         await self._s.execute(
             update(ContractRow).where(ContractRow.id == contract_id).values(**values)
@@ -312,6 +361,38 @@ class SqlContractsRepository:
             .limit(limit)
         )
         return [_signature(r) for r in rows]
+
+    async def add_chat_copy(
+        self, signature_id: uuid.UUID, chat_id: int, message_id: int, at: datetime
+    ) -> None:
+        self._s.add(
+            SignatureChatCopyRow(
+                signature_id=signature_id, chat_id=chat_id, message_id=message_id, sent_at=at
+            )
+        )
+        await self._s.flush()
+
+    async def chat_copies_to_remove(self, sent_before: datetime) -> list[ChatCopy]:
+        """Підпис уже не чекає модератора, його стерто або копія застара."""
+        rows = await self._s.scalars(
+            select(SignatureChatCopyRow)
+            .outerjoin(SignatureRow, SignatureRow.id == SignatureChatCopyRow.signature_id)
+            .outerjoin(ContractRow, ContractRow.id == SignatureRow.contract_id)
+            .where(
+                or_(
+                    SignatureChatCopyRow.signature_id.is_(None),
+                    SignatureRow.check_status.not_in(list(REVIEW_STATUSES)),
+                    ContractRow.status.not_in(list(LIVE_STATUSES)),
+                    SignatureChatCopyRow.sent_at < sent_before,
+                )
+            )
+        )
+        return [ChatCopy(r.id, r.chat_id, r.message_id) for r in rows]
+
+    async def delete_chat_copy(self, copy_id: uuid.UUID) -> None:
+        await self._s.execute(
+            delete(SignatureChatCopyRow).where(SignatureChatCopyRow.id == copy_id)
+        )
 
     async def lease_ids_signed_by(
         self, tax_id_hash: str, role: PartyRole, exclude_lease: uuid.UUID

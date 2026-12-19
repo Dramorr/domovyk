@@ -52,7 +52,6 @@ async def run_bot(settings: Settings, services: Services | None = None) -> None:
         make_ownership_router(
             settings.mini_app_url,
             max_mb=settings.ownership_doc_max_mb,
-            retention_days=settings.ownership_doc_retention_days,
         )
     )
     dp.include_router(make_contracts_router(settings.mini_app_url))

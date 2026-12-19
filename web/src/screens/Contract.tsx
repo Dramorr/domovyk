@@ -191,14 +191,21 @@ export function ContractBlock({
         {heading && <h2>{t("ct_title")}</h2>}
         <p>{c.signed_at ? t("ct_signed_on", { date: formatDate(c.signed_at) }) : t("ct_signed")}</p>
         {generated && s.parties.map((p) => <SignatureLine key={p.user_id} party={p} />)}
-        <button
-          className="button secondary"
-          disabled={busy}
-          onClick={() => download(generated ? "package" : "pdf")}
-        >
-          <Icon name="doc" size={20} />
-          {generated ? t("ct_download_package") : t("ct_download_pdf")}
-        </button>
+        {c.files_deleted ? (
+          <p className="hint">{t("ct_files_deleted")}</p>
+        ) : (
+          <>
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() => download(generated ? "package" : "pdf")}
+            >
+              <Icon name="doc" size={20} />
+              {generated ? t("ct_download_package") : t("ct_download_pdf")}
+            </button>
+            {c.kept_until && <p className="hint small">{t("ct_kept_until", { date: formatDate(c.kept_until) })}</p>}
+          </>
+        )}
         {note && <p className="hint small">{note}</p>}
         {error && <p className="error">{error}</p>}
       </section>

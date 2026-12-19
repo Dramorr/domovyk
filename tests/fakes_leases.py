@@ -113,6 +113,13 @@ class FakeLeasesRepository:
     async def ids_with_status(self, statuses: list[LeaseStatus]) -> list[uuid.UUID]:
         return [lease.id for lease in self.db.leases.values() if lease.status in statuses]
 
+    async def ended_before(self, before: datetime) -> list[uuid.UUID]:
+        return [
+            lease.id
+            for lease in self.db.leases.values()
+            if lease.status is LeaseStatus.ENDED and lease.ended_at and lease.ended_at < before
+        ]
+
     async def due_to_finish(self, today: date) -> list[uuid.UUID]:
         return [
             lease.id

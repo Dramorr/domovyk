@@ -51,11 +51,18 @@ class TelegramNotifier:
 
     async def send_document(
         self, chat_id: int, filename: str, data: bytes, caption: str | None = None
-    ) -> None:
+    ) -> int:
         try:
-            await self._bot.send_document(
+            message = await self._bot.send_document(
                 chat_id, BufferedInputFile(data, filename=filename), caption=caption
             )
+        except Exception as exc:
+            raise _wrap(exc) from exc
+        return message.message_id
+
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        try:
+            await self._bot.delete_message(chat_id, message_id)
         except Exception as exc:
             raise _wrap(exc) from exc
 

@@ -18,6 +18,7 @@ from domovyk.domain.contracts import (
 )
 from domovyk.modules.contracts.repository import (
     REVIEW_STATUSES,
+    ChatCopy,
     ContractRecord,
     NewContract,
     NewSignature,
@@ -30,6 +31,7 @@ class ContractDb:
     parties: dict[tuple[uuid.UUID, uuid.UUID], tuple[PartyRole, str]] = field(default_factory=dict)
     contracts: dict[uuid.UUID, ContractRecord] = field(default_factory=dict)
     signatures: dict[uuid.UUID, SignatureRecord] = field(default_factory=dict)
+    chat_copies: dict[uuid.UUID, tuple[ChatCopy, uuid.UUID, datetime]] = field(default_factory=dict)
     clock_seq: int = 0
 
 
@@ -111,6 +113,26 @@ class FakeContractsRepository:
             s.signature_storage_key for s in self.db.signatures.values() if s.contract_id in ids
         ]
 
+    async def leases_with_files(self, lease_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        return list(
+            {
+                c.lease_id
+                for c in self.db.contracts.values()
+                if c.lease_id in lease_ids and c.files_deleted_at is None
+            }
+        )
+
+    async def erase_for_lease(self, lease_id: uuid.UUID, at: datetime) -> None:
+        ids = {c.id for c in self.db.contracts.values() if c.lease_id == lease_id}
+        for cid in ids:
+            await self.update(cid, data_snapshot={}, files_deleted_at=at)
+        for s in [s for s in self.db.signatures.values() if s.contract_id in ids]:
+            self.db.signatures[s.id] = dataclasses.replace(
+                s, signer_name=None, signer_tax_id_hash=None, signature_filename=""
+            )
+        for key in [k for k in self.db.parties if k[0] == lease_id]:
+            del self.db.parties[key]
+
     async def update(self, contract_id: uuid.UUID, **values: Any) -> None:
         values.pop("external_decided_at", None)
         self.db.contracts[contract_id] = dataclasses.replace(
@@ -172,6 +194,23 @@ class FakeContractsRepository:
             if s.check_status in REVIEW_STATUSES
             and self.db.contracts[s.contract_id].status in LIVE_STATUSES
         ][:limit]
+
+    async def add_chat_copy(
+        self, signature_id: uuid.UUID, chat_id: int, message_id: int, at: datetime
+    ) -> None:
+        copy = ChatCopy(uuid.uuid4(), chat_id, message_id)
+        self.db.chat_copies[copy.id] = (copy, signature_id, at)
+
+    async def chat_copies_to_remove(self, sent_before: datetime) -> list[ChatCopy]:
+        waiting = {s.id for s in await self.signatures_to_review(10_000)}
+        return [
+            copy
+            for copy, signature_id, at in self.db.chat_copies.values()
+            if signature_id not in waiting or at < sent_before
+        ]
+
+    async def delete_chat_copy(self, copy_id: uuid.UUID) -> None:
+        self.db.chat_copies.pop(copy_id, None)
 
     async def lease_ids_signed_by(
         self, tax_id_hash: str, role: PartyRole, exclude_lease: uuid.UUID

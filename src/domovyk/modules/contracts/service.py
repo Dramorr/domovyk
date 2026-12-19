@@ -12,14 +12,14 @@ import uuid
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
-from domovyk.adapters.notifier.base import Notifier, NotifierError
+from domovyk.adapters.notifier.base import Notifier, NotifierError, try_delete_message
 from domovyk.adapters.pdf.base import PdfError, PdfRenderer
 from domovyk.adapters.signing.base import SignatureParseError, SignatureVerifier
 from domovyk.adapters.storage.base import FileStorage
-from domovyk.core.clock import Clock, to_kyiv
+from domovyk.core.clock import KYIV, Clock, to_kyiv
 from domovyk.core.crypto import identifier_hash
 from domovyk.core.errors import (
     Banned,
@@ -43,11 +43,12 @@ from domovyk.domain.contracts import (
     SignatureCheck,
     accepted_checks,
     clean_legal_name,
+    contract_kept_until,
     looks_like_pdf,
     names_match,
     sha256_hex,
 )
-from domovyk.domain.leases import LeaseOrigin, LeaseStatus, months_between
+from domovyk.domain.leases import LeaseOrigin, LeaseStatus, add_months, months_between
 from domovyk.modules.chat.service import ChatService, SystemCode
 from domovyk.modules.contracts.render import render_contract
 from domovyk.modules.contracts.repository import (
@@ -109,6 +110,10 @@ class ContractsConfig:
     reminder_hours: tuple[int, ...] = (24, 72)
     review_limit: int = 50
     diia_sign_url: str = DIIA_SIGN_URL
+    # FR-CTR-9: скільки місяців після завершення оренди зберігаємо договір (ADR 0029).
+    retention_months: int = 6
+    # Копія договору й підпису в чаті модератора живе не довше (ADR 0029; межа Telegram — 48 год).
+    chat_copy_hours: int = 24
 
 
 class ContractsService:
@@ -505,7 +510,9 @@ class ContractsService:
                 await self._notify(
                     tx, info, [sig.user_id], "signature_rejected", {"reason": clean_reason}
                 )
-            return await self._case(tx, await self._signature(repo, signature_id))
+        await self.remove_chat_copies()
+        async with self._tx.begin() as tx:
+            return await self._case(tx, await self._signature(self._repo(tx), signature_id))
 
     async def send_review_files(self, telegram_uid: int, signature_id: uuid.UUID) -> int:
         """Модератору в чат: PDF договору й файл підпису — для перевірки на czo.gov.ua."""
@@ -514,13 +521,48 @@ class ContractsService:
             repo = self._repo(tx)
             sig = await self._signature(repo, signature_id)
             contract = await repo.get(sig.contract_id)
-        if contract is None:
+        if contract is None or contract.files_deleted_at is not None:
             raise NotFound("Договір не знайдено")
         files = [
             (_pdf_name(contract), await self._storage.get(contract.pdf_storage_key)),
             (sig.signature_filename, await self._storage.get(sig.signature_storage_key)),
         ]
-        return await self._send(telegram_uid, files)
+        if self._notifier is None:
+            raise ServiceUnavailable("Надсилання файлів не налаштовано")
+        for name, data in files:
+            try:
+                message_id = await self._notifier.send_document(telegram_uid, name, data)
+            except NotifierError as exc:
+                raise ServiceUnavailable("Не вдалося надіслати файл у чат") from exc
+            try:
+                async with self._tx.begin() as tx:
+                    await self._repo(tx).add_chat_copy(
+                        signature_id, telegram_uid, message_id, self._clock.now()
+                    )
+            except Exception:
+                # Не запам'ятали — потім не приберемо. Тож прибираємо зараз.
+                await try_delete_message(self._notifier, telegram_uid, message_id)
+                raise
+        return len(files)
+
+    async def remove_chat_copies(self) -> int:
+        """ADR 0029: договір і підпис із чату модератора — після рішення або за строком.
+
+        Файли, які сторони самі попросили собі в чат, не чіпаємо.
+        """
+        if self._notifier is None:
+            return 0
+        before = self._clock.now() - timedelta(hours=self._config.chat_copy_hours)
+        async with self._tx.begin() as tx:
+            copies = await self._repo(tx).chat_copies_to_remove(before)
+        removed = 0
+        for copy in copies:
+            if not await try_delete_message(self._notifier, copy.chat_id, copy.message_id):
+                continue
+            async with self._tx.begin() as tx:
+                await self._repo(tx).delete_chat_copy(copy.id)
+            removed += 1
+        return removed
 
     # ---------------------------------------------------- договір поза Домовиком
 
@@ -638,6 +680,8 @@ class ContractsService:
             current = await repo.current_for_lease(lease_id)
             names = await repo.party_names(lease_id)
             version = await repo.latest_version(lease_id) + 1
+        if current is not None and current.files_deleted_at is not None:
+            raise NotFound("Договір стерто: минув строк зберігання")
         fresh = current is not None and (
             current.status is ContractStatus.SIGNED
             or (current.status in LIVE_STATUSES and current.conditions_hash == info.conditions_hash)
@@ -698,6 +742,26 @@ class ContractsService:
             keys = await self._repo(tx).file_keys_for_lease(lease_id)
         for key in keys:
             await self._delete_file(key)
+
+    async def purge_ended(self) -> int:
+        """FR-CTR-9: через N місяців після завершення оренди стерти PDF, підписи й ПІБ."""
+        now = self._clock.now()
+        first_kept = add_months(to_kyiv(now).date(), -self._config.retention_months)
+        ended = await self._leases.ended_before(datetime.combine(first_kept, time.min, KYIV))
+        if not ended:
+            return 0
+        async with self._tx.begin() as tx:
+            lease_ids = await self._repo(tx).leases_with_files(ended)
+        purged = 0
+        for lease_id in lease_ids:
+            async with self._tx.begin() as tx:
+                keys = await self._repo(tx).file_keys_for_lease(lease_id)
+            if not all([await self._delete_file(key) for key in keys]):
+                continue  # щось не стерлося — повторить наступний запуск
+            async with self._tx.begin() as tx:
+                await self._repo(tx).erase_for_lease(lease_id, now)
+            purged += 1
+        return purged
 
     async def remind_unsigned(self) -> int:
         """Нагадування тим, хто ще не підписав: через 24 і 72 год (BOT_FLOWS CTR-SIGN)."""
@@ -786,7 +850,7 @@ class ContractsService:
             lease_id=lease.id,
             lease_status=lease.status.value,
             my_role=my_role,
-            contract=_contract_out(current) if current else None,
+            contract=_contract_out(current, self._kept_until(info)) if current else None,
             parties=parties,
             stale=stale,
             needs_names=any(p.legal_name is None for p in parties) or len(parties) < 2,
@@ -810,6 +874,11 @@ class ContractsService:
             landlord_name_hint=owner_hint,
             diia_sign_url=self._config.diia_sign_url,
         )
+
+    def _kept_until(self, info: LeaseForContract) -> date | None:
+        if info.ended_at is None:
+            return None
+        return contract_kept_until(to_kyiv(info.ended_at).date(), self._config.retention_months)
 
     async def _case(self, tx: Tx, sig: SignatureRecord) -> SignatureCase:
         repo = self._repo(tx)
@@ -870,6 +939,8 @@ class ContractsService:
             contract = await self._repo(tx).get(contract_id)
         if contract is None:
             raise NotFound("Договір не знайдено")
+        if contract.files_deleted_at is not None:
+            raise NotFound("Договір стерто: минув строк зберігання")
         return contract
 
     @staticmethod
@@ -970,11 +1041,13 @@ class ContractsService:
                 raise ServiceUnavailable("Не вдалося надіслати файл у чат") from exc
         return len(files)
 
-    async def _delete_file(self, key: str) -> None:
+    async def _delete_file(self, key: str) -> bool:
         try:
             await self._storage.delete(key)
         except Exception:  # файл прибере наступне чищення; операцію не валимо
-            log.exception("Не вдалося видалити файл підпису")
+            log.exception("Не вдалося видалити файл договору чи підпису")
+            return False
+        return True
 
 
 def _party_role(info: LeaseForContract) -> PartyRole | None:
@@ -1004,7 +1077,7 @@ def _signature_out(sig: SignatureRecord, accepted: frozenset[SignatureCheck]) ->
     )
 
 
-def _contract_out(c: ContractRecord) -> ContractOut:
+def _contract_out(c: ContractRecord, kept_until: date | None) -> ContractOut:
     return ContractOut(
         id=c.id,
         source=c.source,
@@ -1015,6 +1088,8 @@ def _contract_out(c: ContractRecord) -> ContractOut:
         filename=_pdf_name(c),
         created_at=c.created_at,
         signed_at=c.signed_at,
+        kept_until=kept_until,
+        files_deleted=c.files_deleted_at is not None,
     )
 
 

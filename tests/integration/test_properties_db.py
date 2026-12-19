@@ -8,13 +8,15 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
 from domovyk.core.errors import DuplicateAddress
+from domovyk.core.tx import SqlTx
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.interfaces.telegram.notifications import make_renderer
+from domovyk.modules.properties.repository import SqlPropertiesRepository
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate, RoomIn
 from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V
 from tests.fakes_properties import PDF, FakeNotifier
@@ -96,8 +98,8 @@ async def test_full_ownership_cycle(
     assert await s.notifications.unread_count(OWNER) == 0
     assert await s.notifications.unread_count(ADMIN_TG) == 2
 
-    it_clock.advance(timedelta(days=31))
-    assert await s.properties.purge_documents() == 2
+    assert all(d.deleted for d in case.verification.documents)  # ADR 0029: одразу
+    assert await s.properties.purge_documents() == 0
 
     async with engine.connect() as conn:
         signals = (await conn.execute(text("SELECT signal_type FROM risk_signals"))).scalars()
@@ -115,6 +117,30 @@ async def test_full_ownership_cycle(
             text("SELECT count(*) FROM districts WHERE name = 'Шевченківський район'")
         )
         assert districts == 1
+
+
+async def test_chat_copies_db(
+    services: Services, engine: AsyncEngine, it_clock: FixedClock
+) -> None:
+    """Копії документів у чаті: живі — лишаються, застарілі й осиротілі — прибираємо."""
+    await _user(services, OWNER)
+    prop = await services.properties.create_property(OWNER, _flat())
+    out = await services.properties.upload_document(OWNER, prop.id, "довідка.pdf", PDF)
+    assert out.verification is not None
+    vid = out.verification.id
+    now = it_clock.now()
+    async with AsyncSession(engine) as session, session.begin():
+        repo = SqlPropertiesRepository(SqlTx(session))
+        await repo.add_chat_copy(vid, ADMIN_TG, 1, now)
+        await repo.add_chat_copy(vid, ADMIN_TG, 2, now - timedelta(hours=30))
+        stale = await repo.chat_copies_to_remove(now - timedelta(hours=24))
+        assert [c.message_id for c in stale] == [2]
+        await repo.delete_chat_copy(stale[0].id)
+    await services.properties.delete_property(OWNER, prop.id)
+    async with AsyncSession(engine) as session, session.begin():
+        repo = SqlPropertiesRepository(SqlTx(session))
+        orphans = await repo.chat_copies_to_remove(now - timedelta(hours=24))
+        assert [c.message_id for c in orphans] == [1]
 
 
 async def test_db_constraints(services: Services, engine: AsyncEngine) -> None:

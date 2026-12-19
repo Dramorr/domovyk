@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from domovyk.adapters.geocoder.base import GeocodedAddress, GeocoderError
+from domovyk.adapters.notifier.base import NotifierError
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
 from domovyk.core.errors import (
@@ -174,7 +175,7 @@ async def test_approve_closes_rival_claims(env: tuple[Services, FakeDb]) -> None
     assert other is not None
     (closed,) = [n for n in db.prop.notifications if n.type == "property_closed"]
     assert closed.user_id == other.id and closed.payload["reason"] == "claimed"
-    assert len(db.storage.files) == 1  # лишилась тільки довідка підтвердженого власника
+    assert db.storage.files == {}  # і конкурента, і підтвердженого власника (ADR 0029)
     assert {"action": "property.close", "entity_id": str(squatter.id)}.items() <= next(
         a for a in db.audit if a["action"] == "property.close"
     ).items()
@@ -433,18 +434,63 @@ async def test_send_documents_to_moderator_chat(env: tuple[Services, FakeDb]) ->
         await s.properties.send_documents_to_chat(OWNER, verification.id)
 
 
-async def test_purge_documents_after_retention(
+@pytest.mark.parametrize("approve", [True, False])
+async def test_documents_erased_right_after_decision(
+    env: tuple[Services, FakeDb], approve: bool
+) -> None:
+    """ADR 0029: рішення є — файл зі сховища й копія в чаті модератора зникають одразу."""
+    s, db = env
+    _, verification = await _submitted(s)
+    await s.properties.send_documents_to_chat(ADMIN_TG, verification.id)
+    assert await s.properties.remove_chat_copies() == 0  # ще перевіряє — копія потрібна
+    if approve:
+        case = await s.properties.approve(ADMIN_TG, verification.id, "Тарас Шевченко")
+    else:
+        case = await s.properties.reject(ADMIN_TG, verification.id, "Нечитабельно")
+    assert case.verification.documents[0].deleted
+    assert db.storage.files == {}
+    assert db.notifier.deleted == [(ADMIN_TG, 1)]
+    assert db.prop.chat_copies == {}
+    assert await s.properties.purge_documents() == 0
+
+
+async def test_failed_erase_is_retried(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Файл не стерся — не брешемо, що стерто: нічна задача пробує ще раз."""
+    s, db = env
+    _, verification = await _submitted(s)
+
+    async def broken(key: str) -> None:
+        raise OSError("диск зайнятий")
+
+    with monkeypatch.context() as m:
+        m.setattr(db.storage, "delete", broken)
+        case = await s.properties.approve(ADMIN_TG, verification.id, "Тарас Шевченко")
+        assert not case.verification.documents[0].deleted
+        assert await s.properties.purge_documents() == 0
+    assert await s.properties.purge_documents() == 1
+    assert db.storage.files == {}
+
+
+async def test_chat_copies_expire_and_survive_temporary_failure(
     env: tuple[Services, FakeDb], clock: FixedClock
 ) -> None:
     s, db = env
-    _, verification = await _submitted(s)
-    await s.properties.approve(ADMIN_TG, verification.id, "Тарас Шевченко")
-    assert await s.properties.purge_documents() == 0
-    clock.advance(timedelta(days=31))
-    assert await s.properties.purge_documents() == 1
-    assert db.storage.files == {}
-    case = await s.properties.verification_case(ADMIN_TG, verification.id)
-    assert case.verification.documents[0].deleted
+    prop, verification = await _submitted(s)
+    await s.properties.send_documents_to_chat(ADMIN_TG, verification.id)
+    clock.advance(timedelta(hours=25))  # модератор так і не вирішив
+    db.notifier.fail = NotifierError("мережа")
+    assert await s.properties.remove_chat_copies() == 0
+    db.notifier.fail = None
+    assert await s.properties.remove_chat_copies() == 1
+    assert len(db.storage.files) == 1  # сам документ чекає рішення
+    # Повідомлення вже немає — не пробуємо вічно.
+    await s.properties.send_documents_to_chat(ADMIN_TG, verification.id)
+    await s.properties.delete_property(OWNER, prop.id)
+    db.notifier.fail = NotifierError("немає повідомлення", permanent=True)
+    assert await s.properties.remove_chat_copies() == 1
+    assert db.prop.chat_copies == {}
 
 
 async def test_delete_property_removes_files(env: tuple[Services, FakeDb]) -> None:

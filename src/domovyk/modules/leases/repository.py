@@ -51,6 +51,7 @@ class LeaseRecord:
     termination_reason: str | None = None
     termination_by: uuid.UUID | None = None
     termination_requested_at: datetime | None = None
+    ended_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,7 @@ class LeasesRepository(Protocol):
     async def delete(self, lease_id: uuid.UUID) -> None: ...
     async def due_to_finish(self, today: date) -> list[uuid.UUID]: ...
     async def ids_with_status(self, statuses: list[LeaseStatus]) -> list[uuid.UUID]: ...
+    async def ended_before(self, before: datetime) -> list[uuid.UUID]: ...
     async def open_unit_ids(self, unit_ids: list[uuid.UUID]) -> set[uuid.UUID]: ...
     async def open_until(self, unit_ids: list[uuid.UUID]) -> date | None: ...
     async def statuses_on_units(
@@ -188,6 +190,7 @@ def _lease(r: LeaseRow) -> LeaseRecord:
         termination_reason=r.termination_reason,
         termination_by=r.termination_by,
         termination_requested_at=r.termination_requested_at,
+        ended_at=r.ended_at,
     )
 
 
@@ -292,6 +295,14 @@ class SqlLeasesRepository:
 
     async def ids_with_status(self, statuses: list[LeaseStatus]) -> list[uuid.UUID]:
         rows = await self._s.scalars(select(LeaseRow.id).where(LeaseRow.status.in_(statuses)))
+        return list(rows)
+
+    async def ended_before(self, before: datetime) -> list[uuid.UUID]:
+        rows = await self._s.scalars(
+            select(LeaseRow.id).where(
+                LeaseRow.status == LeaseStatus.ENDED, LeaseRow.ended_at < before
+            )
+        )
         return list(rows)
 
     async def due_to_finish(self, today: date) -> list[uuid.UUID]:

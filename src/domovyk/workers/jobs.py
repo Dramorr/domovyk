@@ -26,7 +26,7 @@ async def send_notifications(services: Services, notifier: Notifier, mini_app_ur
 
 
 async def purge_ownership_documents(services: Services) -> int:
-    """FR-PRP-4, п. 4: файли довідок — геть через N днів після рішення."""
+    """Нічне прибирання: скасовані оренди, неперевірені об'єкти, довідки, старі договори."""
     leases = await services.leases.purge_cancelled()  # FR-LSE-9
     if leases:
         log.info("Видалено скасованих оренд: %s", leases)
@@ -36,7 +36,19 @@ async def purge_ownership_documents(services: Services) -> int:
     purged = await services.properties.purge_documents()
     if purged:
         log.info("Видалено документів власності: %s", purged)
+    contracts = await services.contracts.purge_ended()  # FR-CTR-9
+    if contracts:
+        log.info("Стерто договорів за строком зберігання (оренд): %s", contracts)
     return purged
+
+
+async def remove_chat_copies(services: Services) -> int:
+    """ADR 0029: довідки, договори й підписи з чатів модераторів."""
+    removed = await services.properties.remove_chat_copies()
+    removed += await services.contracts.remove_chat_copies()
+    if removed:
+        log.info("Прибрано копій документів із чатів: %s", removed)
+    return removed
 
 
 async def finish_leases(services: Services) -> int:
@@ -107,6 +119,7 @@ async def dev_background_loop(services: Services, notifier: Notifier, mini_app_u
                 await purge_ownership_documents(services)
                 since_purge = 0
             if since_remind >= REMIND_INTERVAL_SECONDS:
+                await remove_chat_copies(services)
                 await remind_unsigned_contracts(services)
                 await finish_leases(services)
                 await payments_daily(services)

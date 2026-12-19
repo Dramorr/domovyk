@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, SmallInteger, Text, func, text
+from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, SmallInteger, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -61,6 +61,7 @@ class ContractRow(Base):
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    files_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SignatureRow(Base):
@@ -89,3 +90,20 @@ class SignatureRow(Base):
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class SignatureChatCopyRow(Base):
+    """Договір чи файл підпису, надісланий модератору в чат: прибираємо (ADR 0029)."""
+
+    __tablename__ = "signature_chat_copies"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    # NULL — підпис стерто разом з орендою; копію в чаті все одно треба прибрати.
+    signature_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("contract_signatures.id", ondelete="SET NULL")
+    )
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -22,6 +22,7 @@ from domovyk.core.errors import (
     Conflict,
     InvalidInput,
     LeaseLimitReached,
+    NotFound,
     PermissionDenied,
     ServiceUnavailable,
 )
@@ -31,6 +32,7 @@ from domovyk.domain.contracts import (
     SignatureCheck,
     clean_legal_name,
     names_match,
+    sha256_hex,
 )
 from domovyk.domain.leases import LeaseStatus, MemberRole, PayMethod
 from domovyk.domain.properties import OwnershipStatus, PropertyKind, VerificationStatus
@@ -490,6 +492,77 @@ async def test_purged_lease_removes_contract_files(env: tuple[Services, FakeDb])
     await s.leases.hide(OWNER, lease_id)
     await s.leases.hide(TENANT, lease_id)
     assert not [k for k in db.storage.files if k.startswith(f"contracts/{lease_id}/")]
+
+
+async def test_ended_lease_contract_erased_after_retention(
+    env: tuple[Services, FakeDb], clock: FixedClock
+) -> None:
+    """FR-CTR-9: договір завершеної оренди живе 6 місяців, далі стираються файли й ПІБ."""
+    s, db = env
+    lease_id, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, OWNER_NAME))
+    await _approve_all(s, db)
+    state = await s.contracts.state(TENANT, lease_id)
+    assert state.contract is not None and state.contract.kept_until is None
+    prefix = f"contracts/{lease_id}/"
+
+    clock.advance(timedelta(days=359))  # 1.11.2027: строк минув 31.10
+    assert await s.leases.finish_due() == 1
+    state = await s.contracts.state(TENANT, lease_id)
+    assert state.contract is not None and state.contract.kept_until == date(2028, 5, 1)
+    clock.advance(timedelta(days=182))  # 1.05.2028 — останній день
+    assert await s.contracts.purge_ended() == 0
+    assert (await s.contracts.document(TENANT, contract_id))[1] == pdf
+
+    clock.advance(timedelta(days=1))
+    assert await s.contracts.purge_ended() == 1
+    assert not [k for k in db.storage.files if k.startswith(prefix)]
+    assert db.contract.parties == {}
+    assert db.contract.contracts[contract_id].data_snapshot == {}
+    assert all(x.signer_name is None for x in db.contract.signatures.values())
+    state = await s.contracts.state(TENANT, lease_id)
+    assert state.contract is not None and state.contract.files_deleted
+    assert state.contract.pdf_sha256 == sha256_hex(pdf)  # власну копію можна звірити
+    for call in (
+        s.contracts.document(TENANT, contract_id),
+        s.contracts.package(TENANT, contract_id),
+        s.contracts.file_by_link(contract_id, "pdf"),
+        s.contracts.preview(TENANT, lease_id),
+    ):
+        with pytest.raises(NotFound):
+            await call
+    assert await s.contracts.purge_ended() == 0
+
+
+@pytest.mark.parametrize("approve", [True, False])
+async def test_review_files_removed_from_moderator_chat(
+    env: tuple[Services, FakeDb], approve: bool
+) -> None:
+    """ADR 0029: після рішення договір і підпис зникають із чату; копії сторін лишаються."""
+    s, db = env
+    _, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    (sig,) = db.contract.signatures.values()
+    await s.contracts.send_to_chat(TENANT, contract_id, "pdf")  # повідомлення 1 — орендарю
+    assert await s.contracts.send_review_files(ADMIN_TG, sig.id) == 2
+    assert await s.contracts.remove_chat_copies() == 0  # модератор ще перевіряє
+    await s.contracts.review_signature(ADMIN_TG, sig.id, approve, None if approve else "Не той")
+    assert db.notifier.deleted == [(ADMIN_TG, 2), (ADMIN_TG, 3)]
+    assert db.contract.chat_copies == {}
+
+
+async def test_review_files_expire_without_decision(
+    env: tuple[Services, FakeDb], clock: FixedClock
+) -> None:
+    s, db = env
+    _, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    (sig,) = db.contract.signatures.values()
+    await s.contracts.send_review_files(ADMIN_TG, sig.id)
+    clock.advance(timedelta(hours=25))
+    assert await s.contracts.remove_chat_copies() == 2
+    assert len(await s.contracts.review_queue(ADMIN_TG)) == 1
 
 
 async def test_mismatch_only_with_ownership_doc(env: tuple[Services, FakeDb]) -> None:

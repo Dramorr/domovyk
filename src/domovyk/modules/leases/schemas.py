@@ -259,6 +259,7 @@ class LeaseForContract(BaseModel):
     responsible_user_id: uuid.UUID | None
     viewer_user_id: uuid.UUID | None
     conditions_hash: str
+    ended_at: datetime | None = None
 
 
 class InvitePreview(BaseModel):

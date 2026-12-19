@@ -12,6 +12,7 @@ import uuid
 from html import escape
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import CommandStart
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
@@ -73,7 +74,7 @@ def _property_id(payload: str | None) -> uuid.UUID | None:
         return None
 
 
-def make_ownership_router(mini_app_url: str, *, max_mb: int, retention_days: int) -> Router:
+def make_ownership_router(mini_app_url: str, *, max_mb: int) -> Router:
     router = Router(name="ownership")
 
     @router.message(CommandStart(deep_link=True, magic=F.args.startswith(OWN_PREFIX)))
@@ -101,7 +102,7 @@ def make_ownership_router(mini_app_url: str, *, max_mb: int, retention_days: int
             {"street": prop.street, "house_number": prop.house_number, "apartment": prop.apartment}
         )
         await message.answer(
-            uk.OWN_BOT_SEND_PDF.format(address=address, days=retention_days),
+            uk.OWN_BOT_SEND_PDF.format(address=address),
             reply_markup=_actions_keyboard(with_submit=False),
         )
 
@@ -146,9 +147,15 @@ def make_ownership_router(mini_app_url: str, *, max_mb: int, retention_days: int
         except DomainError:
             await message.answer(uk.OWN_BOT_ERROR)
             return
+        # Файл уже в сховищі (зашифрований) — копія в чаті лише зайвий ризик (ADR 0029).
+        try:
+            cleaned = await message.delete()
+        except TelegramAPIError:
+            cleaned = False
         count = len(result.verification.documents) if result.verification else 0
+        received = uk.OWN_BOT_RECEIVED.format(filename=escape(doc.file_name or "PDF"), count=count)
         await message.answer(
-            uk.OWN_BOT_RECEIVED.format(filename=escape(doc.file_name or "PDF"), count=count),
+            f"{received}\n\n{uk.OWN_BOT_CHAT_CLEANED}" if cleaned else received,
             reply_markup=_actions_keyboard(with_submit=True),
         )
 

@@ -10,10 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import date
 from enum import StrEnum
 from typing import Any
 
 from domovyk.core.errors import InvalidInput
+from domovyk.domain.leases import add_months
 from domovyk.domain.state_machine import TransitionTable
 
 TEMPLATE_CODE = "lease_v1"
@@ -21,6 +23,11 @@ SIGNATURE_MAX_BYTES = 5 * 1024 * 1024  # CTR-SIGN: файл підпису до 
 EXTERNAL_PDF_MAX_BYTES = 10 * 1024 * 1024  # CTR-EXT: готовий договір до 10 МБ
 LEGAL_NAME_MIN = 5  # як CHECK у contract_parties.full_name
 LEGAL_NAME_MAX = 120
+
+
+def contract_kept_until(ended_on: date, months: int) -> date:
+    """Останній день, коли договір завершеної оренди ще можна завантажити (FR-CTR-9)."""
+    return add_months(ended_on, months)
 
 
 class ContractSource(StrEnum):

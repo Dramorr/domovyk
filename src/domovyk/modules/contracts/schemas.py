@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -54,6 +54,9 @@ class ContractOut(BaseModel):
     filename: str
     created_at: datetime
     signed_at: datetime | None
+    # FR-CTR-9: оренду завершено — до якого дня ще можна завантажити; і чи вже стерто.
+    kept_until: date | None
+    files_deleted: bool
 
 
 class ContractState(BaseModel):

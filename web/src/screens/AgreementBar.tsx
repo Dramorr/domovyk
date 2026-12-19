@@ -72,15 +72,17 @@ export function AgreementSheet({
   const [busy, setBusy] = useState(false);
   const [pdf, setPdf] = useState<{ data: ArrayBuffer; draft: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const p = lease.proposal;
+  const c = contract?.contract;
+  const erased = !!c?.files_deleted;
+  const live = c && c.status !== "void" && !erased;
   useEffect(() => {
+    if (erased) return;
     api
       .contractPreview(lease.id)
       .then(setPdf)
       .catch((e: unknown) => setError(errorText(e)));
-  }, [lease.id]);
-  const p = lease.proposal;
-  const c = contract?.contract;
-  const live = c && c.status !== "void";
+  }, [lease.id, erased]);
 
   const diff: string[] = [];
   if (p) {
@@ -132,8 +134,9 @@ export function AgreementSheet({
             <p className="hint small">{t("ab_proposal_pdf_hint")}</p>
           </section>
         )}
+        {erased && <p className="hint">{t("ct_files_deleted")}</p>}
         {error && <p className="error">{error}</p>}
-        {!pdf && !error && <div className="skeleton pdf-skeleton" />}
+        {!pdf && !error && !erased && <div className="skeleton pdf-skeleton" />}
         {pdf && <PdfViewer data={pdf.data} />}
         {live && c && (
           <button
