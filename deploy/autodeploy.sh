@@ -47,5 +47,7 @@ git merge --ff-only --quiet "$new" \
 docker compose up -d --build --remove-orphans >> "$LOG" 2>&1 \
     || fail "docker compose up не вдався, код уже ${new:0:7}: перевір docker compose ps і logs"
 docker image prune -f > /dev/null 2>&1
+# Спільний зі spender кеш збирання: прибираємо лише те, чим ніхто не користувався 3 доби
+docker builder prune -f --filter until=72h > /dev/null 2>&1
 rm -f "$FAILED"
 log "оновлено до ${new:0:7}"
