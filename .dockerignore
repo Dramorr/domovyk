@@ -1,4 +1,8 @@
+# Тести не викидаємо: їх ганяє етап test. У робочий образ Dockerfile копіює лише код.
 .git
+.github
+.claude
+.playwright-mcp
 .env
 .env.*
 .venv
@@ -8,7 +12,10 @@
 .pytest_cache
 web
 site
+assets
 docs
-tests
+data
 storage
 uploads
+backups
+logs

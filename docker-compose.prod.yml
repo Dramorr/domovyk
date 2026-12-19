@@ -1,0 +1,110 @@
+# Сервер (docs/DEPLOY.md). Локально — docker-compose.yml.
+# У .env на сервері: COMPOSE_FILE=docker-compose.prod.yml — тоді вистачає `docker compose ps`.
+# Портів назовні немає: HTTPS приймає Caddy сусіднього проєкту через мережу edge.
+name: domovyk
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  build:
+    context: .
+    target: runtime
+    args:
+      UID: ${APP_UID:-1000}
+      GID: ${APP_GID:-1000}
+  image: domovyk-app
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 20s
+  env_file: .env
+  environment: &app-env
+    DATABASE_URL: postgresql+asyncpg://domovyk:${POSTGRES_PASSWORD:?Задай POSTGRES_PASSWORD у .env}@domovyk-db:5432/domovyk
+    REDIS_URL: redis://domovyk-redis:6379/0
+    BOT_FSM_STORAGE: redis
+    STORAGE_DIR: /app/storage
+    TZ: Europe/Kyiv
+  volumes:
+    - ./storage:/app/storage
+  mem_limit: 512m
+  logging: *logging
+  depends_on: &app-deps
+    domovyk-db:
+      condition: service_healthy
+    domovyk-redis:
+      condition: service_healthy
+    domovyk-migrate:
+      condition: service_completed_successfully
+
+services:
+  domovyk-db:
+    image: postgis/postgis:16-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: domovyk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задай POSTGRES_PASSWORD у .env}
+      POSTGRES_DB: domovyk
+      TZ: Europe/Kyiv
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      # -h: під час ініціалізації Postgres слухає лише сокет — так не вважаємо його готовим зарано
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U domovyk -d domovyk"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  domovyk-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Kyiv
+    volumes:
+      - ./data/redis:/data
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  domovyk-migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      domovyk-db:
+        condition: service_healthy
+
+  domovyk-api:
+    <<: *app
+    command: ["python", "-m", "domovyk.interfaces.api"]
+    environment:
+      <<: *app-env
+      API_HOST: 0.0.0.0   # лише всередині docker-мереж
+      API_PORT: "8000"
+    networks: [default, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  domovyk-bot:
+    <<: *app
+    command: ["python", "-m", "domovyk.interfaces.telegram"]
+
+  domovyk-worker:
+    <<: *app
+    command: ["arq", "domovyk.workers.WorkerSettings"]
+
+networks:
+  edge:
+    external: true   # раз на сервері: docker network create edge

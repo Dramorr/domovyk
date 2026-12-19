@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC
 from typing import Any, ClassVar
 
 from arq import cron
@@ -115,6 +116,8 @@ class WorkerSettings:
         expire_applications,
         showings_tick,
     ]
+    # Години нижче — UTC. Без цього arq бере пояс системи, а на сервері TZ=Europe/Kyiv.
+    timezone = UTC
     cron_jobs: ClassVar[list[Any]] = [
         cron(heartbeat, minute={0, 15, 30, 45}, run_at_startup=True),
         cron(send_notifications, second={0, 15, 30, 45}),
