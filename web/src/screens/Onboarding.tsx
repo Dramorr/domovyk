@@ -203,7 +203,7 @@ function SlideBody({ slide, active }: { slide: SlideKey; active: boolean }) {
   );
 }
 
-/** Картка «орендую / здаю»: та сама на слайдері й у ModeChoice. */
+/** Картка «орендую / здаю» для ModeChoice. */
 function RoleCard({
   role,
   title,
@@ -320,10 +320,6 @@ export function Intro({
               <>
                 <SlideArt pose="point" active={at === ROLE_AT} />
                 <h1>{t("onb_intro_role_title")}</h1>
-                <div className="mode-cards">
-                  <RoleCard role="tenant" title={t("onb_intro_tenant_role")} picked={role === "tenant"} onClick={() => pick("tenant")} />
-                  <RoleCard role="landlord" title={t("onb_intro_landlord_role")} picked={role === "landlord"} onClick={() => pick("landlord")} />
-                </div>
                 <p>{t("onb_intro_role_text")}</p>
               </>,
             )}
@@ -368,8 +364,20 @@ export function Intro({
             ))}
           </div>
           {error && <p className="error">{error}</p>}
-          {at < last || !role ? (
-            <button className="button" disabled={at === ROLE_AT && !role} onClick={() => go(at + 1)}>
+          {/* На виборі ролі «Далі» немає: сама відповідь веде вперед. */}
+          {at === ROLE_AT ? (
+            <div className="pair">
+              <button className="button role-tenant" onClick={() => pick("tenant")}>
+                <Icon name="search" size={20} />
+                {t("onb_intro_tenant_role")}
+              </button>
+              <button className="button role-landlord" onClick={() => pick("landlord")}>
+                <Icon name="building" size={20} />
+                {t("onb_intro_landlord_role")}
+              </button>
+            </div>
+          ) : at < last ? (
+            <button className="button" onClick={() => go(at + 1)}>
               {t("onb_intro_next")} <Icon name="chevron" size={20} />
             </button>
           ) : (

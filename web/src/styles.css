@@ -1772,7 +1772,7 @@ ul.plain li {
 .intro {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - 88px);
+  min-height: calc(100dvh - 96px);
 }
 
 .intro-top {
@@ -2043,6 +2043,38 @@ ul.plain li {
 
 .intro-bottom {
   padding-top: 8px;
+}
+
+/* Низький екран: менший малюнок, щоб кнопки внизу лишались на виду. */
+@media (max-height: 700px) {
+  .intro-slide {
+    padding: 0 4px 8px;
+  }
+
+  .intro-slide .intro-art,
+  .intro-slide .cycle-art {
+    width: 132px;
+    height: 132px;
+  }
+
+  .intro-slide .cycle-art {
+    margin: 12px auto;
+  }
+}
+
+/* Вибір ролі: кожна кнопка — кольору свого режиму. */
+.button.role-tenant,
+.button.role-landlord {
+  padding: 12px 8px;
+  white-space: nowrap;
+}
+
+.button.role-tenant {
+  background: #1e4d3b;
+}
+
+.button.role-landlord {
+  background: #3f6f9a;
 }
 
 .intro-dots {
@@ -5395,10 +5427,6 @@ p.field + .pq-options,
   color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
-}
-
-.intro-slide .mode-cards + p {
-  margin-top: 14px;
 }
 
 /* ------------------------------------------------- рядки, смуга, фото на всю ширину (ADR 0036) */
