@@ -18,6 +18,7 @@ from domovyk.domain.leases import (
 from domovyk.domain.properties import UnitKind
 from domovyk.domain.property_profile import ChildrenPolicy, PetsPolicy, SmokingPolicy
 from domovyk.modules.properties.service import PropertyOut
+from domovyk.modules.users.schemas import PartyProfile
 
 PartyRole = Literal["landlord", "responsible", "co_tenant"]
 
@@ -213,6 +214,12 @@ class MemberOut(BaseModel):
     display_name: str
     role: PartyRole
     joined_at: datetime | None
+
+
+class TenantCard(PartyProfile):
+    """Картка орендаря для власника: номер — лише поки оренда чинна."""
+
+    phone: str | None = None
 
 
 class InviteOut(BaseModel):

@@ -4,8 +4,10 @@ import { api, setInitData, type Attention, type Invite, type Lease, type Me, typ
 import { BOT_USERNAME, botLink } from "./config";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
-import { LeaseCard } from "./screens/LeaseCard";
-import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep, TenantHome } from "./screens/Leases";
+import { PropertyList } from "./screens/LandlordHome";
+import { LeaseCard, type LeaseNav, LeaseSectionScreen } from "./screens/LeaseCard";
+import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep } from "./screens/Leases";
+import { TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
 import { ListingScreen } from "./screens/Listing";
@@ -15,7 +17,8 @@ import { MetersScreen } from "./screens/Meters";
 import { NotificationsScreen } from "./screens/Notifications";
 import { Profile } from "./screens/Profile";
 import { PropertyProfile } from "./screens/PropertyProfile";
-import { NewProperty, OwnershipScreen, PropertyCard, PropertyList } from "./screens/Properties";
+import { NewProperty } from "./screens/Properties";
+import { PropertyCard, PropertySectionScreen } from "./screens/PropertyCard";
 import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
 import { Helper } from "./helper";
 import { errorText, Mascot, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
@@ -32,12 +35,13 @@ type Route =
   | { name: "profile" }
   | { name: "new-property" }
   | { name: "property"; id: string }
-  | { name: "ownership"; id: string }
-  | { name: "profile-form"; id: string; section?: string }
+  | { name: "profile-form"; id: string }
   | { name: "moderation" }
   | { name: "mod-case"; vid: string }
   | { name: "mod-sig"; sid: string }
   | { name: "lease"; id: string }
+  | { name: "lease-section"; id: string; section: "payments" | "contract" }
+  | { name: "property-section"; id: string; section: "applications" | "history" }
   | { name: "rent-offer"; id: string }
   | { name: "lease-edit"; id: string }
   | { name: "lease-propose"; id: string }
@@ -229,9 +233,11 @@ export function App() {
         <Mascot />
         <p>{t("open_in_telegram")}</p>
         {BOT_USERNAME && (
-          <a className="button" href={`https://t.me/${BOT_USERNAME}`}>
-            {t("open_bot")}
-          </a>
+          <div className="home-cta">
+            <a className="button" href={`https://t.me/${BOT_USERNAME}`}>
+              {t("open_bot")}
+            </a>
+          </div>
         )}
       </Screen>
     );
@@ -249,12 +255,14 @@ export function App() {
   if (state.kind === "error") {
     return (
       <Screen center>
-        <Mascot pose="lantern" size="md" />
+        <Mascot pose="lantern" />
         <p>{state.message}</p>
         {state.retry && (
-          <button className="button" onClick={load}>
-            {t("retry")}
-          </button>
+          <div className="home-cta">
+            <button className="button" onClick={load}>
+              {t("retry")}
+            </button>
+          </div>
         )}
       </Screen>
     );
@@ -262,7 +270,7 @@ export function App() {
   if (state.kind === "deleted") {
     return (
       <Screen center>
-        <Mascot pose="lantern" size="md" />
+        <Mascot pose="lantern" />
         <p>{t("prof_deleted")}</p>
       </Screen>
     );
@@ -289,6 +297,16 @@ export function App() {
   if (!user.mode) {
     return <ModeChoice onDone={setUser} />;
   }
+
+  // Куди ведуть рядки оренди — однаково з об'єкта, з головної орендаря й зі сторінки оренди.
+  const leaseNav: LeaseNav = {
+    onChat: (id) => push({ name: "chat", id }),
+    onMeters: (leaseId) => push({ name: "meters", leaseId }),
+    onSection: (id, section) => push({ name: "lease-section", id, section }),
+    onEdit: (lease) => push({ name: "lease-edit", id: lease.id }),
+    onInvite: (leaseId, invite) => push({ name: "invite-share", leaseId, invite }),
+    onPropose: (lease) => push({ name: "lease-propose", id: lease.id }),
+  };
 
   let screen: JSX.Element;
   switch (route.name) {
@@ -338,7 +356,7 @@ export function App() {
           onChat={() => push({ name: "app-chat", id: route.id })}
           onListing={(id) => push({ name: "listing-view", id })}
           onOpenLease={(id) => push({ name: "lease", id })}
-          onManageListing={(id) => push({ name: "listing", id })}
+          onShowings={(id) => push({ name: "property-section", id, section: "applications" })}
           onCreateLease={(card) =>
             push({ name: "lease-from-app", appId: card.id, propertyId: card.listing.property_id, rent: card.listing.price_amount })
           }
@@ -372,19 +390,35 @@ export function App() {
           id={route.id}
           webApp={webApp}
           onBack={back}
-          onOwnership={() => push({ name: "ownership", id: route.id })}
-          onProfile={() => push({ name: "profile-form", id: route.id })}
-          onOpenLease={(id) => push({ name: "lease", id })}
-          onChat={(id) => push({ name: "chat", id })}
-          onMeters={() => push({ name: "meters", propertyId: route.id })}
-          onListing={() => push({ name: "listing", id: route.id })}
-          onTerms={() => push({ name: "rent-offer", id: route.id })}
-          onApplication={(id) => push({ name: "application", id })}
-          onEditLease={(lease) => push({ name: "lease-edit", id: lease.id })}
-          onPropose={(lease) => push({ name: "lease-propose", id: lease.id })}
-          onInvite={(leaseId, invite) => push({ name: "invite-share", leaseId, invite })}
+          nav={{
+            onProfile: () => push({ name: "profile-form", id: route.id }),
+            onListing: () => push({ name: "listing", id: route.id }),
+            onTerms: () => push({ name: "rent-offer", id: route.id }),
+            onApplications: () => push({ name: "property-section", id: route.id, section: "applications" }),
+            onMeters: () => push({ name: "meters", propertyId: route.id }),
+            onHistory: () => push({ name: "property-section", id: route.id, section: "history" }),
+          }}
+          leaseNav={leaseNav}
           onDeleted={back}
         />
+      );
+      break;
+    case "property-section":
+      screen = (
+        <PropertySectionScreen
+          key={`${route.id}:${route.section}`}
+          id={route.id}
+          section={route.section}
+          webApp={webApp}
+          onBack={back}
+          onApplication={(id) => push({ name: "application", id })}
+          onOpenLease={(id) => push({ name: "lease", id })}
+        />
+      );
+      break;
+    case "lease-section":
+      screen = (
+        <LeaseSectionScreen key={`${route.id}:${route.section}`} id={route.id} section={route.section} webApp={webApp} nav={leaseNav} onBack={back} />
       );
       break;
     case "listing":
@@ -394,10 +428,8 @@ export function App() {
           id={route.id}
           webApp={webApp}
           onBack={back}
-          onOwnership={() => push({ name: "ownership", id: route.id })}
           onProfile={() => push({ name: "profile-form", id: route.id })}
           onTerms={() => push({ name: "rent-offer", id: route.id })}
-          onApplication={(id) => push({ name: "application", id })}
         />
       );
       break;
@@ -412,11 +444,8 @@ export function App() {
         />
       );
       break;
-    case "ownership":
-      screen = <OwnershipScreen key={route.id} id={route.id} webApp={webApp} onBack={back} />;
-      break;
     case "profile-form":
-      screen = <PropertyProfile key={`${route.id}:${route.section ?? ""}`} id={route.id} section={route.section} webApp={webApp} onBack={back} />;
+      screen = <PropertyProfile key={route.id} id={route.id} onBack={back} />;
       break;
     case "moderation":
       screen = (
@@ -440,11 +469,7 @@ export function App() {
           id={route.id}
           webApp={webApp}
           onBack={back}
-          onChat={() => push({ name: "chat", id: route.id })}
-          onEdit={() => push({ name: "lease-edit", id: route.id })}
-          onPropose={() => push({ name: "lease-propose", id: route.id })}
-          onMeters={() => push({ name: "meters", leaseId: route.id })}
-          onInvite={(invite) => push({ name: "invite-share", leaseId: route.id, invite })}
+          nav={leaseNav}
           onLandlord={(propertyId) =>
             // Власник живої оренди бачить її на сторінці квартири (ADR 0023).
             setStack((s) => {
@@ -506,6 +531,7 @@ export function App() {
         ) : (
           <TenantHome
             webApp={webApp}
+            nav={leaseNav}
             onOpen={(id) => push({ name: "lease", id })}
             onSearch={() => nav.go("search")}
             onApplications={() => push({ name: "applications" })}

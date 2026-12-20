@@ -288,71 +288,13 @@ export function Header({
   );
 }
 
-export type PageTab = {
-  key: string;
-  icon: IconName;
-  label: string;
-  /** Лічильник (непрочитані): червона крапка з числом. */
-  count?: number;
-  onClick: () => void;
-  active?: boolean;
-};
-
-/** Вкладка сторінки, яку пам'ятаємо в межах сесії: повернулись із чату — та сама вкладка. */
-export function useStoredTab<T extends string>(key: string, allowed: readonly T[], fallback: T): [T, (next: T) => void] {
-  const [tab, setTab] = useState<T>(() => {
-    try {
-      const v = sessionStorage.getItem(key);
-      return allowed.includes(v as T) ? (v as T) : fallback;
-    } catch {
-      return fallback;
-    }
-  });
-  const go = useCallback(
-    (next: T) => {
-      try {
-        sessionStorage.setItem(key, next);
-      } catch {
-        // Немає сховища — просто не пам'ятаємо.
-      }
-      setTab(next);
-      window.scrollTo({ top: 0 });
-    },
-    [key],
-  );
-  return [tab, go];
-}
-
-/** Нижня панель розділів сторінки: лише локальні посилання (умови, люди, чат…).
- *  Глобальні розділи — у меню (ADR 0015). Немає розділів — немає й панелі. */
-function PageTabs({ tabs }: { tabs: PageTab[] }) {
-  return (
-    <nav className="page-tabs" aria-label={t("page_tabs")}>
-      {tabs.map((x) => (
-        <button
-          key={x.key}
-          className={`page-tab${x.active ? " active" : ""}`}
-          aria-current={x.active ? "page" : undefined}
-          onClick={x.onClick}
-        >
-          <span className="page-tab-icon">
-            <Icon name={x.icon} size={22} />
-            {!!x.count && <span className="dot">{x.count > 99 ? "99+" : x.count}</span>}
-          </span>
-          {x.label}
-        </button>
-      ))}
-    </nav>
-  );
-}
-
 export function Screen({
   children,
   onBack,
   title,
   subtitle,
   actions,
-  tabs,
+  hero,
   center = false,
 }: {
   children: ReactNode;
@@ -363,18 +305,35 @@ export function Screen({
   subtitle?: string;
   /** Іконки-дії сторінки в шапці. */
   actions?: ReactNode;
-  /** Розділи сторінки в нижній панелі. */
-  tabs?: PageTab[];
+  /** Фото на всю ширину замість шапки: «Назад» і «⋯» плавають поверх нього. */
+  hero?: { body: ReactNode; onMenu?: () => void };
   /** Короткі екрани-повідомлення (завантаження, помилка, бан) — по центру. */
   center?: boolean;
 }) {
-  const withTabs = !!tabs && tabs.length > 1;
   return (
-    <div className={`app${withTabs ? " with-tabs" : ""}`}>
-      <Header onBack={onBack} title={title} subtitle={subtitle} actions={actions} />
+    <div className={`app${hero ? " with-hero" : ""}`}>
+      {hero ? <Hero onBack={onBack} {...hero} /> : <Header onBack={onBack} title={title} subtitle={subtitle} actions={actions} />}
       <main className={`screen${center ? " center" : ""}`}>{children}</main>
-      {withTabs && <PageTabs tabs={tabs} />}
     </div>
+  );
+}
+
+function Hero({ onBack, body, onMenu }: { onBack?: () => void; body: ReactNode; onMenu?: () => void }) {
+  const native = useNativeBack(onBack);
+  return (
+    <header className="hero">
+      {body}
+      {onBack && !native && (
+        <button type="button" className="hero-btn back" onClick={onBack} aria-label={t("back")}>
+          <Icon name="back" />
+        </button>
+      )}
+      {onMenu && (
+        <button type="button" className="hero-btn more" onClick={onMenu} aria-label={t("prp_more")} aria-haspopup="dialog">
+          <Icon name="more" />
+        </button>
+      )}
+    </header>
   );
 }
 
@@ -444,17 +403,6 @@ export function EmptyState({ pose, children }: { pose: Pose; children: ReactNode
     <div className="empty-state">
       <Mascot pose={pose} size="sm" />
       <div className="empty-text">{children}</div>
-    </div>
-  );
-}
-
-/** Домовик підказує: голова маскота + бульбашка. Голос — тепло й коротко (CLAUDE.md). */
-export function MascotTip({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "calm" }) {
-  const art = useArt();
-  return (
-    <div className={`tip ${tone}`}>
-      <img className="tip-avatar" src={art("logo-mark")} alt="" width={40} height={40} />
-      <div className="tip-bubble">{children}</div>
     </div>
   );
 }
@@ -572,6 +520,15 @@ export function Divider() {
   );
 }
 
+/** Містечко внизу головної: просто наш краєвид. */
+export function HomeTown() {
+  return (
+    <div className="home-town" aria-hidden="true">
+      <Townscape />
+    </div>
+  );
+}
+
 export function Fold({
   id,
   title,
@@ -622,65 +579,6 @@ export function Fold({
   );
 }
 
-export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "ok" | "warn" | "info" | "bad" }) {
-  return <span className={`chip-status ${tone}`}>{children}</span>;
-}
-
-/** Кільце заповненості. Колір режиму; бурштин (`warn`) — лише коли ще не вистачає до порогу
- *  публікації: «увага» має означати дію, а не просто неповну анкету. */
-export function Ring({ percent, size = 56, warn = false }: { percent: number; size?: number; warn?: boolean }) {
-  const r = 22;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg className={`ring${warn ? " warn" : ""}`} width={size} height={size} viewBox="0 0 52 52" role="img" aria-label={`${percent}%`}>
-      <circle className="ring-track" cx="26" cy="26" r={r} />
-      <circle
-        className="ring-fill"
-        cx="26"
-        cy="26"
-        r={r}
-        strokeDasharray={c}
-        strokeDashoffset={c * (1 - Math.min(100, Math.max(0, percent)) / 100)}
-      />
-      <text x="26" y="30" textAnchor="middle">
-        {percent}%
-      </text>
-    </svg>
-  );
-}
-
-export function ListRow({
-  title,
-  sub,
-  icon,
-  right,
-  onClick,
-}: {
-  title: ReactNode;
-  sub?: ReactNode;
-  icon?: IconName;
-  right?: ReactNode;
-  onClick?: () => void;
-}) {
-  return (
-    <button className="row" onClick={onClick}>
-      {icon && (
-        <span className="row-icon">
-          <Icon name={icon} />
-        </span>
-      )}
-      <span className="row-body">
-        <span className="row-title">{title}</span>
-        {sub && <span className="row-sub">{sub}</span>}
-      </span>
-      {right}
-      <span className="row-chevron">
-        <Icon name="chevron" size={18} />
-      </span>
-    </button>
-  );
-}
-
 // ------------------------------------------------------------- тексти й формати
 
 /** Текст для помилки API: спершу за доменним кодом, інакше — за типом. */
@@ -728,6 +626,17 @@ export function formatAddress(p: { street: string; house_number: string; apartme
   return p.apartment
     ? t("address_apt", { street, house: p.house_number, apartment: p.apartment })
     : t("address_house", { street, house: p.house_number });
+}
+
+/** +380670000001 → +380 67 000 00 01 */
+export function formatPhone(raw: string): string {
+  const m = /^\+380(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(raw);
+  return m ? `+380 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : raw;
+}
+
+/** «54 м²»: API віддає «54.0». */
+export function areaText(area: string | number): string {
+  return t("sqm", { area: Number(area).toLocaleString("uk-UA") });
 }
 
 export function roomsText(rooms: number): string {

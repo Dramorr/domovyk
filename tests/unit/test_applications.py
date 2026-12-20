@@ -207,7 +207,10 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     state = await s.listings.state(OWNER, pid)
     assert state.listing is not None and state.listing.on_hold
     assert (await s.applications.card(OTHER, other.id)).status is ApplicationStatus.PENDING
-    assert (await s.overview.property(OWNER, pid)).new_applications == 1
+    ov = await s.overview.property(OWNER, pid)
+    assert ov.new_applications == 1 and ov.open_applications == 1
+    waiting = await s.applications.card(OWNER, other.id)
+    assert ov.answer_until == waiting.expires_at and ov.life is None
 
     # Підписали на папері — «здано», інші відкриті заявки закрито з причиною «вже здано».
     await s.leases.accept_terms(TENANT, lease.id)

@@ -84,6 +84,7 @@ from domovyk.modules.leases.schemas import (
     RentOfferIn,
     RentOfferOut,
     RespondIn,
+    TenantCard,
     TerminationIn,
     TerminationOut,
 )
@@ -119,6 +120,7 @@ __all__ = [
     "RentOfferIn",
     "RentOfferOut",
     "RespondIn",
+    "TenantCard",
     "TerminationIn",
 ]
 
@@ -563,6 +565,19 @@ class LeasesService:
         user = await self._users.require_active(telegram_uid)
         async with self._tx.begin() as tx:
             return await self._out(tx, await self._ctx(tx, lease_id, user))
+
+    async def tenant_card(self, telegram_uid: int, lease_id: uuid.UUID) -> TenantCard:
+        """Хто орендує — для власника. Номер телефону лише в чинній оренді."""
+        user = await self._users.require_active(telegram_uid)
+        async with self._tx.begin() as tx:
+            ctx = await self._ctx(tx, lease_id, user)
+        tenant = next((m for m in _active(ctx.members) if m.role is MemberRole.RESPONSIBLE), None)
+        profile = await self._users.party_profile(tenant.user_id) if tenant else None
+        if ctx.my_role != "landlord" or profile is None:
+            raise NotFound("Орендаря не знайдено")
+        live = ctx.lease.status in (LeaseStatus.ACTIVE, LeaseStatus.ENDING)
+        phone = await self._users.contact_phone(profile.user_id) if live else None
+        return TenantCard(**profile.model_dump(), phone=phone)
 
     # ---------------------------------------------------------- запрошення
 

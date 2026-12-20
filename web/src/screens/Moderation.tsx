@@ -5,17 +5,15 @@ import { useEffect, useState } from "react";
 import { api, type BlockedListing, type QueueItem, type SignatureCase, type VerificationCase } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { SectionRow, StateLine, type Line } from "../sections";
 import {
-  Chip,
+  areaText,
   errorCode,
   errorField,
   errorText,
   formatAddress,
   formatDate,
   EmptyState,
-  ListRow,
-  MascotTip,
-  Ring,
   roomsText,
   Screen,
 } from "../ui";
@@ -27,6 +25,14 @@ function Match({ ok }: { ok: boolean }) {
       <Icon name={ok ? "check" : "close"} size={16} />
     </span>
   );
+}
+
+/** Ризик і суперечка за адресу — важливіші за дату: тоді рядок каже саме про них. */
+function queueLine(q: QueueItem): Line {
+  const base = `${q.owner.display_name} · ${formatDate(q.submitted_at)}`;
+  if (q.owner.risk_signals > 0) return { text: `${t("mod_risk", { n: String(q.owner.risk_signals) })} · ${base}`, tone: "bad" };
+  if (q.rival_claims > 0) return { text: `${t("mod_rivals_short", { n: String(q.rival_claims) })} · ${base}`, tone: "action" };
+  return { text: `${base} · ${t("mod_docs", { n: String(q.documents_count) })}` };
 }
 
 export function ModerationQueue({
@@ -46,9 +52,8 @@ export function ModerationQueue({
   }, []);
 
   return (
-    <Screen onBack={onBack}>
-      <h1>{t("mod_title")}</h1>
-      <p className="section-title">{t("mod_queue_title_plain")}</p>
+    <Screen onBack={onBack} title={t("mod_title")}>
+      <h2 className="section-title">{t("mod_queue_title_plain")}</h2>
       {error && <p className="error">{error}</p>}
       {!items && !error && <div className="skeleton" />}
       {items && items.length === 0 && (
@@ -57,26 +62,17 @@ export function ModerationQueue({
         </EmptyState>
       )}
       {items?.map((q) => (
-        <ListRow
+        <SectionRow
           key={q.verification_id}
           icon="doc"
-          title={formatAddress(q.property)}
-          sub={
-            <>
-              <span>{q.owner.display_name}</span>
-              <span>· {t("mod_docs", { n: String(q.documents_count) })}</span>
-              <span>· {formatDate(q.submitted_at)}</span>
-              {q.owner.risk_signals > 0 && <Chip tone="bad">{t("mod_risk", { n: String(q.owner.risk_signals) })}</Chip>}
-              {q.rival_claims > 0 && <Chip tone="warn">{t("mod_rivals_short", { n: String(q.rival_claims) })}</Chip>}
-            </>
-          }
-          right={q.property.completeness && <Ring percent={q.property.completeness.percent} size={44} warn={!q.property.completeness.publishable} />}
+          label={formatAddress(q.property)}
+          line={queueLine(q)}
           onClick={() => onOpen(q.verification_id)}
         />
       ))}
-      <p className="section-title">{t("mod_sig_title")}</p>
+      <h2 className="section-title">{t("mod_sig_title")}</h2>
       <SignatureQueue onOpen={onOpenSignature} />
-      <p className="section-title">{t("mod_blocked_title")}</p>
+      <h2 className="section-title">{t("mod_blocked_title")}</h2>
       <BlockedQueue />
     </Screen>
   );
@@ -132,16 +128,16 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
 
   return (
     <Screen onBack={onBack}>
-      <h1 className="left">{formatAddress(p)}</h1>
-      <p className="hint left">
+      <h1 className="page-title">{formatAddress(p)}</h1>
+      <p className="page-lead">
         {roomsText(p.rooms)}
-        {p.area && ` · ${t("sqm", { area: p.area })}`}
+        {p.area && ` · ${areaText(p.area)}`}
         {p.district && ` · ${p.district}`}
       </p>
 
       {item.rival_claims > 0 && (
-        <section className="card accent">
-          <p className="small">{t("mod_rivals", { n: String(item.rival_claims) })}</p>
+        <section className="card notice">
+          <p>{t("mod_rivals", { n: String(item.rival_claims) })}</p>
         </section>
       )}
 
@@ -180,17 +176,14 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
       </section>
 
       {!open && (
-        <p className={v.status === "verified" ? "ok" : "error"}>
-          {t(`own_status_${v.status === "verified" ? "verified" : "rejected"}` as TextKey)}
-          {v.reject_reason && `: ${v.reject_reason}`}
-        </p>
+        <StateLine text={t(`own_status_${v.status === "verified" ? "verified" : "rejected"}` as TextKey)} tone={v.status === "verified" ? "good" : "bad"}>
+          {v.reject_reason}
+        </StateLine>
       )}
 
       {open && !rejecting && (
         <section className="card">
-          <MascotTip tone="calm">
-            <p>{t("mod_check_hint")}</p>
-          </MascotTip>
+          <p className="hint">{t("mod_check_hint")}</p>
           <label className="field">
             {t("mod_owner_name")}
             <input className="input" value={ownerName} maxLength={300} onChange={(e) => setOwnerName(e.target.value)} />
@@ -312,18 +305,16 @@ export function SignatureQueue({ onOpen }: { onOpen: (sid: string) => void }) {
   return (
     <>
       {items.map((c) => (
-        <ListRow
+        <SectionRow
           key={c.signature_id}
-          icon="doc"
-          title={formatAddress(c)}
-          sub={
-            <>
-              <span>{c.display_name}</span>
-              <span>· {t(`mod_sig_role_${c.party_role}` as TextKey)}</span>
-              <span>· {formatDate(c.uploaded_at)}</span>
-              {c.check_status === "mismatch" && <Chip tone="bad">{t("mod_sig_mismatch")}</Chip>}
-            </>
-          }
+          icon="pen"
+          label={formatAddress(c)}
+          line={{
+            text: [c.check_status === "mismatch" ? t("mod_sig_mismatch") : null, c.display_name, t(`mod_sig_role_${c.party_role}` as TextKey), formatDate(c.uploaded_at)]
+              .filter(Boolean)
+              .join(" · "),
+            tone: c.check_status === "mismatch" ? "bad" : "quiet",
+          }}
           onClick={() => onOpen(c.signature_id)}
         />
       ))}
@@ -376,8 +367,8 @@ export function SignatureReview({ sid, onBack }: { sid: string; onBack: () => vo
 
   return (
     <Screen onBack={onBack}>
-      <h1 className="left">{formatAddress(item)}</h1>
-      <p className="hint left">
+      <h1 className="page-title">{formatAddress(item)}</h1>
+      <p className="page-lead">
         {item.display_name} · {t(`mod_sig_role_${item.party_role}` as TextKey)}
       </p>
 
@@ -426,14 +417,12 @@ export function SignatureReview({ sid, onBack }: { sid: string; onBack: () => vo
       </section>
 
       {!open && (
-        <p className={item.check_status === "manual_ok" ? "ok" : "error"}>{t(`mod_sig_status_${item.check_status}` as TextKey)}</p>
+        <StateLine text={t(`mod_sig_status_${item.check_status}` as TextKey)} tone={item.check_status === "manual_ok" ? "good" : "bad"} />
       )}
 
       {open && !rejecting && (
         <section className="card">
-          <MascotTip tone="calm">
-            <p>{t("mod_sig_check_hint")}</p>
-          </MascotTip>
+          <p className="hint">{t("mod_sig_check_hint")}</p>
           <button className="button" disabled={busy} onClick={() => decide(true)}>
             {t("mod_sig_approve")}
           </button>

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChatSource, type Message } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { errorText, MascotTip, Screen } from "../ui";
+import { errorText, Screen } from "../ui";
 
 const POLL_MS = 4000;
 
@@ -108,9 +108,7 @@ export function Chat({ source, onBack }: { source: ChatSource; onBack: () => voi
   return (
     <Screen onBack={onBack} title={source.kind === "lease" ? t("ch_title") : t("ap_chat_title")}>
       {userMessages.length === 0 && (
-        <MascotTip>
-          <p>{source.kind === "lease" ? t("ch_empty") : t("ch_empty_app")}</p>
-        </MascotTip>
+        <p className="hint">{source.kind === "lease" ? t("ch_empty") : t("ch_empty_app")}</p>
       )}
       <div className="chat">
         {messages.map((m) =>

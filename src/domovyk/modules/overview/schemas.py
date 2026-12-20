@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 
 from pydantic import BaseModel
 
-from domovyk.domain.leases import LeaseStatus
+from domovyk.domain.leases import LeaseStatus, PayMethod
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.overview import NowCode, Stage, Target, Tone
+from domovyk.modules.payments.service import ChargeOut
 
 
 class NowOut(BaseModel):
@@ -22,8 +24,24 @@ class NowOut(BaseModel):
     on: date | None = None
 
 
+class LifeOut(BaseModel):
+    """Жива оренда одним поглядом: підписи в рядках «Оплати», «Лічильники», «Договір» (ADR 0036)."""
+
+    # Найближче, що ще не оплачено й не передано на підтвердження, — смуга оплати в орендаря.
+    next_charge: ChargeOut | None
+    # Оплати, які чекають рішення власника: скільки, на яку суму; спосіб — коли він один.
+    to_confirm: int = 0
+    to_confirm_amount: Decimal | None = None
+    to_confirm_method: PayMethod | None = None
+    last_payment_at: datetime | None = None
+    meters: int = 0
+    meters_due: bool = False  # вікно подачі відкрите, і показники чекають саме мене
+    last_reading_on: date | None = None
+    contract_signed_at: datetime | None = None
+
+
 class PropertyOverview(BaseModel):
-    """Сторінка квартири власника: етап, «Зараз» і що потрібно для вкладок."""
+    """Квартира власника: етап, «Зараз» і підписи рядків на головній і сторінці об'єкта."""
 
     property_id: uuid.UUID
     stage: Stage
@@ -34,6 +52,13 @@ class PropertyOverview(BaseModel):
     new_applications: int
     chat_unread: int
     has_history: bool  # є завершені чи скасовані оренди
+    cover_photo_id: uuid.UUID | None = None
+    price_amount: int | None = None  # з оренди, а поки її немає — з умов квартири
+    ends_on: date | None = None  # кінець оренди (або домовлена дата розірвання)
+    open_applications: int = 0
+    answer_until: datetime | None = None  # найближчий строк відповіді на нову заявку
+    next_showing_at: datetime | None = None  # найближчий показ, на який хтось записався
+    life: LifeOut | None = None  # лише для активної оренди й завершення
 
 
 class LeaseOverview(BaseModel):
@@ -42,6 +67,7 @@ class LeaseOverview(BaseModel):
     lease_id: uuid.UUID
     stage: Stage
     now: NowOut
+    life: LifeOut | None = None
 
 
 class AttentionOut(BaseModel):

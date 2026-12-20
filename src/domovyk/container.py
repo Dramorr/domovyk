@@ -305,7 +305,7 @@ class Container:
             showings=showings,
             applications=applications,
             overview=OverviewService(
-                properties, listings, applications, leases, contracts, payments
+                properties, listings, applications, leases, contracts, payments, utilities
             ),
         )
 

@@ -189,7 +189,7 @@ class UsersService:
         )
 
     async def contact_phone(self, user_id: uuid.UUID) -> str | None:
-        """Підтверджений номер — лише після схвалення заявки (правило 9)."""
+        """Підтверджений номер — лише після схвалення заявки або в чинній оренді (правило 9)."""
         async with self._tx.begin() as tx:
             return await self._repo(tx).identity_uid(user_id, IdentityProvider.PHONE)
 

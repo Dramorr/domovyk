@@ -7,46 +7,44 @@ import { api, ApiFailure, type Application, type ApplicationCard, type DeclineRe
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
-import { Avatar, Chip, errorCode, errorText, Fold, formatDate, formatDateTime, MascotTip, roomsText, Screen, Sheet, SheetHead, shortStreet } from "../ui";
+import { Avatar, EmptyState, errorCode, errorText, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, shortStreet } from "../ui";
+import { Facade } from "../facade";
+import { Rows, SectionRow, StateLine, type Line, type Tone } from "../sections";
 import { PhotoImage } from "./Photos";
 import { ApplicationShowing } from "./Showings";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
-type Tone = "neutral" | "ok" | "warn" | "info" | "bad";
 const TONE: Record<Application["status"], Tone> = {
-  pending: "info",
-  approved: "ok",
-  declined: "neutral",
-  withdrawn: "neutral",
-  expired: "neutral",
-  showing_scheduled: "ok",
-  showing_done: "ok",
-  no_show: "warn",
-  lease_created: "ok",
+  pending: "action",
+  approved: "good",
+  declined: "quiet",
+  withdrawn: "quiet",
+  expired: "quiet",
+  showing_scheduled: "good",
+  showing_done: "good",
+  no_show: "quiet",
+  lease_created: "good",
 };
 
-/** Поки власник не відкрив заявку: орендарю — «Не переглянуто», власнику — «Нова». */
-export function ApplicationChip({ item }: { item: Pick<Application, "status" | "viewed" | "my_role"> }) {
-  if (item.status === "pending" && !item.viewed) {
-    const mine = item.my_role === "tenant";
-    return <Chip tone={mine ? "neutral" : "warn"}>{k(mine ? "ap_status_unseen" : "ap_status_new")}</Chip>;
+/** Стан заявки словом. Поки власник не відкрив: орендарю — «Не переглянуто», власнику — «Нова».
+ *  «Треба діяти» — лише власнику: орендар чекає. */
+export function applicationState(item: Pick<Application, "status" | "viewed" | "my_role">): Line {
+  const tenant = item.my_role === "tenant";
+  if (item.status === "pending") {
+    const key = item.viewed ? "ap_status_pending" : tenant ? "ap_status_unseen" : "ap_status_new";
+    return { text: k(key), tone: tenant ? "quiet" : "action" };
   }
-  return <Chip tone={TONE[item.status]}>{k(`ap_status_${item.status}`)}</Chip>;
-}
-
-/** +380670000001 → +380 67 000 00 01 */
-function formatPhone(raw: string): string {
-  const m = /^\+380(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(raw);
-  return m ? `+380 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : raw;
+  return { text: k(`ap_status_${item.status}`), tone: TONE[item.status] };
 }
 
 function money(n: number): string {
   return n.toLocaleString("uk-UA");
 }
 
-function place(a: Application): string {
-  return [a.listing.district, shortStreet(a.listing.street)].filter(Boolean).join(" · ");
+/** Причина стоїть і всередині речення, і окремою кнопкою. */
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function personLine(p: Application["other"]): string {
@@ -121,35 +119,53 @@ export function ApplySheet({
 // ------------------------------------------------------------- списки
 
 function ApplicationRow({ item, onOpen }: { item: Application; onOpen: () => void }) {
-  const tenantSide = item.my_role === "tenant";
+  const state = applicationState(item);
+  const end = (
+    <>
+      {item.unread > 0 && (
+        <span className="sec-count" aria-label={t("sec_new_n", { n: String(item.unread) })}>
+          {item.unread}
+        </span>
+      )}
+      <span className="sec-chevron">
+        <Icon name="chevron" size={18} />
+      </span>
+    </>
+  );
+  // Власник обирає людину, орендар — квартиру: перше й показуємо.
+  if (item.my_role !== "tenant")
+    return (
+      <button type="button" className="sec-row" onClick={onOpen}>
+        <Avatar userId={item.other.user_id} version={item.other.avatar_version} name={item.other.display_name} size={48} />
+        <span className="sec-body">
+          <span className="sec-label">{item.other.display_name}</span>
+          <span className={`sec-line tone-${state.tone ?? "quiet"}`}>{state.text}</span>
+          <span className="sec-line">{k("ap_sent_at", { date: formatDate(item.created_at) })}</span>
+        </span>
+        {end}
+      </button>
+    );
   return (
-    <button type="button" className="result-row" onClick={onOpen}>
-      <span className="result-photo">
-        {tenantSide && item.listing.cover_photo_id ? (
+    <button type="button" className="obj-row" onClick={onOpen}>
+      <span className="obj-pic">
+        {item.listing.cover_photo_id ? (
           <PhotoImage
             src={{ kind: "listing", id: item.listing.listing_id }}
             photo={{ id: item.listing.cover_photo_id, position: 0, width: 4, height: 3 }}
             mode="cover"
           />
-        ) : tenantSide ? (
-          <Icon name="photo" size={24} />
         ) : (
-          <Avatar userId={item.other.user_id} version={item.other.avatar_version} name={item.other.display_name} size={56} />
+          <Facade id={item.listing.listing_id} house={false} />
         )}
       </span>
-      <span className="result-body">
-        <span className="result-price">
-          {tenantSide ? k("ls_rent_month", { rent: money(item.listing.price_amount) }) : item.other.display_name}
-          {item.unread > 0 && <span className="count">{item.unread}</span>}
+      <span className="obj-body">
+        <span className="obj-title">{shortStreet(item.listing.street)}</span>
+        <span className="obj-price">
+          {k("ls_rent_month", { rent: money(item.listing.price_amount) })} · {roomsText(item.listing.rooms)}
         </span>
-        <span className="result-line">
-          {tenantSide ? `${roomsText(item.listing.rooms)} · ${place(item)}` : personLine(item.other)}
-        </span>
-        <span className="result-line hint">{k("ap_sent_at", { date: formatDate(item.created_at) })}</span>
-        <span className="result-meta">
-          <ApplicationChip item={item} />
-        </span>
+        <span className={`obj-state tone-${state.tone ?? "quiet"}`}>{state.text}</span>
       </span>
+      {end}
     </button>
   );
 }
@@ -165,33 +181,23 @@ export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen:
       .catch((e: unknown) => setError(errorText(e)));
   }, []);
   return (
-    <Screen onBack={onBack}>
-      <h1 className="left">{t("ap_my_title")}</h1>
+    <Screen onBack={onBack} title={t("ap_my_title")}>
       {error && <p className="error">{error}</p>}
-      {items && items.length === 0 && <MascotTip tone="calm">{t("ap_my_empty")}</MascotTip>}
+      {items && items.length === 0 && <EmptyState pose="search">{t("ap_my_empty")}</EmptyState>}
       {items && items.length > 0 && (
-        <div className="result-list">
+        <div className="sec-rows">
           {items.map((x) => (
             <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
           ))}
         </div>
       )}
-      {!items && !error && <p className="hint">{t("loading")}</p>}
+      {!items && !error && <div className="skeleton" />}
     </Screen>
   );
 }
 
-/** Заявки на оголошення квартири — блок на екрані оголошення власника. */
-export function IncomingApplications({
-  propertyId,
-  onOpen,
-  bare = false,
-}: {
-  propertyId: string;
-  onOpen: (id: string) => void;
-  /** Вкладка «Заявки» сторінки квартири: список одразу, без згортки (назва вже на вкладці). */
-  bare?: boolean;
-}) {
+/** Заявки на оголошення квартири (екран «Заявки й покази»). */
+export function IncomingApplications({ propertyId, onOpen }: { propertyId: string; onOpen: (id: string) => void }) {
   const [items, setItems] = useState<Application[] | null>(null);
   useEffect(() => {
     api
@@ -199,29 +205,14 @@ export function IncomingApplications({
       .then(setItems)
       .catch(() => setItems([]));
   }, [propertyId]);
-  if (!items) return bare ? <div className="skeleton" /> : null;
-  const pending = items.filter((x) => x.status === "pending").length;
-  const list =
-    items.length === 0 ? (
-      <p className="hint small">{t("ap_incoming_empty")}</p>
-    ) : (
-      <div className="result-list">
-        {items.map((x) => (
-          <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
-        ))}
-      </div>
-    );
-  if (bare) return <section className="card">{list}</section>;
+  if (!items) return <div className="skeleton" />;
+  if (items.length === 0) return <p className="hint">{t("ap_incoming_empty")}</p>;
   return (
-    <Fold
-      id={`incoming:${propertyId}`}
-      icon="send"
-      title={t("ap_incoming_title")}
-      aside={pending > 0 ? <span className="count">{pending}</span> : undefined}
-      defaultOpen={pending > 0}
-    >
-      {list}
-    </Fold>
+    <div className="sec-rows">
+      {items.map((x) => (
+        <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
+      ))}
+    </div>
   );
 }
 
@@ -237,7 +228,7 @@ export function ApplicationScreen({
   onListing,
   onCreateLease,
   onOpenLease,
-  onManageListing,
+  onShowings,
 }: {
   id: string;
   webApp: WebApp;
@@ -246,7 +237,7 @@ export function ApplicationScreen({
   onListing: (listingId: string) => void;
   onCreateLease: (card: ApplicationCard) => void;
   onOpenLease: (leaseId: string) => void;
-  onManageListing: (propertyId: string) => void;
+  onShowings: (propertyId: string) => void;
 }) {
   const [card, setCard] = useState<ApplicationCard | null>(null);
   const [busy, setBusy] = useState(false);
@@ -283,90 +274,114 @@ export function ApplicationScreen({
     reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "",
   });
   const c = card.contacts;
+  const state = applicationState(card);
+  const { other, listing } = card;
+  const price = k("ls_rent_month", { rent: money(listing.price_amount) });
+  const street = shortStreet(listing.street);
 
   return (
     <Screen onBack={onBack}>
-      <h1 className="left">{landlord ? t("ap_card_title_landlord") : t("ap_card_title_tenant")}</h1>
-      <p className="hint left">
-        {k("ls_rent_month", { rent: money(card.listing.price_amount) })} · {roomsText(card.listing.rooms)} · {place(card)}
-      </p>
+      {landlord ? (
+        <header className="who">
+          <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={64} />
+          <div>
+            <h1 className="page-title">{other.display_name}</h1>
+            <p className="page-lead">{personLine(other)}</p>
+          </div>
+        </header>
+      ) : (
+        <>
+          {/* До схвалення — лише вулиця (правило 9); після — адреса з квартирою. */}
+          <h1 className="page-title">{c ? t("address_apt", { street, house: c.house_number, apartment: c.apartment ?? "—" }) : street}</h1>
+          <p className="page-lead">
+            {price} · {roomsText(listing.rooms)}
+          </p>
+        </>
+      )}
 
-      <section className="card">
-        <div className="stat">
-          <h2 style={{ margin: 0, flex: 1 }}>{t("ap_status")}</h2>
-          <ApplicationChip item={card} />
+      <StateLine text={state.text} tone={state.tone}>
+        {statusHint}
+      </StateLine>
+      {landlord && card.message && <p className="quote">«{card.message}»</p>}
+
+      {card.can_approve && (
+        <div className="buttons">
+          <button className="button" disabled={busy} onClick={() => run(() => api.approveApplication(card.id))}>
+            <Icon name="check" size={20} />
+            {t("ap_approve")}
+          </button>
+          <button className="button secondary" disabled={busy} onClick={() => setDeclining(true)}>
+            {t("ap_decline")}
+          </button>
         </div>
-        <p className="hint small">{statusHint}</p>
-        {card.can_approve && (
-          <div className="buttons">
-            <button className="button" disabled={busy} onClick={() => run(() => api.approveApplication(card.id))}>
-              <Icon name="check" size={20} />
-              {t("ap_approve")}
-            </button>
-            <button className="button secondary" disabled={busy} onClick={() => setDeclining(true)}>
-              {t("ap_decline")}
-            </button>
+      )}
+      {card.can_create_lease && (
+        <button className="button" disabled={busy} onClick={() => onCreateLease(card)}>
+          <Icon name="key" size={20} />
+          {t("ap_create_lease")}
+        </button>
+      )}
+      {card.lease_id && (
+        <button className="button" onClick={() => onOpenLease(card.lease_id ?? "")}>
+          <Icon name="key" size={20} />
+          {t("ap_open_lease")}
+        </button>
+      )}
+
+      <ApplicationShowing card={card} webApp={webApp} onCard={setCard} onShowings={() => onShowings(listing.property_id)} />
+
+      <Rows>
+        {c?.phone && (
+          <a className="sec-row" href={`tel:${c.phone}`}>
+            <Icon name="phone" size={22} />
+            <span className="sec-body">
+              <span className="sec-label">{formatPhone(c.phone)}</span>
+              <span className="sec-line">{landlord ? t("ap_call") : t("ap_call_owner", { name: other.display_name })}</span>
+            </span>
+          </a>
+        )}
+        {!landlord && c && (c.entrance || c.floor != null) && (
+          <div className="sec-row">
+            <Icon name="building" size={22} />
+            <span className="sec-body">
+              <span className="sec-label">{t("ap_how_to_find")}</span>
+              <span className="sec-line">
+                {[c.entrance ? k("ap_entrance", { n: c.entrance }) : null, c.floor != null ? k("ap_floor", { n: String(c.floor) }) : null]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+            </span>
           </div>
         )}
-        {card.can_create_lease && (
-          <button className="button" disabled={busy} onClick={() => onCreateLease(card)}>
-            <Icon name="key" size={20} />
-            {t("ap_create_lease")}
-          </button>
-        )}
-        {card.lease_id && (
-          <button className="button" onClick={() => onOpenLease(card.lease_id ?? "")}>
-            <Icon name="key" size={20} />
-            {t("ap_open_lease")}
-          </button>
-        )}
-        {card.can_chat && (
-          <button className="button secondary" onClick={onChat}>
-            <Icon name="send" size={20} />
-            {t("ap_chat")}
-            {card.unread > 0 && <span className="count">{card.unread}</span>}
-          </button>
-        )}
-      </section>
+        {card.can_chat && <SectionRow icon="chat" label={t("ap_chat")} mark={card.unread} onClick={onChat} />}
+        <SectionRow
+          icon="tag"
+          label={t("lst_title")}
+          line={landlord ? { text: `${street} · ${price}` } : null}
+          onClick={() => onListing(listing.listing_id)}
+        />
+      </Rows>
 
-      <ApplicationShowing card={card} webApp={webApp} onCard={setCard} onManageListing={() => onManageListing(card.listing.property_id)} />
-
-      {c && (
-        <section className="card accent">
-          <h2>{t("ap_contacts")}</h2>
-          <p className="row-title">
-            {t("address_apt", { street: shortStreet(card.listing.street), house: c.house_number, apartment: c.apartment ?? "—" })}
-          </p>
-          <p className="hint small">
-            {[c.entrance ? k("ap_entrance", { n: c.entrance }) : null, c.floor != null ? k("ap_floor", { n: String(c.floor) }) : null]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          {c.phone && (
-            <a className="button secondary" href={`tel:${c.phone}`}>
-              <Icon name="user" size={20} />
-              {card.other.display_name} · {formatPhone(c.phone)}
-            </a>
-          )}
+      {!landlord && !c?.phone && (
+        <section className="card">
+          <h2>{t("src_owner")}</h2>
+          <div className="person">
+            <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={48} />
+            <div>
+              <p className="row-title">{other.display_name}</p>
+              <p className="hint small">{t("src_owner_verified")}</p>
+            </div>
+          </div>
+        </section>
+      )}
+      {!landlord && card.message && (
+        <section className="card">
+          <h2>{t("ap_my_message")}</h2>
+          <p className="quote">«{card.message}»</p>
         </section>
       )}
 
-      <section className="card">
-        <div className="person">
-          <Avatar userId={card.other.user_id} version={card.other.avatar_version} name={card.other.display_name} size={48} />
-          <div>
-            <p className="row-title">{card.other.display_name}</p>
-            <p className="hint small">{personLine(card.other)}</p>
-          </div>
-        </div>
-        {card.message && <p className="quote">«{card.message}»</p>}
-        {!landlord && <p className="hint small">{t("src_owner_verified")}</p>}
-        <button className="link" onClick={() => onListing(card.listing.listing_id)}>
-          {t("ap_open_listing")}
-        </button>
-      </section>
-
-      {!landlord && card.status === "pending" && <MascotTip tone="calm">{t("src_no_money")}</MascotTip>}
+      {!landlord && card.status === "pending" && <p className="hint">{t("src_no_money")}</p>}
       {error && <p className="error">{error}</p>}
 
       {card.can_withdraw && (
@@ -395,7 +410,7 @@ export function ApplicationScreen({
               <p className="hint small">{t("ap_decline_hint")}</p>
               {REASONS.map((r) => (
                 <button key={r} className="button secondary" disabled={busy} onClick={() => run(() => api.declineApplication(card.id, r))}>
-                  {k(`ap_reason_${r}`)}
+                  {capitalize(k(`ap_reason_${r}`))}
                 </button>
               ))}
             </>

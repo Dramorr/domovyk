@@ -1,11 +1,11 @@
 // Розділ анкети об'єкта (FR-PRP-8): як питати й як показувати відповіді.
 //
-// Розділ відкривається списком: рядок «питання · відповідь ›», тап — шторка з варіантами
-// й `Готово`. Перемикач угорі вмикає «по черзі»: одне питання на екрані, далі — кнопкою.
-// Важливе без відповіді — крапка біля назви. До «інше» можна вписати свій варіант.
+// Розділ відкривається списком: рядок «питання — відповідь», тап — шторка з варіантами
+// й `Готово`. Посилання внизу вмикає «по черзі»: одне питання на екрані, далі — кнопкою;
+// там важливе без відповіді має крапку біля назви. До «інше» можна вписати свій варіант.
 // Значення лише змінюються тут; зберігає їх батько (одна кнопка «Зберегти» на всю анкету).
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Option } from "../choice";
 import { Icon } from "../icons";
@@ -39,7 +39,7 @@ export function answered(v: unknown): boolean {
 const isMoney = (spec: FieldSpec) => spec.kind === "int" && spec.key.endsWith("_uah");
 
 /** Відповідь коротко, для рядка зведення; null — ще не відповіли. */
-function summary(spec: FieldSpec, values: Values): string | null {
+export function summary(spec: FieldSpec, values: Values): string | null {
   const v = values[spec.key];
   if (!answered(v)) return null;
   switch (spec.kind) {
@@ -105,7 +105,7 @@ export function Answer({
       );
     case "bool":
       return (
-        <div className="pq-options pq-two" role="radiogroup" aria-label={label(`pf_${spec.key}`)}>
+        <div className="pq-options" role="radiogroup" aria-label={label(`pf_${spec.key}`)}>
           {([true, false] as const).map((b) => (
             <Option
               key={String(b)}
@@ -293,28 +293,6 @@ function stepsOf(section: SectionSpec): FieldSpec[][] {
   return steps;
 }
 
-/** Два вигляди розділу: по одному питанню чи всі списком. */
-function ViewToggle({ steps, onChange }: { steps: boolean; onChange: () => void }) {
-  return (
-    <div className="view-toggle" role="radiogroup" aria-label={t("pf_view")}>
-      {([true, false] as const).map((mode) => (
-        <button
-          key={String(mode)}
-          type="button"
-          role="radio"
-          aria-checked={steps === mode}
-          aria-label={t(mode ? "pf_by_step" : "pf_as_list")}
-          title={t(mode ? "pf_by_step" : "pf_as_list")}
-          className={steps === mode ? "active" : ""}
-          onClick={() => steps !== mode && onChange()}
-        >
-          <Icon name={mode ? "card" : "list"} size={18} />
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Покроково: одне питання за раз, для першого заповнення розділу. */
 function Steps({
   section,
@@ -348,7 +326,9 @@ function Steps({
     <div className="pq-steps">
       <div className="pq-steps-top">
         <span>{t("pf_step", { n: String(i + 1), total: String(steps.length) })}</span>
-        <ViewToggle steps onChange={onDone} />
+        <button type="button" className="link small" onClick={onDone}>
+          {t("pf_as_list")}
+        </button>
       </div>
       <div className="pq-progress" aria-hidden>
         <span style={{ width: `${(100 * (i + 1)) / steps.length}%` }} />
@@ -398,34 +378,38 @@ function Steps({
   );
 }
 
+/** Рядок «питання — відповідь»; без відповіді — «Додати» акцентом. */
+export function AnswerRow({ name, text, onClick }: { name: ReactNode; text: string | null; onClick: () => void }) {
+  return (
+    <li>
+      <button type="button" className="pq-row" onClick={onClick}>
+        <span className="pq-name">{name}</span>
+        <span className={`pq-value${text === null ? " empty" : ""}`}>{text ?? t("pf_set")}</span>
+      </button>
+    </li>
+  );
+}
+
 /** Зведення: рядок на питання, тап — шторка з цим питанням. */
 function Summary({
   section,
   values,
-  important,
+  before,
   onChange,
 }: {
   section: SectionSpec;
   values: Values;
-  important: (key: string) => boolean;
+  before?: ReactNode;
   onChange: (key: string, v: unknown) => void;
 }) {
   const [editing, setEditing] = useState<FieldSpec | null>(null);
   return (
     <>
       <ul className="pq-summary">
-        {section.fields.map((f) => {
-          const text = summary(f, values);
-          return (
-            <li key={f.key}>
-              <button type="button" className="pq-row" onClick={() => setEditing(f)}>
-                <Question spec={f} important={important(f.key)} />
-                <span className={`pq-value${text === null ? " empty" : ""}`}>{text ?? t("pf_set")}</span>
-                <Icon name="chevron" size={18} />
-              </button>
-            </li>
-          );
-        })}
+        {before}
+        {section.fields.map((f) => (
+          <AnswerRow key={f.key} name={label(`pf_${f.key}`)} text={summary(f, values)} onClick={() => setEditing(f)} />
+        ))}
       </ul>
       {editing && <EditSheet spec={editing} values={values} onChange={onChange} onClose={() => setEditing(null)} />}
     </>
@@ -443,6 +427,7 @@ function EditSheet({
   onChange: (key: string, v: unknown) => void;
   onClose: () => void;
 }) {
+  const single = spec.kind === "choice" || spec.kind === "bool";
   return (
     <Sheet label={label(`pf_${spec.key}`)} onClose={onClose} className="pq-sheet">
       {(close) => (
@@ -451,46 +436,53 @@ function EditSheet({
           <FieldAnswer
             spec={spec}
             values={values}
-            onChange={onChange}
+            onChange={(key, v) => {
+              onChange(key, v);
+              // Одна відповідь — шторка ховається сама; «інше» ще чекає на свій варіант.
+              if (key === spec.key && single && v !== null && v !== "other") close();
+            }}
             autoFocus={spec.kind === "int" || spec.kind === "decimal"}
           />
-          <button type="button" className="button" onClick={close}>
-            {t("pf_done")}
-          </button>
+          {(!single || values[spec.key] === "other") && (
+            <button type="button" className="button" onClick={close}>
+              {t("pf_done")}
+            </button>
+          )}
         </>
       )}
     </Sheet>
   );
 }
 
-/** Тіло розділу: порожній — покроково, інакше — зведення. */
+/** Тіло розділу: рядки «питання — відповідь»; «по черзі» — посиланням унизу, хто так хоче. */
 export function SectionQuestions({
   section,
   values,
   missing,
+  before,
   onChange,
 }: {
   section: SectionSpec;
   values: Values;
   /** Важливі поля, яких бракує для довіри (з бекенда). */
   missing: string[];
+  /** Рядки перед питаннями розділу (кімнати, площа, поверх). */
+  before?: ReactNode;
   onChange: (key: string, v: unknown) => void;
 }) {
-  // Розділ завжди відкривається списком; по черзі — лише коли людина сама перемкнула.
   const [steps, setSteps] = useState(false);
   const important = (key: string) => missing.includes(key) && !answered(values[key]);
-  const done = section.fields.filter((f) => answered(values[f.key])).length;
-
   if (steps) {
     return <Steps section={section} values={values} important={important} onChange={onChange} onDone={() => setSteps(false)} />;
   }
   return (
     <>
-      <div className="pq-head">
-        <span className="hint small">{t("pf_section_progress", { n: String(done), total: String(section.fields.length) })}</span>
-        <ViewToggle steps={false} onChange={() => setSteps(true)} />
-      </div>
-      <Summary section={section} values={values} important={important} onChange={onChange} />
+      <Summary section={section} values={values} before={before} onChange={onChange} />
+      {section.fields.length > 1 && section.fields.some((f) => !answered(values[f.key])) && (
+        <button type="button" className="link small" onClick={() => setSteps(true)}>
+          {t("pf_by_step")}
+        </button>
+      )}
     </>
   );
 }

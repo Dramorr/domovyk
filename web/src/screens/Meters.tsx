@@ -15,19 +15,20 @@ import {
   type ReadingResult,
 } from "../api/client";
 import { t, type TextKey } from "../i18n";
-import { Icon } from "../icons";
+import { Icon, type IconName } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
-import { Chip, errorText, formatDate, MascotTip, Screen, Sheet } from "../ui";
+import { errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
 import { OneOf } from "../choice";
+import { leaseAddress } from "./Leases";
 
 const k = (key: string) => t(key as TextKey);
 const KINDS: MeterKind[] = ["electricity", "water_cold", "water_hot", "gas", "heat"];
-const EMOJI: Record<MeterKind, string> = {
-  electricity: "⚡",
-  water_cold: "💧",
-  water_hot: "♨️",
-  gas: "🔥",
-  heat: "🌡",
+const ICON: Record<MeterKind, IconName> = {
+  electricity: "bolt",
+  water_cold: "drop",
+  water_hot: "drop",
+  gas: "flame",
+  heat: "thermo",
 };
 
 function num(v: string | number): string {
@@ -35,7 +36,7 @@ function num(v: string | number): string {
 }
 
 function money(v: string | number): string {
-  return `${Number(v).toLocaleString("uk-UA", { maximumFractionDigits: 2 })} ₴`;
+  return `${Number(v).toLocaleString("uk-UA", { maximumFractionDigits: 2 })}\u00a0₴`;
 }
 
 function dayMonth(iso: string): string {
@@ -282,7 +283,7 @@ function MeterSheet({
           <section className="card">
             <div className="field">
               {t("mt_form_kind")}
-              <OneOf<MeterKind> name={t("mt_form_kind")} value={kind} options={KINDS} label={(v) => `${EMOJI[v]} ${k(`mt_kind_${v}`)}`} onChange={setKind} />
+              <OneOf<MeterKind> name={t("mt_form_kind")} value={kind} options={KINDS} label={(v) => k(`mt_kind_${v}`)} onChange={setKind} />
             </div>
             <div className="field">
               {t("mt_form_provider")}
@@ -420,36 +421,23 @@ function MeterCard({
   const unit = k(`mt_unit_${m.kind}`);
   const last = m.last;
   const w = m.window;
+  const period = w ? (w.open ? t("mt_window_open", { to: dayMonth(w.end) }) : t("mt_window", { from: dayMonth(w.start), to: dayMonth(w.end) })) : t("mt_no_window");
+  const when = !m.is_active ? t("mt_off") : m.due ? `${t("mt_due")} · ${period}` : period;
 
   return (
     <section className={`card meter-card${m.is_active ? "" : " off"}`}>
       <div className="meter-head">
-        <span className="meter-emoji" aria-hidden="true">
-          {EMOJI[m.kind]}
-        </span>
+        <Icon name={ICON[m.kind]} size={24} />
         <div className="meter-title">
-          <b>{meterName(m)}</b>
-          {m.provider && <span className="hint small">{m.provider.name}</span>}
+          <h2>{meterName(m)}</h2>
+          <span className={`sec-line tone-${m.is_active && m.due ? (m.i_submit ? "action" : "strong") : "quiet"}`}>{when}</span>
         </div>
-        {!m.is_active ? (
-          <Chip>{t("mt_off")}</Chip>
-        ) : m.due ? (
-          <Chip tone={m.i_submit ? "warn" : "info"}>{t("mt_due")}</Chip>
-        ) : null}
+        {o.can_manage && (
+          <button type="button" className="icon-button" aria-label={t("mt_edit")} onClick={onEdit}>
+            <Icon name="edit" size={20} />
+          </button>
+        )}
       </div>
-
-      {m.is_active && (
-        <p className="hint small">
-          {w
-            ? w.open
-              ? t("mt_window_open", { to: dayMonth(w.end) })
-              : t("mt_window", { from: dayMonth(w.start), to: dayMonth(w.end) })
-            : t("mt_no_window")}
-          {" · "}
-          {k(`mt_submits_${m.submits}`)}
-        </p>
-      )}
-      {m.account_number && <p className="hint small">{t("mt_account", { n: m.account_number })}</p>}
 
       {last ? (
         <div className="meter-last">
@@ -470,6 +458,11 @@ function MeterCard({
       ) : (
         <p className="hint">{t("mt_none_yet")}</p>
       )}
+      <p className="hint small">
+        {[m.provider?.name, m.account_number ? t("mt_account", { n: m.account_number }) : null, m.is_active ? k(`mt_submits_${m.submits}`) : null]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
 
       <div className="meter-actions">
         {m.is_active && o.can_submit && (
@@ -484,16 +477,14 @@ function MeterCard({
             {t("mt_open_cabinet", { name: m.provider.name })}
           </button>
         )}
-        {o.can_manage && (
-          <button className="link" onClick={onEdit}>
-            {t("mt_edit")}
-          </button>
-        )}
       </div>
 
       {m.readings.length > 0 && (
         <details className="meter-history">
-          <summary>{t("mt_history")}</summary>
+          <summary>
+            {t("mt_history")}
+            <Icon name="chevron" size={18} />
+          </summary>
           {m.readings.map((r) => (
             <div key={r.id} className="meter-row">
               <span>{formatDate(r.reading_date)}</span>
@@ -554,6 +545,7 @@ export function MetersScreen({
 }) {
   const [o, setO] = useState<MetersOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [place, setPlace] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState<Meter | null>(null);
   const [editing, setEditing] = useState<Meter | "new" | null>(null);
 
@@ -562,10 +554,15 @@ export function MetersScreen({
     req.then(setO).catch((e: unknown) => setError(errorText(e)));
   }, [leaseId, propertyId]);
   useEffect(load, [load]);
+  // Адреса під назвою, як у решті розділів; не завантажилась — екран працює й без неї.
+  useEffect(() => {
+    if (leaseId) api.lease(leaseId).then((l) => setPlace(leaseAddress(l))).catch(() => undefined);
+    else if (propertyId) api.property(propertyId).then((p) => setPlace(formatAddress(p))).catch(() => undefined);
+  }, [leaseId, propertyId]);
 
   if (!o) {
     return (
-      <Screen onBack={onBack} title={t("mt_title")}>
+      <Screen onBack={onBack} title={t("mt_title")} subtitle={place}>
         {error ? <p className="error">{error}</p> : <div className="skeleton" style={{ height: 200 }} />}
       </Screen>
     );
@@ -574,11 +571,9 @@ export function MetersScreen({
   const active = o.meters.filter((m) => m.is_active);
   const off = o.meters.filter((m) => !m.is_active);
   return (
-    <Screen onBack={onBack} title={t("mt_title")}>
+    <Screen onBack={onBack} title={t("mt_title")} subtitle={place}>
       {o.meters.length === 0 && (
-        <MascotTip>
-          <p>{o.can_manage ? t("mt_empty_landlord") : t("mt_empty_tenant")}</p>
-        </MascotTip>
+        <p className="hint">{o.can_manage ? t("mt_empty_landlord") : t("mt_empty_tenant")}</p>
       )}
       {[...active, ...off].map((m) => (
         <MeterCard
@@ -592,7 +587,7 @@ export function MetersScreen({
         />
       ))}
       {o.can_manage && (
-        <button className="button" onClick={() => setEditing("new")}>
+        <button className={o.meters.length ? "button secondary" : "button"} onClick={() => setEditing("new")}>
           <Icon name="plus" size={20} />
           {t("mt_add")}
         </button>

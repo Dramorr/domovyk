@@ -8,7 +8,8 @@ import { api, ApiFailure, type Charge, type PayInfo, type PaymentsOverview, type
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
-import { Chip, errorText, formatDate, formatDateTime, Sheet } from "../ui";
+import { chargeTitle, Strip, type Tone } from "../sections";
+import { errorText, formatDate, formatDateTime, Sheet } from "../ui";
 import { PdfViewer } from "./PdfViewer";
 import { MoneyInput } from "../money";
 
@@ -16,7 +17,7 @@ const k = (key: string) => t(key as TextKey);
 
 function money(v: string | number): string {
   const n = Number(v);
-  return `${n.toLocaleString("uk-UA", { maximumFractionDigits: 2 })} ₴`;
+  return `${n.toLocaleString("uk-UA", { maximumFractionDigits: 2 })}\u00a0₴`;
 }
 
 function monthLabel(iso: string): string {
@@ -112,14 +113,14 @@ function UtilitySheet({
   );
 }
 
-const TONE: Record<Charge["status"], "neutral" | "ok" | "warn" | "info" | "bad"> = {
-  upcoming: "neutral",
-  due: "warn",
+const TONE: Record<Charge["status"], Tone> = {
+  upcoming: "quiet",
+  due: "action",
   overdue: "bad",
-  reported: "info",
-  paid: "ok",
+  reported: "quiet",
+  paid: "good",
   disputed: "bad",
-  waived: "neutral",
+  waived: "quiet",
 };
 
 function payError(e: unknown): string {
@@ -164,7 +165,7 @@ function CopyRow({ label, value, shown }: { label: string; value: string; shown?
 }
 
 /** PAY-REQ: що й куди платити + позначити оплату. */
-function PaySheet({
+export function PaySheet({
   charge,
   address,
   webApp,
@@ -331,12 +332,15 @@ function ReceiptSheet({ payment, onClose }: { payment: PaymentItem; onClose: () 
 
 function PaymentLine({
   p,
+  period,
   landlord,
   busy,
   onDecide,
   onReceipt,
 }: {
   p: PaymentItem;
+  /** За що платіж — у черзі на підтвердження; в історії це вже каже рядок. */
+  period?: string;
   landlord: boolean;
   busy: boolean;
   onDecide: (accept: boolean) => void;
@@ -344,12 +348,10 @@ function PaymentLine({
 }) {
   return (
     <div className="pay-line">
-      <div className="pay-line-head">
-        <span>
-          {money(p.amount)} · {k(`pay_method_${p.method}`)} · {p.payer_name}
-        </span>
-        <Chip tone={p.status === "confirmed" ? "ok" : p.status === "rejected" ? "bad" : "info"}>{k(`pay_p_${p.status}`)}</Chip>
-      </div>
+      <p className="pay-line-sum">{money(p.amount)}</p>
+      <p className="hint small">
+        {[period, k(`pay_method_${p.method}`), p.payer_name, landlord ? null : k(`pay_p_${p.status}`)].filter(Boolean).join(" · ")}
+      </p>
       {p.note && <p className="hint small">«{p.note}»</p>}
       {p.status === "auto_accepted" && (
         <p className="hint small">
@@ -438,26 +440,18 @@ export function PaymentsBlock({
   const history = all ? o.charges : o.charges.slice(0, 4);
 
   return (
-    <section className="card">
-      <h2>{t("pay_section")}</h2>
-
-      {next ? (
-        <div className="pay-next">
-          <div className="pay-next-head">
-            <span>
-              <b>{periodLabel(next)}</b> · {money(next.remaining)}
-            </span>
-            <Chip tone={TONE[next.status]}>{k(`pay_c_${next.status}`)}</Chip>
-          </div>
-          <p className="hint small">{t("pay_due_on", { date: formatDate(next.due_date) })}</p>
-          {!landlord && next.status !== "reported" && (
-            <button className="button" onClick={() => setPaying(next)}>
-              <Icon name="send" size={20} />
-              {t("pay_pay")}
-            </button>
-          )}
-          {!landlord && next.status === "reported" && <p className="hint small">{t("pay_reported_tip")}</p>}
-          {landlord && Number(next.remaining) > 0 && next.status !== "reported" && (
+    <>
+      {/* На підтвердженні власник бачить саму оплату нижче — смуга її не повторює. */}
+      {next && !(landlord && next.status === "reported") && (
+        <>
+          <Strip
+            title={next.status === "reported" ? t("pay_reported") : chargeTitle(next)}
+            sub={money(next.status === "reported" ? next.amount : next.remaining)}
+            lead="sub"
+            bad={next.status === "overdue"}
+            button={!landlord && next.status !== "reported" ? { label: t("pay_pay"), onClick: () => setPaying(next) } : undefined}
+          />
+          {landlord && Number(next.remaining) > 0 && (
             <button
               className="button secondary"
               disabled={busy}
@@ -469,10 +463,9 @@ export function PaymentsBlock({
               {t("pay_mark_received")}
             </button>
           )}
-        </div>
-      ) : (
-        <p className="hint">{o.charges.length ? t("pay_all_clear") : t("pay_nothing_yet")}</p>
+        </>
       )}
+      {!next && <p className="hint">{o.charges.length ? t("pay_all_clear") : t("pay_nothing_yet")}</p>}
 
       {landlord &&
         ([
@@ -480,15 +473,13 @@ export function PaymentsBlock({
           ["pay_auto_title", auto],
         ] as const).map(([title, list]) =>
           list.length === 0 ? null : (
-        <div className="pay-pending" key={title}>
-          <h3>{t(title)}</h3>
+        <section className="card" key={title}>
+          <h2>{t(title)}</h2>
           {list.map(({ c, p }) => (
             <div key={p.id}>
-              <p className="small">
-                <b>{periodLabel(c)}</b>
-              </p>
               <PaymentLine
                 p={p}
+                period={periodLabel(c)}
                 landlord
                 busy={busy}
                 onReceipt={() => setReceipt(p)}
@@ -515,19 +506,24 @@ export function PaymentsBlock({
               )}
             </div>
           ))}
-        </div>
+        </section>
           ),
         )}
 
       {o.charges.length > 0 && (
-        <div className="pay-history">
-          <h3>{t("pay_history")}</h3>
+        <section className="card">
+          <h2>{t("pay_history")}</h2>
           {history.map((c) => (
             <details key={c.id} className="pay-row">
               <summary>
-                <span>{periodLabel(c)}</span>
+                <span className="sec-body">
+                  <span className="sec-label">{periodLabel(c)}</span>
+                  <span className={`sec-line tone-${TONE[c.status]}`}>{k(`pay_c_${c.status}`)}</span>
+                </span>
                 <span className="pay-row-amount">{money(c.amount)}</span>
-                <Chip tone={TONE[c.status]}>{k(`pay_c_${c.status}`)}</Chip>
+                <span className="sec-chevron">
+                  <Icon name="chevron" size={18} />
+                </span>
               </summary>
               <p className="hint small">{t("pay_due_on", { date: formatDate(c.due_date) })}</p>
               {c.note && <p className="hint small">{c.note}</p>}
@@ -554,7 +550,7 @@ export function PaymentsBlock({
               {all ? t("pay_less") : t("pay_more", { n: String(o.charges.length - 4) })}
             </button>
           )}
-        </div>
+        </section>
       )}
 
       {landlord && live && (
@@ -568,6 +564,6 @@ export function PaymentsBlock({
       {utility && <UtilitySheet leaseId={leaseId} onClose={() => setUtility(false)} onDone={setO} />}
       {paying && <PaySheet charge={paying} address={address} webApp={webApp} onClose={() => setPaying(null)} onDone={setO} />}
       {receipt && <ReceiptSheet payment={receipt} onClose={() => setReceipt(null)} />}
-    </section>
+    </>
   );
 }

@@ -498,6 +498,8 @@ def make_fake_services(
         search=search,
         showings=showings,
         applications=applications,
-        overview=OverviewService(properties, listings, applications, leases, contracts, payments),
+        overview=OverviewService(
+            properties, listings, applications, leases, contracts, payments, utilities
+        ),
     )
     return services, db

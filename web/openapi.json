@@ -2412,6 +2412,16 @@
             "title": "Lease Id",
             "type": "string"
           },
+          "life": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LifeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "now": {
             "$ref": "#/components/schemas/NowOut"
           },
@@ -2599,6 +2609,99 @@
           "full_name"
         ],
         "title": "LegalNameIn",
+        "type": "object"
+      },
+      "LifeOut": {
+        "description": "Жива оренда одним поглядом: підписи в рядках «Оплати», «Лічильники», «Договір» (ADR 0036).",
+        "properties": {
+          "contract_signed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Signed At"
+          },
+          "last_payment_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Payment At"
+          },
+          "last_reading_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reading On"
+          },
+          "meters": {
+            "default": 0,
+            "title": "Meters",
+            "type": "integer"
+          },
+          "meters_due": {
+            "default": false,
+            "title": "Meters Due",
+            "type": "boolean"
+          },
+          "next_charge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChargeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to_confirm": {
+            "default": 0,
+            "title": "To Confirm",
+            "type": "integer"
+          },
+          "to_confirm_amount": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Confirm Amount"
+          },
+          "to_confirm_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "next_charge"
+        ],
+        "title": "LifeOut",
         "type": "object"
       },
       "ListingBrief": {
@@ -5725,11 +5828,47 @@
         "type": "object"
       },
       "PropertyOverview": {
-        "description": "Сторінка квартири власника: етап, «Зараз» і що потрібно для вкладок.",
+        "description": "Квартира власника: етап, «Зараз» і підписи рядків на головній і сторінці об'єкта.",
         "properties": {
+          "answer_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Until"
+          },
           "chat_unread": {
             "title": "Chat Unread",
             "type": "integer"
+          },
+          "cover_photo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Photo Id"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
           },
           "has_history": {
             "title": "Has History",
@@ -5757,6 +5896,16 @@
               }
             ]
           },
+          "life": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LifeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "listing_status": {
             "anyOf": [
               {
@@ -5771,8 +5920,36 @@
             "title": "New Applications",
             "type": "integer"
           },
+          "next_showing_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Showing At"
+          },
           "now": {
             "$ref": "#/components/schemas/NowOut"
+          },
+          "open_applications": {
+            "default": 0,
+            "title": "Open Applications",
+            "type": "integer"
+          },
+          "price_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Amount"
           },
           "property_id": {
             "format": "uuid",
@@ -7449,6 +7626,67 @@
           "username"
         ],
         "title": "TelegramUserOut",
+        "type": "object"
+      },
+      "TenantCard": {
+        "description": "Картка орендаря для власника: номер — лише поки оренда чинна.",
+        "properties": {
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "avatar_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Version"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "member_since": {
+            "format": "date-time",
+            "title": "Member Since",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "member_since",
+          "avatar_version",
+          "age"
+        ],
+        "title": "TenantCard",
         "type": "object"
       },
       "TenantProfile": {
@@ -11739,6 +11977,62 @@
           }
         },
         "summary": "Save Lease As Offer"
+      }
+    },
+    "/api/v1/leases/{lease_id}/tenant": {
+      "get": {
+        "operationId": "lease_tenant_api_v1_leases__lease_id__tenant_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lease Tenant"
       }
     },
     "/api/v1/leases/{lease_id}/termination": {

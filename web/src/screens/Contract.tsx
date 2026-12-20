@@ -8,7 +8,7 @@ import { botLink } from "../config";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { downloadFile, openLink, type WebApp, confirm } from "../telegram";
-import { errorCode, errorText, formatDate, Mascot, MascotTip } from "../ui";
+import { errorCode, errorText, formatDate, Mascot } from "../ui";
 
 const FRESH_SIGNED_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -217,13 +217,11 @@ export function ContractBlock({
   // ------------------------------------------- CTR-EXT: орендар підтверджує
   if (live && c && !generated) {
     return (
-      <section className="card accent">
+      <section className="card">
         {heading && <h2>{t("ct_title")}</h2>}
         {s.awaiting_my_confirmation ? (
           <>
-            <MascotTip tone="calm">
-              <p>{t("ct_ext_confirm_tip")}</p>
-            </MascotTip>
+            <p className="hint">{t("ct_ext_confirm_tip")}</p>
             <button className="button secondary" disabled={busy} onClick={() => download("pdf")}>
               <Icon name="doc" size={20} />
               {t("ct_download_pdf")}
@@ -256,7 +254,7 @@ export function ContractBlock({
   const showNameForm = me && (!myName || editName) && !(live && me.signature);
 
   return (
-    <section className="card accent">
+    <section className="card">
       {heading && <h2>{t("ct_title")}</h2>}
 
       {s.stale && <p className="hint">{t("ct_stale")}</p>}
@@ -341,7 +339,7 @@ export function ContractBlock({
                 <Icon name="doc" size={20} />
                 {t("ct_download_pdf")}
               </button>
-              <button className="button secondary" onClick={() => openLink(webApp, s.diia_sign_url)}>
+              <button className="button diia" onClick={() => openLink(webApp, s.diia_sign_url)}>
                 {t("ct_open_diia")}
               </button>
               <label className={`button file-button${busy ? " disabled" : ""}`}>

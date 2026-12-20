@@ -9,7 +9,8 @@ import { BirthDateInput } from "../birthDate";
 import { t, type TextKey } from "../i18n";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
-import { Avatar, Divider, errorCode, errorField, errorText, Fold, ListRow, MascotTip, Screen } from "../ui";
+import { SectionRow } from "../sections";
+import { Avatar, Divider, errorCode, errorField, errorText, Fold, formatPhone, Screen } from "../ui";
 import { isOpenLease, leaseAddress } from "./Leases";
 import { isValidName } from "./Onboarding";
 
@@ -19,12 +20,6 @@ type Form = { legal_name: string; birth_date: string; city_code: string };
 
 function toForm(p: Personal | null): Form {
   return { legal_name: p?.legal_name ?? "", birth_date: p?.birth_date ?? "", city_code: p?.city_code ?? "" };
-}
-
-/** +380670000001 → +380 67 000 00 01 */
-function formatPhone(raw: string): string {
-  const m = /^\+380(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(raw);
-  return m ? `+380 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : raw;
 }
 
 export function Profile({
@@ -288,20 +283,18 @@ export function Profile({
         {leases === null && <div className="skeleton" />}
         {leases && leases.length === 0 && <p className="hint small">{t("ntf_settings_none")}</p>}
         {leases?.map((l) => (
-          <ListRow
+          <SectionRow
             key={l.id}
             icon="key"
-            title={leaseAddress(l)}
-            sub={t(`ls_role_${l.my_role}` as TextKey)}
+            label={leaseAddress(l)}
+            line={{ text: t(`ls_role_${l.my_role}` as TextKey) }}
             onClick={() => onLeaseNotify(l.id)}
           />
         ))}
       </Fold>
 
       <Fold id="profile:reviews" icon="star" title={t("prof_tab_reviews")}>
-        <MascotTip>
-          <p>{t("prof_reviews_empty")}</p>
-        </MascotTip>
+        <p className="hint">{t("prof_reviews_empty")}</p>
       </Fold>
 
       <Fold id="profile:account" icon="shield" title={t("prof_tab_account")}>

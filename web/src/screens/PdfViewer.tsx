@@ -20,7 +20,7 @@ const MAX_CANVAS_PX = 4096; // межа ширини canvas (памʼять те
 
 let pdfjsPromise: Promise<PdfJs> | null = null;
 
-function loadPdfJs(): Promise<PdfJs> {
+export function loadPdfJs(): Promise<PdfJs> {
   pdfjsPromise ??= (async () => {
     const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const worker = await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");

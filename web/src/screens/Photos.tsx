@@ -312,13 +312,3 @@ export function PhotoSheet({
     </Sheet>
   );
 }
-
-/** Кнопка на фото в шапці: «Фото · N» — відкриває шторку керування. */
-export function PhotoEditButton({ count, onClick }: { count: number; onClick: () => void }) {
-  return (
-    <button type="button" className="photo-edit" onClick={onClick}>
-      <Icon name="edit" size={16} />
-      {t("ph_manage", { n: String(count) })}
-    </button>
-  );
-}

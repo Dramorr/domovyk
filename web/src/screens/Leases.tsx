@@ -22,28 +22,13 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
-import { useHelper } from "../helper";
-import { Chip, errorCode, errorField, errorText, formatAddress, formatDate, ListRow, MascotTip, PathSteps, Screen, toast } from "../ui";
+import { errorCode, errorField, errorText, formatAddress, formatDate, Screen, toast } from "../ui";
 import { MoneyInput } from "../money";
 import { ManyOf, OneOf } from "../choice";
 import { RULE_FIELDS } from "../profileSpec";
 import { Answer, type Values } from "./ProfileQuestions";
 
 const k = (key: string) => t(key as TextKey);
-
-const STATUS_TONE: Record<Lease["status"], "neutral" | "ok" | "warn" | "info" | "bad"> = {
-  draft: "neutral",
-  awaiting_tenant: "warn",
-  awaiting_signatures: "info",
-  active: "ok",
-  ending: "warn",
-  ended: "neutral",
-  cancelled: "bad",
-};
-
-export function LeaseStatusChip({ status }: { status: Lease["status"] }) {
-  return <Chip tone={STATUS_TONE[status]}>{k(`ls_status_${status}`)}</Chip>;
-}
 
 function money(n: number): string {
   return n.toLocaleString("uk-UA");
@@ -69,27 +54,6 @@ export async function shareLink(webApp: WebApp | null, link: string): Promise<vo
     }
   }
   openTelegramLink(webApp, `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
-}
-
-/** Умови оренди коротко: ціна жирним і рядок «депозит 16 000 ₴ · на 11 міс · комуналка окремо». */
-export function OfferSummary({ offer: o, price = true }: { offer: RentOffer; price?: boolean }) {
-  return (
-    <>
-      {price && <p className="row-title">{t("ls_rent_month", { rent: money(o.rent_amount) })}</p>}
-      <p className="hint small">{offerLine(o)}</p>
-    </>
-  );
-}
-
-function offerLine(o: RentOffer): string {
-  return [
-    o.deposit_amount ? t("ro_deposit", { sum: money(o.deposit_amount) }) : t("ro_no_deposit"),
-    o.min_months ? t("ro_min_from", { n: String(o.min_months) }) : null,
-    k(`ro_util_${o.terms.utilities_payer}`),
-    o.available_from ? t("ro_from", { date: formatDate(o.available_from) }) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 // ------------------------------------------------------------------ список
@@ -143,7 +107,7 @@ export function isOpenLease(status: Lease["status"]): boolean {
 }
 
 export function rentText(n: number): string {
-  return t("ls_rent_month", { rent: money(n) });
+  return t("rent_per_month", { rent: money(n) });
 }
 
 /** Рядки оренд. Завершені й скасовані можна прибрати зі списку (меню «⋯»). */
@@ -168,18 +132,19 @@ export function LeaseRows({
         const closed = !isOpenLease(l.status);
         return (
           <div key={l.id} className={closed ? "row-with-menu" : undefined}>
-            <ListRow
-              icon="key"
-              title={showAddress ? leaseAddress(l) : t("ls_period", { from: formatDate(l.start_date), to: formatDate(l.end_date) })}
-              sub={
-                <>
-                  <LeaseStatusChip status={l.status} />
-                  <span>{showAddress ? k(`ls_role_${l.my_role}`) : rentText(l.rent_amount)}</span>
-                </>
-              }
-              right={l.unread > 0 && <span className="count">{l.unread}</span>}
-              onClick={() => onOpen(l.id)}
-            />
+            <button type="button" className="sec-row" onClick={() => onOpen(l.id)}>
+              <Icon name="key" size={22} />
+              <span className="sec-body">
+                <span className="sec-label">{showAddress ? leaseAddress(l) : t("ls_period", { from: formatDate(l.start_date), to: formatDate(l.end_date) })}</span>
+                <span className="sec-line">
+                  {k(`ls_status_${l.status}`)} · {showAddress ? k(`ls_role_${l.my_role}`).toLowerCase() : rentText(l.rent_amount)}
+                </span>
+              </span>
+              {l.unread > 0 && <span className="sec-count">{l.unread}</span>}
+              <span className="sec-chevron">
+                <Icon name="chevron" size={18} />
+              </span>
+            </button>
             {closed && (
               <RowMenu
                 label={t("ls_delete")}
@@ -200,83 +165,6 @@ export function LeaseRows({
         );
       })}
     </>
-  );
-}
-
-const LIVE_APPLICATION = new Set<string>(["pending", "approved", "showing_scheduled", "showing_done"]);
-
-/** Шлях орендаря на порожній головній. */
-const TENANT_PATH = [
-  { icon: "search", title: "path_t_search", sub: "path_t_search_sub" },
-  { icon: "home", title: "path_t_apply", sub: "path_t_apply_sub" },
-  { icon: "pen", title: "path_t_sign", sub: "path_t_sign_sub" },
-  { icon: "meter", title: "path_t_live", sub: "path_t_live_sub" },
-  { icon: "star", title: "path_t_end", sub: "path_t_end_sub" },
-] as const;
-
-/** Головна орендаря: банер і мої оренди (де я орендар чи співмешканець). */
-export function TenantHome({
-  webApp,
-  onOpen,
-  onSearch,
-  onApplications,
-}: {
-  webApp: WebApp;
-  onOpen: (id: string) => void;
-  onSearch: () => void;
-  onApplications: () => void;
-}) {
-  const [items, setItems] = useState<LeaseSummary[] | null>(null);
-  const [step, setStep] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api
-      .leases()
-      .then((all) => setItems(all.filter((l) => l.my_role !== "landlord")))
-      .catch((e: unknown) => setError(errorText(e)));
-    // Жива заявка — людина вже на кроці «Заявка й показ». Шлях видно лише без оренд, тож заявка
-    // «оренду створено» тут завжди стара (оренду скасовано чи завершено) і кроку не зсуває.
-    api
-      .myApplications()
-      .then((apps) =>
-        setStep(apps.some((a) => LIVE_APPLICATION.has(a.status)) ? 1 : 0),
-      )
-      .catch(() => setStep(0));
-  }, []);
-
-  useHelper(
-    items?.length === 0
-      ? { key: "home:tenant-start", text: t("helper_tenant_start"), tone: "action", button: { label: t("path_go_search"), onClick: onSearch } }
-      : null,
-  );
-
-  return (
-    <Screen>
-      {error && <p className="error">{error}</p>}
-      {!items && !error && <div className="skeleton" />}
-      {items && items.length > 0 && (
-        <>
-          <h2>{t("ls_my_title")}</h2>
-          <LeaseRows items={items} webApp={webApp} onOpen={onOpen} onHidden={(id) => setItems((xs) => xs?.filter((x) => x.id !== id) ?? null)} />
-        </>
-      )}
-      {items && items.length === 0 && (
-        <>
-          <PathSteps
-            steps={TENANT_PATH}
-            current={step}
-            go={step === 1 ? { label: "path_go_apps", onClick: onApplications } : { label: "path_go_search", onClick: onSearch }}
-          />
-        </>
-      )}
-      <div className="home-cta">
-        <button className="button accent" onClick={onSearch}>
-          <Icon name="search" size={20} />
-          {t("home_q_search")}
-        </button>
-      </div>
-    </Screen>
   );
 }
 
@@ -929,9 +817,7 @@ export function InviteShare({
 
   return (
     <Screen onBack={onDone} title={t("ls_invite_title")}>
-      <MascotTip>
-        <p>{invite.role === "responsible" ? t("ls_invite_tip") : t("ls_invite_tip_co")}</p>
-      </MascotTip>
+      <p className="hint">{invite.role === "responsible" ? t("ls_invite_tip") : t("ls_invite_tip_co")}</p>
       {link ? (
         <section className="card">
           <p className="invite-link">{link}</p>
@@ -996,16 +882,14 @@ export function InviteAccept({
       {p && !p.valid && <p className="error">{k(`ls_invite_${p.reason}`)}</p>}
       {p && p.valid && (
         <>
-          <MascotTip>
-            <p>
+          <p className="hint">
               {p.role === "responsible"
                 ? t("ls_accept_responsible", { name: p.landlord_name ?? "" })
                 : t("ls_accept_co", { name: p.landlord_name ?? "" })}
             </p>
-          </MascotTip>
           <section className="card">
             <h2>{formatAddress({ street: p.street ?? "", house_number: p.house_number ?? "", apartment: p.apartment })}</h2>
-            <p>{t("ls_period", { from: formatDate(p.start_date), to: formatDate(p.end_date) })}</p>
+            <p className="hint">{t("ls_period", { from: formatDate(p.start_date), to: formatDate(p.end_date) })}</p>
             {p.rent_amount != null && (
               <p className="row-title">
                 {[
@@ -1022,8 +906,8 @@ export function InviteAccept({
           {/* Запрошення від квартири (ADR 0027): умови видно до приєднання, а змінити їх можна вже в оренді. */}
           {p.terms && (
             <section className="card">
-              <h3>{t("ls_sec_terms")}</h3>
-              <ul className="plain">
+              <h2>{t("ls_sec_terms")}</h2>
+              <ul className="lines">
                 {termsLines(p.terms).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
@@ -1079,7 +963,7 @@ export function TerminationBlock({
 
   if (l.status === "ending" && l.termination) {
     return (
-      <section className="card accent">
+      <section className="card">
         <h2>{t("ls_term_ending_title", { date: formatDate(l.termination.date) })}</h2>
         <p className="hint left">
           {k(`ls_term_by_${l.termination.by}`)}: «{l.termination.reason}»
@@ -1115,7 +999,7 @@ export function TerminationBlock({
     );
   }
   return (
-    <section className="card accent">
+    <section className="card">
       <h2>{t("ls_term_title")}</h2>
       <label className="field">
         {t("ls_term_date")}
@@ -1192,9 +1076,7 @@ export function LeaseNotifications({ id, onBack }: { id: string; onBack: () => v
 
   return (
     <Screen onBack={onBack} title={t("nt_title")}>
-      <MascotTip>
-        <p>{t("nt_tip")}</p>
-      </MascotTip>
+      <p className="hint">{t("nt_tip")}</p>
       <section className="card">
         <div className="field">
           {t("nt_chat")}

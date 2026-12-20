@@ -113,6 +113,6 @@ export function applyBrandChrome(app: WebApp): void {
   if (app.isVersionAtLeast("7.10")) app.setBottomBarColor?.("#ffffff");
 }
 
-const BRAND_BG = "#f6f4ee";
+const BRAND_BG = "#ffffff";
 
 export type { WebApp };

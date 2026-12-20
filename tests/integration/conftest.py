@@ -250,5 +250,7 @@ def services(engine: AsyncEngine, it_clock: FixedClock) -> Services:
         search=search,
         showings=showings,
         applications=applications,
-        overview=OverviewService(properties, listings, applications, leases, contracts, payments),
+        overview=OverviewService(
+            properties, listings, applications, leases, contracts, payments, utilities
+        ),
     )

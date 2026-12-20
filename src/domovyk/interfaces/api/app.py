@@ -83,6 +83,7 @@ from domovyk.modules.leases.service import (
     RentOfferIn,
     RentOfferOut,
     RespondIn,
+    TenantCard,
     TerminationIn,
 )
 from domovyk.modules.listings.service import (
@@ -635,6 +636,10 @@ def create_app(
     @app.get("/api/v1/leases/{lease_id}")
     async def get_lease(auth: Auth, lease_id: uuid.UUID) -> LeaseOut:
         return await svc.leases.get(auth.user.id, lease_id)
+
+    @app.get("/api/v1/leases/{lease_id}/tenant")
+    async def lease_tenant(auth: Auth, lease_id: uuid.UUID) -> TenantCard:
+        return await svc.leases.tenant_card(auth.user.id, lease_id)
 
     @app.get("/api/v1/leases/{lease_id}/photos")
     async def lease_photos(auth: Auth, lease_id: uuid.UUID) -> list[PhotoOut]:

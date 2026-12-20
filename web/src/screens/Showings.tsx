@@ -1,5 +1,5 @@
 // Покази (M6.5, BOT_FLOWS §6, FR-APP-4, FR-APP-5, ADR 0022). Власник додає час і місткість
-// на сторінці оголошення; погоджений орендар записується в заявці. Після показу обидва кажуть,
+// на екрані «Заявки й покази»; погоджений орендар записується в заявці. Після показу обидва кажуть,
 // чи він відбувся. Нагадування за 2 години й питання «як пройшло» приходять у бот.
 
 import { useEffect, useState } from "react";
@@ -8,7 +8,7 @@ import { api, type ApplicationCard, type ShowingAnswer, type ShowingsBoard, type
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
-import { Chip, errorReason, errorText, Fold, MascotTip, Sheet, SheetHead } from "../ui";
+import { errorReason, errorText, Sheet, SheetHead } from "../ui";
 import { OneOf } from "../choice";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
@@ -65,7 +65,6 @@ export function ShowingsBlock({ propertyId, webApp }: { propertyId: string; webA
   }, [propertyId]);
 
   if (!board || !board.can_add) return null;
-  const booked = board.slots.reduce((n, s) => n + s.booked.length, 0);
 
   async function cancel(slotId: string) {
     if (!(await confirm(webApp, t("sh_cancel_slot_confirm")))) return;
@@ -82,13 +81,8 @@ export function ShowingsBlock({ propertyId, webApp }: { propertyId: string; webA
   }
 
   return (
-    <Fold
-      id={`showings:${propertyId}`}
-      icon="clock"
-      title={t("sh_title")}
-      aside={booked > 0 ? <span className="count">{booked}</span> : undefined}
-      defaultOpen
-    >
+    <section className="card">
+      <h2>{t("sh_title")}</h2>
       {board.slots.length === 0 ? (
         <p className="hint small">{t("sh_empty_landlord")}</p>
       ) : (
@@ -124,7 +118,7 @@ export function ShowingsBlock({ propertyId, webApp }: { propertyId: string; webA
           }}
         />
       )}
-    </Fold>
+    </section>
   );
 }
 
@@ -198,12 +192,12 @@ export function ApplicationShowing({
   card,
   webApp,
   onCard,
-  onManageListing,
+  onShowings,
 }: {
   card: ApplicationCard;
   webApp: WebApp;
   onCard: (c: ApplicationCard) => void;
-  onManageListing: () => void;
+  onShowings: () => void;
 }) {
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -227,10 +221,7 @@ export function ApplicationShowing({
 
   return (
     <section className="card">
-      <div className="stat">
-        <h2 style={{ margin: 0, flex: 1 }}>{t("sh_card_title")}</h2>
-        {sh?.group && <Chip tone="info">{t("sh_group")}</Chip>}
-      </div>
+      <h2>{t(sh?.group ? "sh_group" : "sh_card_title")}</h2>
 
       {sh && card.status === "showing_scheduled" && (
         <>
@@ -254,7 +245,7 @@ export function ApplicationShowing({
       {sh && card.status === "showing_done" && <p className="hint small">{k("sh_was", { when: formatSlot(sh.starts_at, sh.ends_at) })}</p>}
 
       {landlord && card.status === "approved" && (
-        <button className="button secondary" onClick={onManageListing}>
+        <button className="button secondary" onClick={onShowings}>
           <Icon name="clock" size={20} />
           {t("sh_manage")}
         </button>
@@ -325,7 +316,7 @@ function ChooseSlotSheet({ card, onClose, onBooked }: { card: ApplicationCard; o
         <>
           <SheetHead title={t("sh_choose_title")} onClose={close} />
           {!slots && !error && <p className="hint">{t("loading")}</p>}
-          {slots && slots.length === 0 && <MascotTip tone="calm">{t("sh_no_slots")}</MascotTip>}
+          {slots && slots.length === 0 && <p className="hint">{t("sh_no_slots")}</p>}
           {slots && slots.length > 0 && (
             <div className="slot-choices">
               {slots.map((s) => (

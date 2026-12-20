@@ -1,5 +1,4 @@
-// Погодження договору (FR-LSE-10): стан кожної сторони (умови → підпис) і шторка
-// «Актуальна версія» з поточними умовами, запропонованими змінами й PDF.
+// Шторка «Актуальна версія» (FR-LSE-10): поточні умови, запропоновані зміни й PDF.
 
 import { useEffect, useState } from "react";
 
@@ -12,43 +11,6 @@ import { downloadContract } from "./Contract";
 import { PdfViewer } from "./PdfViewer";
 
 const k = (key: string) => t(key as TextKey);
-
-export type Tone = "empty" | "ok" | "pending" | "warn";
-type Side = { terms: Tone; sign: Tone; label: string };
-
-function termsTone(state: Lease["agreement"]["tenant"]): Tone {
-  if (state === "agreed") return "ok";
-  if (state === "proposed" || state === "declined") return "warn";
-  return "empty";
-}
-
-function signTone(sig: ContractState["parties"][number]["signature"] | undefined): Tone {
-  if (!sig) return "empty";
-  if (sig.state === "accepted") return "ok";
-  if (sig.state === "rejected") return "warn";
-  return "pending";
-}
-
-function sideOf(lease: Lease, contract: ContractState | null, role: "tenant" | "landlord"): Side {
-  const agreement = role === "tenant" ? lease.agreement.tenant : lease.agreement.landlord;
-  const party = contract?.parties.find((p) => p.role === role);
-  const terms = termsTone(agreement);
-  const sign = lease.status === "active" ? "ok" : signTone(party?.signature);
-  let label: string;
-  if (agreement === "proposed") label = t("ab_proposed");
-  else if (agreement === "declined") label = t("ab_declined");
-  else if (sign === "ok") label = t("ab_signed");
-  else if (sign === "pending") label = t("ab_sign_review");
-  else if (sign === "warn") label = t("ab_sign_rejected");
-  else if (terms === "ok") label = t("ab_agreed");
-  else label = t("ab_waiting");
-  return { terms, sign, label };
-}
-
-/** Стан кожної сторони: погодження умов і підпис (для кроку «Погодження умов»). */
-export function agreementSides(lease: Lease, contract: ContractState | null): { tenant: Side; landlord: Side } {
-  return { tenant: sideOf(lease, contract, "tenant"), landlord: sideOf(lease, contract, "landlord") };
-}
 
 function money(n: number): string {
   return `${n.toLocaleString("uk-UA")} ₴`;
@@ -120,7 +82,7 @@ export function AgreementSheet({
           </button>
         </div>
         {p && (
-          <section className="card accent">
+          <section className="card">
             <h3>{k(`ab_proposal_by_${p.by}`)}</h3>
             {diff.length ? (
               <ul className="plain">

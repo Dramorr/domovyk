@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -36,7 +37,7 @@ from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.modules.leases.schemas import LeaseCreate, LeaseTerms, PayDetailsIn
 from domovyk.modules.notifications.schemas import LeaseNotificationPrefs
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate, RoomIn
-from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
+from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, NullTxManager, make_fake_services
 
 OWNER, TENANT, ROOMMATE, STRANGER = 42, 43, 44, 45
 CARD = "4111 1111 1111 1111"  # тестовий номер (проходить Luhn), не справжня картка
@@ -473,7 +474,6 @@ async def test_proposal_accept_and_decline(env: tuple[Services, FakeDb]) -> None
 
 
 async def _active_lease(s: Services, db: FakeDb) -> uuid.UUID:
-    from domovyk.core.tx import NullTxManager
 
     pid = await _verified_flat(s, db)
     lease, invite = await s.leases.create_lease(OWNER, _lease(pid))  # 1.12.2026–31.10.2027
@@ -591,3 +591,26 @@ async def test_attention_counts_actions_per_mode(env: tuple[Services, FakeDb]) -
     # Договір: обом треба вписати ПІБ чи згенерувати PDF — крапка в кожного у своєму режимі.
     assert (await s.overview.attention(TENANT)).tenant == 1
     assert (await s.overview.attention(OWNER)).landlord == 1
+
+
+async def test_tenant_card_is_for_landlord_and_phone_needs_live_lease(
+    env: tuple[Services, FakeDb],
+) -> None:
+    s, db = env
+    lease, invite = await s.leases.create_lease(OWNER, _lease(await _verified_flat(s, db)))
+    with pytest.raises(NotFound):  # ще ніхто не приєднався
+        await s.leases.tenant_card(OWNER, lease.id)
+    await s.leases.accept_invite(TENANT, invite.token)
+    card = await s.leases.tenant_card(OWNER, lease.id)
+    assert card.display_name == "Андрій" and card.phone is None  # ще не здано
+
+    await s.leases.accept_terms(TENANT, lease.id)
+    async with NullTxManager().begin() as tx:
+        await s.leases.activate(tx, lease.id)
+    assert (await s.leases.tenant_card(OWNER, lease.id)).phone == "+380670000043"
+    for stranger in (TENANT, STRANGER):
+        with pytest.raises(NotFound):
+            await s.leases.tenant_card(stranger, lease.id)
+
+    db.lease.leases[lease.id] = replace(db.lease.leases[lease.id], status=LeaseStatus.ENDED)
+    assert (await s.leases.tenant_card(OWNER, lease.id)).phone is None

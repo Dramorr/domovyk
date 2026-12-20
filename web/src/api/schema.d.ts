@@ -968,6 +968,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leases/{lease_id}/tenant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lease Tenant */
+        get: operations["lease_tenant_api_v1_leases__lease_id__tenant_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/leases/{lease_id}/termination": {
         parameters: {
             query?: never;
@@ -3026,6 +3043,7 @@ export interface components {
              * Format: uuid
              */
             lease_id: string;
+            life?: components["schemas"]["LifeOut"] | null;
             now: components["schemas"]["NowOut"];
             stage: components["schemas"]["Stage"];
         };
@@ -3119,6 +3137,37 @@ export interface components {
         LegalNameIn: {
             /** Full Name */
             full_name: string;
+        };
+        /**
+         * LifeOut
+         * @description Жива оренда одним поглядом: підписи в рядках «Оплати», «Лічильники», «Договір» (ADR 0036).
+         */
+        LifeOut: {
+            /** Contract Signed At */
+            contract_signed_at?: string | null;
+            /** Last Payment At */
+            last_payment_at?: string | null;
+            /** Last Reading On */
+            last_reading_on?: string | null;
+            /**
+             * Meters
+             * @default 0
+             */
+            meters: number;
+            /**
+             * Meters Due
+             * @default false
+             */
+            meters_due: boolean;
+            next_charge: components["schemas"]["ChargeOut"] | null;
+            /**
+             * To Confirm
+             * @default 0
+             */
+            to_confirm: number;
+            /** To Confirm Amount */
+            to_confirm_amount?: string | null;
+            to_confirm_method?: components["schemas"]["PayMethod"] | null;
         };
         /**
          * ListingBrief
@@ -4053,20 +4102,36 @@ export interface components {
         };
         /**
          * PropertyOverview
-         * @description Сторінка квартири власника: етап, «Зараз» і що потрібно для вкладок.
+         * @description Квартира власника: етап, «Зараз» і підписи рядків на головній і сторінці об'єкта.
          */
         PropertyOverview: {
+            /** Answer Until */
+            answer_until?: string | null;
             /** Chat Unread */
             chat_unread: number;
+            /** Cover Photo Id */
+            cover_photo_id?: string | null;
+            /** Ends On */
+            ends_on?: string | null;
             /** Has History */
             has_history: boolean;
             /** Lease Id */
             lease_id: string | null;
             lease_status: components["schemas"]["LeaseStatus"] | null;
+            life?: components["schemas"]["LifeOut"] | null;
             listing_status: components["schemas"]["ListingStatus"] | null;
             /** New Applications */
             new_applications: number;
+            /** Next Showing At */
+            next_showing_at?: string | null;
             now: components["schemas"]["NowOut"];
+            /**
+             * Open Applications
+             * @default 0
+             */
+            open_applications: number;
+            /** Price Amount */
+            price_amount?: number | null;
             /**
              * Property Id
              * Format: uuid
@@ -4735,6 +4800,30 @@ export interface components {
             id: number;
             /** Username */
             username: string | null;
+        };
+        /**
+         * TenantCard
+         * @description Картка орендаря для власника: номер — лише поки оренда чинна.
+         */
+        TenantCard: {
+            /** Age */
+            age: number | null;
+            /** Avatar Version */
+            avatar_version: string | null;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Member Since
+             * Format: date-time
+             */
+            member_since: string;
+            /** Phone */
+            phone?: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
         };
         /**
          * TenantProfile
@@ -7088,6 +7177,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RentOfferOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lease_tenant_api_v1_leases__lease_id__tenant_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantCard"];
                 };
             };
             /** @description Validation Error */

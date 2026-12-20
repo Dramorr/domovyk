@@ -9,8 +9,10 @@ import { api, ApiFailure, type Amenity, type Application, type ListingCard, type
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
-import { Chip, EmptyState, errorText, Fold, formatAddress, formatDate, MascotTip, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
-import { ApplicationChip, ApplySheet } from "./Applications";
+import { areaText, EmptyState, errorText, Fold, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { Facade } from "../facade";
+import { Rows, SectionRow } from "../sections";
+import { applicationState, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
 import { ProfileDigest } from "./ProfileDigest";
 import { MoneyInput } from "../money";
@@ -224,27 +226,23 @@ export function SearchScreen({
 
   if (view === "saved") {
     return (
-      <Screen onBack={() => setView("results")}>
-        <h1 className="left">{t("src_saved_title")}</h1>
-        <p className="hint left">{t("src_saved_intro")}</p>
-        {saved && saved.length === 0 && <MascotTip tone="calm">{t("src_saved_empty")}</MascotTip>}
+      <Screen onBack={() => setView("results")} title={t("src_saved_title")}>
+        {saved && saved.length === 0 ? <EmptyState pose="search">{t("src_saved_empty")}</EmptyState> : <p className="hint">{t("src_saved_intro")}</p>}
         {(saved ?? []).map((x) => (
-          <section key={x.id} className="card">
-            <p className="row-title">{x.name}</p>
-            <div className="buttons">
+          <section key={x.id} className="saved-search">
+            <SectionRow
+              icon="search"
+              label={x.name}
+              onClick={() => {
+                setFilter({ ...EMPTY, ...x.criteria });
+                setView("results");
+              }}
+            />
+            <div className="saved-actions">
               <button
-                className="button"
-                disabled={busy}
-                onClick={() => {
-                  setFilter({ ...EMPTY, ...x.criteria });
-                  setView("results");
-                }}
-              >
-                <Icon name="search" size={20} />
-                {t("src_saved_show")}
-              </button>
-              <button
-                className="button secondary"
+                type="button"
+                className="link small"
+                aria-pressed={x.notify}
                 disabled={busy}
                 onClick={() =>
                   savedAction(async () => {
@@ -253,21 +251,23 @@ export function SearchScreen({
                   })
                 }
               >
+                <Icon name="bell" size={16} />
                 {x.notify ? t("src_saved_notify_on") : t("src_saved_notify_off")}
               </button>
+              <button
+                type="button"
+                className="link small quiet"
+                disabled={busy}
+                onClick={() =>
+                  savedAction(async () => {
+                    await api.deleteSavedSearch(x.id);
+                    setSaved((xs) => xs?.filter((y) => y.id !== x.id) ?? null);
+                  })
+                }
+              >
+                {t("src_saved_delete")}
+              </button>
             </div>
-            <button
-              className="link danger"
-              disabled={busy}
-              onClick={() =>
-                savedAction(async () => {
-                  await api.deleteSavedSearch(x.id);
-                  setSaved((xs) => xs?.filter((y) => y.id !== x.id) ?? null);
-                })
-              }
-            >
-              {t("src_saved_delete")}
-            </button>
           </section>
         ))}
         {error && <p className="error">{error}</p>}
@@ -279,13 +279,13 @@ export function SearchScreen({
     return (
       <Screen onBack={() => setView("results")}>
         <div className="title-row">
-          <h1 className="left">{t("src_filter_title")}</h1>
+          <h1 className="page-title">{t("src_filter_title")}</h1>
           <button type="button" className="pill-button" disabled={c.total === 0} onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
             <Icon name="close" size={18} />
             {t("src_reset")}
           </button>
         </div>
-        <p className="hint left">{t("src_filter_intro")}</p>
+        <p className="page-lead filter-lead">{t("src_filter_intro")}</p>
 
         <Fold id="search:place" icon="home" title={t("src_fold_place")} aside={<Picked n={c.place} />} defaultOpen>
           <div className="field">
@@ -404,8 +404,8 @@ export function SearchScreen({
 
   return (
     <Screen>
-      <h1 className="left">{t("search_title")}</h1>
-      <p className="hint left">{t("src_intro")}</p>
+      <h1 className="page-title">{t("search_title")}</h1>
+      <p className="page-lead">{t("src_intro")}</p>
       <div className="chips quick-links">
         <button type="button" className="chip" onClick={onFavorites}>
           <Icon name="heart" size={16} /> {t("fav_title")}
@@ -508,6 +508,18 @@ function FavoriteToggle({ item, onChange }: { item: ListingSummary; onChange: (x
   );
 }
 
+/** Кімнати · площа · район · що в ціні. Місто не пишемо: воно вже у фільтрі. */
+function factsLine(x: ListingSummary): string {
+  return [
+    roomsText(x.rooms),
+    x.area ? areaText(x.area) : null,
+    x.district ? x.district.replace(/ район$/, "") : null,
+    x.utilities_included ? t("src_utilities_in") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: () => void; onChange: (x: ListingSummary) => void }) {
   return (
     <article className={`listing-card${item.actual ? "" : " stale"}`}>
@@ -516,32 +528,16 @@ function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: 
           <PhotoSlider photos={item.photos} source={{ kind: "listing", id: item.id }} onTap={onOpen} />
         ) : (
           <button type="button" className="lc-nophoto" onClick={onOpen} aria-label={addressText(item)}>
-            <Icon name="photo" size={32} />
+            <Facade id={item.id} house={item.kind === "house"} />
           </button>
         )}
-        <div className="lc-over">
-          <span className="lc-price">{k("ls_rent_month", { rent: money(item.price_amount) })}</span>
-          <span className="lc-address">{addressText(item)}</span>
-        </div>
         <FavoriteToggle item={item} onChange={onChange} />
       </div>
       <button type="button" className="lc-body" onClick={onOpen}>
-        <span className="lc-chips">
-          {item.district && <span className="lc-chip">{item.district.replace(/ район$/, "")}</span>}
-          <span className="lc-chip">{item.city}</span>
-          {item.utilities_included && <span className="lc-chip">{t("src_utilities_in")}</span>}
-        </span>
-        <span className="lc-line">
-          {roomsText(item.rooms)}
-          {item.area && ` · ${t("sqm", { area: item.area })}`}
-        </span>
-        <span className="lc-meta">
-          {item.actual ? (
-            <Chip tone={item.completeness >= 75 ? "ok" : "neutral"}>{k("src_filled", { n: String(item.completeness) })}</Chip>
-          ) : (
-            <Chip tone="warn">{t("fav_stale")}</Chip>
-          )}
-        </span>
+        <span className="lc-price">{k("ls_rent_month", { rent: money(item.price_amount) })}</span>
+        <span className="lc-address">{addressText(item)}</span>
+        <span className="lc-line">{factsLine(item)}</span>
+        {!item.actual && <span className="obj-state tone-action">{t("fav_stale")}</span>}
       </button>
     </article>
   );
@@ -581,70 +577,82 @@ export function ListingView({
 
   const details = card.details as Record<string, unknown>;
 
+  const terms = [
+    card.utilities_included ? t("src_utilities_in_full") : t("src_utilities_out"),
+    card.deposit_amount != null ? k("src_deposit", { amount: money(card.deposit_amount) }) : t("src_no_deposit"),
+    card.min_term_months != null ? k("src_min_term", { n: String(card.min_term_months) }) : null,
+    card.available_from ? k("src_available_from", { date: formatDate(card.available_from) }) : t("src_available_now"),
+  ].filter(Boolean);
+  const state = mine ? applicationState(mine) : null;
+
   return (
-    <Screen onBack={onBack}>
-      {card.photos.length > 0 ? (
-        <div className="lv-media">
-          <PhotoSlider photos={card.photos} source={{ kind: "listing", id: card.id }} />
-          {!card.is_mine && <FavoriteToggle item={card} onChange={(x) => setCard({ ...card, is_favorite: x.is_favorite })} />}
-        </div>
-      ) : null}
-      {!card.actual && <MascotTip tone="calm">{t("fav_stale_hint")}</MascotTip>}
-      <div className="title-row">
-        <h1 className="left">{addressText(card)}</h1>
-        {card.photos.length === 0 && !card.is_mine && (
-          <span className="lv-fav-inline">
-            <FavoriteToggle item={card} onChange={(x) => setCard({ ...card, is_favorite: x.is_favorite })} />
-          </span>
-        )}
-      </div>
-      <p className="lv-price">{k("ls_rent_month", { rent: money(card.price_amount) })}</p>
-      <p className="hint left">
-        {roomsText(card.rooms)}
-        {card.area && ` · ${t("sqm", { area: card.area })}`}
+    <Screen
+      onBack={onBack}
+      hero={{
+        body: (
+          <>
+            {card.photos.length > 0 ? (
+              <PhotoSlider photos={card.photos} source={{ kind: "listing", id: card.id }} />
+            ) : (
+              <span className="hero-empty" aria-hidden="true" />
+            )}
+            {!card.is_mine && <FavoriteToggle item={card} onChange={(x) => setCard({ ...card, is_favorite: x.is_favorite })} />}
+          </>
+        ),
+      }}
+    >
+      <h1 className="page-title">{addressText(card)}</h1>
+      <p className="page-lead">{[card.district, card.city].filter(Boolean).join(" · ")}</p>
+      <p className="page-price">
+        {k("ls_rent_month", { rent: money(card.price_amount) })}
+        <span>
+          {roomsText(card.rooms)}
+          {card.area && ` · ${areaText(card.area)}`}
+        </span>
       </p>
-      <p className="left">{[card.district, card.city].filter(Boolean).join(" · ")}</p>
-      <p className="hint small left">{t("src_address_hidden")}</p>
+      {!card.actual && <p className="hint">{t("fav_stale_hint")}</p>}
+      {error && <p className="error">{error}</p>}
 
       <section className="card">
         <h2>{t("src_terms")}</h2>
-        <ul className="terms">
-          <li>{card.utilities_included ? t("src_utilities_in") : t("src_utilities_out")}</li>
-          <li>{card.deposit_amount != null ? k("src_deposit", { amount: money(card.deposit_amount) }) : t("src_no_deposit")}</li>
-          {card.min_term_months != null && <li>{k("src_min_term", { n: String(card.min_term_months) })}</li>}
-          <li>{card.available_from ? k("src_available_from", { date: formatDate(card.available_from) }) : t("src_available_now")}</li>
+        <ul className="lines">
+          {terms.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
         </ul>
-        {error && <p className="error">{error}</p>}
+        <p className="hint small">{t("src_address_hidden")}</p>
       </section>
 
       <section className="card">
-        <div className="stat">
-          <h2 style={{ margin: 0, flex: 1 }}>{t("src_profile")}</h2>
-          <Chip tone={card.completeness >= 75 ? "ok" : "neutral"}>{k("src_filled", { n: String(card.completeness) })}</Chip>
-        </div>
+        <h2>{t("src_profile")}</h2>
         <ProfileDigest details={details} />
       </section>
 
       <section className="card">
         <h2>{t("src_owner")}</h2>
         <p className="row-title">{card.owner.display_name}</p>
-        <p className="hint small">{k("src_owner_since", { date: formatDate(card.owner.member_since) })}</p>
-        <p className="hint small">{t("src_owner_verified")}</p>
+        <p className="hint small">
+          {k("src_owner_since", { date: formatDate(card.owner.member_since) })}. {t("src_owner_verified")}
+        </p>
       </section>
 
       {!card.is_mine && card.actual && (
         <>
-          <MascotTip>{t("src_no_money")}</MascotTip>
-          {mine ? (
-            <button className="button secondary" onClick={() => onApplication(mine.id)}>
-              <Icon name="send" size={20} />
-              {t("ap_open_application")} · <ApplicationChip item={mine} />
-            </button>
+          <p className="hint">{t("src_no_money")}</p>
+          {mine && state ? (
+            <Rows>
+              <SectionRow icon="send" label={t("ap_open_application")} line={state} onClick={() => onApplication(mine.id)} />
+            </Rows>
           ) : (
-            <button className="button" disabled={mine === undefined} onClick={() => setApplying(true)}>
-              <Icon name="send" size={20} />
-              {t("ap_apply")}
-            </button>
+            <>
+              <div className="sticky-spacer" />
+              <div className="sticky-action">
+                <button className="button" disabled={mine === undefined} onClick={() => setApplying(true)}>
+                  <Icon name="send" size={20} />
+                  {t("ap_apply")}
+                </button>
+              </div>
+            </>
           )}
           {applying && (
             <ApplySheet
@@ -731,10 +739,9 @@ export function FavoritesScreen({ onBack, onOpen }: { onBack: () => void; onOpen
   }, []);
 
   return (
-    <Screen onBack={onBack}>
-      <h1 className="left">{t("fav_title")}</h1>
+    <Screen onBack={onBack} title={t("fav_title")}>
       {error && <p className="error">{error}</p>}
-      {items && items.length === 0 && <MascotTip tone="calm">{t("fav_empty")}</MascotTip>}
+      {items && items.length === 0 && <EmptyState pose="search">{t("fav_empty")}</EmptyState>}
       {items && items.length > 0 && (
         <div className="result-list">
           {items.map((x) => (

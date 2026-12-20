@@ -1,8 +1,8 @@
 // Анкета об'єкта коротко: як її бачать орендарі. Один і той самий блок у картці оголошення
 // (LST-VIEW) і на сторінці квартири у власника — щоб власник бачив рівно те, що бачать люди.
 //
-// Розділ — підпис і чипи. Самопояснювальні переліки (техніка, зручності…) — чип на пункт;
-// решта — «Назва · відповідь»; так/ні — галочка чи хрестик і назва; група чисел (комуналка) — один чип.
+// Розділ — підпис і рядки без чипів (ADR 0036). Самопояснювальне (техніка, зручності, так/ні) —
+// перелік з іконками у дві колонки; решта — рядок «назва … відповідь»; група чисел — один рядок.
 
 import { t, type TextKey } from "../i18n";
 import uk from "../locales/uk.json";
@@ -104,20 +104,35 @@ export function ProfileDigest({ details }: { details: Record<string, unknown> })
   return (
     <div className="pd">
       {description && <p className="pd-about">{description}</p>}
-      {sections.map((s) => (
-        <div key={s.key} className="pd-section">
-          <h3 className="pd-title">{k(`pf_section_${s.key}`)}</h3>
-          <ul className="pd-tags">
-            {s.tags.map((tag) => (
-              <li key={tag.key} className="pd-tag">
-                {tag.icon && <OptionIcon field={tag.icon[0]} option={tag.icon[1]} />}
-                {tag.label && <span className="pd-label">{tag.label}</span>}
-                <span>{tag.value}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      {sections.map((s) => {
+        const named = s.tags.filter((x) => x.label);
+        const plain = s.tags.filter((x) => !x.label);
+        return (
+          <div key={s.key} className="pd-section">
+            <h3 className="pd-title">{k(`pf_section_${s.key}`)}</h3>
+            {plain.length > 0 && (
+              <ul className="pd-list">
+                {plain.map((tag) => (
+                  <li key={tag.key} className={tag.icon?.[0] === "bool" && tag.icon[1] === "false" ? "no" : undefined}>
+                    {tag.icon && <OptionIcon field={tag.icon[0]} option={tag.icon[1]} />}
+                    <span>{tag.value}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {named.length > 0 && (
+              <dl className="facts-list">
+                {named.map((tag) => (
+                  <div key={tag.key}>
+                    <dt>{tag.label}</dt>
+                    <dd>{tag.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,21 +1,12 @@
 // Поля вибору в анкетах і формах — один вигляд на весь застосунок:
-// обрати одне — плитка з кружечком, обрати кілька — плитка з галочкою.
+// пігулки, обрана — залита кольором режиму (ADR 0036).
 // Чипи (.chip) лишаються тільки фільтрам пошуку й швидким підстановкам.
 
 import type { ReactNode } from "react";
 
-import { Icon } from "./icons";
-
 type Value = string | number | boolean;
 
-/** Короткі підписи стають поруч, довгі — на весь рядок. */
-function columns(labels: string[]): string {
-  const longest = Math.max(...labels.map((l) => l.length));
-  if (longest <= 8 && labels.length > 2) return " pq-three";
-  return longest <= 12 ? " pq-two" : "";
-}
-
-/** Одна плитка. */
+/** Одна пігулка. */
 export function Option({
   kind,
   on,
@@ -41,13 +32,6 @@ export function Option({
     >
       {icon}
       <span className="pq-option-text">{children}</span>
-      {kind === "one" ? (
-        <span className="pq-radio" aria-hidden />
-      ) : (
-        <span className="pq-check" aria-hidden>
-          {on && <Icon name="check" size={16} />}
-        </span>
-      )}
     </button>
   );
 }
@@ -66,7 +50,7 @@ export function OneOf<T extends Value>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className={`pq-options${columns(options.map(label))}`} role="radiogroup" aria-label={name}>
+    <div className="pq-options" role="radiogroup" aria-label={name}>
       {options.map((o) => (
         <Option key={String(o)} kind="one" on={value === o} onClick={() => onChange(o)}>
           {label(o)}
@@ -90,7 +74,7 @@ export function ManyOf<T extends Value>({
   onToggle: (v: T) => void;
 }) {
   return (
-    <div className={`pq-options${columns(options.map(label))}`} role="group" aria-label={name}>
+    <div className="pq-options" role="group" aria-label={name}>
       {options.map((o) => (
         <Option key={String(o)} kind="many" on={values.includes(o)} onClick={() => onToggle(o)}>
           {label(o)}

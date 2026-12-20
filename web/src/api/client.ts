@@ -25,6 +25,7 @@ export type LeaseConditions = S["LeaseConditions"];
 export type LeaseTerms = S["LeaseTerms"];
 export type Invite = S["InviteOut"];
 export type RentOffer = S["RentOfferOut"];
+export type TenantCard = S["TenantCard"];
 export type PayMethod = S["PayMethod"];
 export type RentOfferIn = S["RentOfferIn"];
 export type InvitePreview = S["InvitePreview"];
@@ -69,6 +70,7 @@ export type NotificationFeed = S["FeedOut"];
 export type NowOut = S["NowOut"];
 export type Attention = S["AttentionOut"];
 export type PropertyOverview = S["PropertyOverview"];
+export type LeaseOverview = S["LeaseOverview"];
 export type NotificationItem = S["FeedItemOut"];
 /** Чат оренди або заявки — однакові запити, різна адреса. */
 export type ChatSource = { kind: "lease" | "application"; id: string };
@@ -360,6 +362,7 @@ export const api = {
   // Оренди (M3)
   leases: () => request<LeaseSummary[]>("GET", "/api/v1/leases"),
   lease: (id: string) => request<Lease>("GET", l(id)),
+  leaseTenant: (id: string) => request<TenantCard>("GET", `${l(id)}/tenant`),
   leasePhotos: (id: string) => request<Photo[]>("GET", `${l(id)}/photos`),
   createLease: (body: LeaseCreate) => request<S["LeaseCreatedOut"]>("POST", "/api/v1/leases", body),
   updateConditions: (id: string, body: LeaseConditions) => request<Lease>("PUT", `${l(id)}/conditions`, body),
@@ -412,7 +415,7 @@ export const api = {
     request<ApplicationCard>("POST", `${a(id)}/showing/answer`, { answer }),
   // Етап і картка «Зараз» (ADR 0023)
   propertyOverview: (id: string) => request<PropertyOverview>("GET", `/api/v1/properties/${encodeURIComponent(id)}/overview`),
-  leaseOverview: (id: string) => request<S["LeaseOverview"]>("GET", `${l(id)}/overview`),
+  leaseOverview: (id: string) => request<LeaseOverview>("GET", `${l(id)}/overview`),
   // Стрічка сповіщень (дзвіночок у шапці)
   notifications: () => request<NotificationFeed>("GET", "/api/v1/notifications"),
   notificationsUnread: () => request<S["UnreadOut"]>("GET", "/api/v1/notifications/unread"),

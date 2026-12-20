@@ -232,3 +232,36 @@ async def test_pending_landlord_reminder(env: tuple[Services, FakeDb], clock: Fi
     # Фейк ставить created_at у 2026-01-01 — «давно»: нагадування власнику одразу.
     await s.payments.run_daily()
     assert "payment_pending_reminder" in _events(db)
+
+
+# ------------------------------------------------------ рядки сторінок (ADR 0036)
+
+
+async def test_overview_life_follows_payment(
+    env: tuple[Services, FakeDb], clock: FixedClock
+) -> None:
+    s, db = env
+    lease_id = await _active(s, db, deposit=None)
+    prop_id = (await s.leases.get(OWNER, lease_id)).property_id
+    ov = await s.overview.property(OWNER, prop_id)
+    assert ov.price_amount == 18000 and ov.ends_on == date(2027, 10, 31)
+    assert ov.life is not None and ov.life.next_charge is None and ov.life.to_confirm == 0
+
+    charge_id = await _rent(s, lease_id, clock)
+    mine = (await s.overview.lease(TENANT, lease_id)).life
+    assert mine is not None and mine.next_charge is not None
+    assert mine.next_charge.id == charge_id
+
+    await s.payments.report_cash(TENANT, charge_id, CashIn(amount=Decimal(18000)))
+    life = (await s.overview.property(OWNER, prop_id)).life
+    assert life is not None
+    assert (life.to_confirm, life.to_confirm_amount) == (1, Decimal(18000))
+    assert life.to_confirm_method is PayMethod.CASH and life.last_payment_at is None
+    # Передане на підтвердження вдруге платити не просимо.
+    mine = (await s.overview.lease(TENANT, lease_id)).life
+    assert mine is not None and mine.to_confirm == 1 and mine.next_charge is None
+
+    payment = (await s.payments.overview(OWNER, lease_id)).charges[0].payments[0]
+    await s.payments.decide(OWNER, payment.id, DecisionIn(accept=True))
+    life = (await s.overview.property(OWNER, prop_id)).life
+    assert life is not None and life.to_confirm == 0 and life.last_payment_at is not None

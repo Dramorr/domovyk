@@ -1,46 +1,17 @@
-// Анкета об'єкта й рівень заповненості (FR-PRP-8). Форма будується з profileSpec.ts.
-// Розділи — акордеоном (ProfileSections); окремі екрани лишились для анкети з оголошення й фото з шапки.
+// Анкета об'єкта й рівень заповненості (FR-PRP-8). Питання — у profileSpec.ts, відповіді — ProfileQuestions.tsx.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, type Photo, type Property, type PropertyDetails } from "../api/client";
+import { api, type Property, type PropertyDetails } from "../api/client";
 import { t, type TextKey } from "../i18n";
-import { FORM_SECTIONS, PROFILE_KEYS } from "../profileSpec";
 import { Icon } from "../icons";
-import { PhotoEditButton, PhotoSheet, PhotoSlider } from "./Photos";
-import { FlatDetails } from "./Properties";
-import { answered, SectionQuestions, type Values } from "./ProfileQuestions";
-import type { WebApp } from "../telegram";
-import { errorCode, errorField, errorText, Fold, formatAddress, Ring, Screen } from "../ui";
+import { FORM_SECTIONS, PROFILE_KEYS } from "../profileSpec";
+import { answered, AnswerRow, SectionQuestions, summary, type Values } from "./ProfileQuestions";
+import { numberOrNull, propertyError } from "./Properties";
+import { areaText, errorCode, errorField, errorText, formatAddress, roomsText, Screen, Sheet, SheetHead } from "../ui";
 
 function label(key: string): string {
   return t(key as TextKey);
-}
-
-export function CompletenessBar({ p }: { p: Property }) {
-  const c = p.completeness;
-  if (!c) return null;
-  return (
-    <div className="completeness">
-      <Ring percent={c.percent} warn={!c.publishable} />
-      <div className="completeness-text">
-        <strong>{label(`pf_level_${c.level}`)}</strong>
-        <span className="hint small">{t("pf_answered", { n: String(c.answered), total: String(c.total) })}</span>
-      </div>
-    </div>
-  );
-}
-
-export function PublishHint({ p }: { p: Property }) {
-  const c = p.completeness;
-  if (!c || c.publishable) return null;
-  return (
-    <div>
-      {!c.publishable && (
-        <p className="hint small">{t("pf_publish_min", { min: String(c.publish_min), left: String(c.publish_min - c.percent) })}</p>
-      )}
-    </div>
-  );
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -69,11 +40,87 @@ function bodyOf(values: Values): PropertyDetails {
 
 const SAVE_AFTER_MS = 800;
 
-/** Анкета акордеоном (ADR 0023): розділи згорнуті, «Заповнено x з n» — лише всередині розділу.
+/** Базове про квартиру: живе не в анкеті, а в самому об'єкті, але для людини це та сама анкета. */
+function FlatSheet({ p, onSaved, onClose }: { p: Property; onSaved: (p: Property) => void; onClose: () => void }) {
+  const [form, setForm] = useState({ entrance: p.entrance ?? "", floor: p.floor?.toString() ?? "", rooms: p.rooms, area: p.area ?? "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(close: () => void) {
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(
+        await api.updateProperty(p.id, {
+          entrance: form.entrance || null,
+          floor: numberOrNull(form.floor),
+          rooms: form.rooms,
+          area: numberOrNull(form.area),
+        }),
+      );
+      close();
+    } catch (e) {
+      setError(propertyError(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet label={t("pf_flat_sheet")} onClose={onClose} className="pq-sheet">
+      {(close) => (
+        <>
+          <SheetHead title={t("pf_flat_sheet")} onClose={close} />
+          <div className="pair">
+            <label className="field">
+              {t("prp_rooms")}
+              <input className="input" type="number" min={0} max={30} value={form.rooms} onChange={(e) => setForm({ ...form, rooms: Number(e.target.value) })} />
+            </label>
+            <label className="field">
+              {t("prp_area")}
+              <input className="input" inputMode="decimal" value={form.area} maxLength={7} onChange={(e) => setForm({ ...form, area: e.target.value })} />
+            </label>
+          </div>
+          <div className="pair">
+            <label className="field">
+              {t("prp_floor")}
+              <input className="input" inputMode="numeric" value={form.floor} maxLength={3} onChange={(e) => setForm({ ...form, floor: e.target.value })} />
+            </label>
+            <label className="field">
+              {t("prp_entrance")}
+              <input className="input" value={form.entrance} maxLength={10} onChange={(e) => setForm({ ...form, entrance: e.target.value })} />
+            </label>
+          </div>
+          {error && <p className="error">{error}</p>}
+          <button type="button" className="button" disabled={busy} onClick={() => void save(close)}>
+            {t("pf_done")}
+          </button>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** Анкета (ADR 0036): скільки відповідей, тонка смужка і розділи-акордеон, згорнутий показує підсумок.
  *  Кнопки «Зберегти» немає: зміни йдуть на сервер самі за мить після відповіді й при виході. */
-export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Property) => void }) {
+export function PropertyProfile({ id, onBack }: { id: string; onBack: () => void }) {
+  const [prop, setProp] = useState<Property | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.property(id).then(setProp).catch((e: unknown) => setError(errorText(e)));
+  }, [id]);
+  return (
+    <Screen onBack={onBack}>
+      {prop ? <ProfileForm p={prop} onSaved={setProp} /> : error ? <p className="error">{error}</p> : <div className="skeleton" style={{ height: 200 }} />}
+    </Screen>
+  );
+}
+
+const FIRST = "apartment"; // сюди ж ідуть кімнати, площа, поверх і під'їзд
+
+function ProfileForm({ p, onSaved }: { p: Property; onSaved: (p: Property) => void }) {
   const [values, setValues] = useState<Values>(() => ({ ...(p.details ?? {}) }));
-  const [opened, setOpened] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [flat, setFlat] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<string | null>(null);
   const missing = p.completeness?.missing_important ?? [];
@@ -103,7 +150,7 @@ export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Prop
         const { text, section } = saveError(e);
         setStatus("idle");
         setError(text);
-        if (section) setOpened(section);
+        if (section) setOpen(section);
       }
     });
   }, [p.id]);
@@ -114,36 +161,69 @@ export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Prop
   }, [values, flush]);
   useEffect(() => flush, [flush]);
 
+  // Кімнати, площа й поверх — теж відповіді анкети: сервер рахує так само. Під'їзд — ні.
+  const flatRows = [
+    { key: "rooms", label: t("prp_rooms"), text: roomsText(p.rooms), short: roomsText(p.rooms) },
+    { key: "area", label: t("pf_fact_area"), text: p.area ? areaText(p.area) : null },
+    { key: "floor", label: t("prp_floor"), text: p.floor != null ? String(p.floor) : null, short: p.floor != null ? t("prp_floor_n", { n: String(p.floor) }) : null },
+    { key: "entrance", label: t("prp_entrance"), text: p.entrance || null, optional: true },
+  ];
+  const sections = [...FORM_SECTIONS].sort((a, b) => Number(b.key === FIRST) - Number(a.key === FIRST));
+  const counted = sections.map((s) => {
+    const base = s.key === FIRST ? flatRows.filter((r) => !r.optional) : [];
+    const lack = s.fields.filter((f) => !answered(values[f.key])).length + base.filter((r) => !r.text).length;
+    const brief = [...(s.key === FIRST ? flatRows.filter((r) => !r.optional).map((r) => r.short ?? r.text) : []), ...s.fields.map((f) => summary(f, values))];
+    return { s, lack, total: s.fields.length + base.length, brief: brief.filter(Boolean).join(", ") };
+  });
+  const total = counted.reduce((n, x) => n + x.total, 0);
+  const done = total - counted.reduce((n, x) => n + x.lack, 0);
+  const c = p.completeness;
+
   return (
     <>
-      <section className="card" id="profile">
-        <h2>{t("pf_title")}</h2>
-        <CompletenessBar p={p} />
-        <PublishHint p={p} />
-      </section>
-      {FORM_SECTIONS.map((s) => {
-        const done = s.fields.filter((f) => answered(values[f.key])).length;
+      <p className="page-over">{formatAddress(p)}</p>
+      <div className="pf-top">
+        <h1 className="page-title">{t("pf_title")}</h1>
+        <span>{t("pf_progress", { n: String(done), total: String(total) })}</span>
+      </div>
+      <div className="pf-bar" aria-hidden="true">
+        <span style={{ width: `${(100 * done) / total}%` }} />
+      </div>
+      {c && !c.publishable && <p className="hint small">{t("pf_publish_min", { min: String(c.publish_min), left: String(c.publish_min - c.percent) })}</p>}
+      {counted.map(({ s, lack, brief }) => {
+        const isOpen = open === s.key;
         return (
-          <Fold
-            key={s.key}
-            id={`pf:${p.id}:${s.key}`}
-            title={label(`pf_section_${s.key}`)}
-            aside={<Ring percent={Math.round((100 * done) / s.fields.length)} size={34} />}
-            open={opened === s.key ? true : undefined}
-            onToggle={(o) => {
-              if (!o && opened === s.key) setOpened(null);
-            }}
-            className="pf-section"
-          >
-            <SectionQuestions
-              section={s}
-              values={values}
-              missing={missing}
-              onChange={(key, v) => setValues((x) => ({ ...x, [key]: v }))}
-            />
-          </Fold>
+          <section key={s.key} className={`acc${isOpen ? " open" : ""}`}>
+            <h2>
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.key)}>
+                <span className="acc-body">
+                  <span className="acc-title">{label(`pf_section_${s.key}`)}</span>
+                  {!isOpen && brief && <span className="acc-brief">{brief}</span>}
+                </span>
+                {lack > 0 && <span className="acc-lack">{t("pf_lack", { n: String(lack) })}</span>}
+                <span className="acc-chevron">
+                  <Icon name="chevron" size={18} />
+                </span>
+              </button>
+            </h2>
+            {isOpen && (
+              <div className="acc-inner">
+                <SectionQuestions
+                  section={s}
+                  values={values}
+                  missing={missing}
+                  onChange={(key, v) => setValues((x) => ({ ...x, [key]: v }))}
+                  before={
+                    s.key === FIRST &&
+                    flatRows.map((r) => <AnswerRow key={r.key} name={r.label} text={r.text} onClick={() => setFlat(true)} />)
+                  }
+                />
+              </div>
+            )}
+          </section>
         );
       })}
+      {flat && <FlatSheet p={p} onSaved={onSaved} onClose={() => setFlat(false)} />}
       {error ? (
         <p className="error" role="alert">
           {error}
@@ -156,109 +236,5 @@ export function ProfileSections({ p, onSaved }: { p: Property; onSaved: (p: Prop
         )
       )}
     </>
-  );
-}
-
-/** Окремий екран анкети (з оголошення) або одного розділу (з шапки квартири — «Додати фото»). */
-export function PropertyProfile({
-  id,
-  webApp,
-  onBack,
-  section: only,
-}: {
-  id: string;
-  webApp: WebApp | null;
-  onBack: () => void;
-  /** Відкрити одразу цей розділ; «Назад» і «Зберегти» повертають туди, звідки прийшли. */
-  section?: string;
-}) {
-  const [prop, setProp] = useState<Property | null>(null);
-  const [photos, setPhotos] = useState<Photo[] | null>(null);
-  const [photoSheet, setPhotoSheet] = useState(false);
-  const [values, setValues] = useState<Values>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api
-      .property(id)
-      .then((p) => {
-        setProp(p);
-        setValues({ ...(p.details ?? {}) });
-      })
-      .catch((e: unknown) => setError(errorText(e)));
-    api
-      .photos(id)
-      .then(setPhotos)
-      .catch(() => setPhotos([]));
-  }, [id]);
-
-  if (!prop) {
-    return (
-      <Screen onBack={onBack}>
-        {error ? <p className="error">{error}</p> : <p className="hint">{t("loading")}</p>}
-      </Screen>
-    );
-  }
-
-
-  const section = only ? FORM_SECTIONS.find((s) => s.key === only) : undefined;
-  if (section) {
-    const missing = prop.completeness?.missing_important ?? [];
-    const save = async () => {
-      setBusy(true);
-      setError(null);
-      try {
-        await api.updateProfile(id, bodyOf(values));
-        onBack();
-      } catch (e) {
-        setError(saveError(e).text);
-      } finally {
-        setBusy(false);
-      }
-    };
-    return (
-      <Screen onBack={onBack} title={t("pf_title")}>
-        <h2>{label(`pf_section_${section.key}`)}</h2>
-        <section className="card">
-          <SectionQuestions
-            section={section}
-            values={values}
-            missing={missing}
-            onChange={(key, v) => setValues((x) => ({ ...x, [key]: v }))}
-          />
-        </section>
-        <div className="sticky-actions">
-          {error && <p className="error">{error}</p>}
-          <button className="button" onClick={save} disabled={busy}>
-            {busy ? t("saving") : t("save")}
-          </button>
-        </div>
-      </Screen>
-    );
-  }
-
-  return (
-    <Screen onBack={onBack} title={t("pf_title")}>
-      {photos &&
-        (photos.length > 0 ? (
-          <div className="page-hero">
-            <PhotoSlider photos={photos} source={{ kind: "property", id }} compact />
-            <PhotoEditButton count={photos.length} onClick={() => setPhotoSheet(true)} />
-          </div>
-        ) : (
-          <button type="button" className="photo-empty" onClick={() => setPhotoSheet(true)}>
-            <Icon name="photo" size={28} />
-            <span>{t("prp_card_add_photos")}</span>
-          </button>
-        ))}
-      {photoSheet && photos && (
-        <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />
-      )}
-      <p className="hint profile-address">{formatAddress(prop)}</p>
-      <p className="hint small">{t("pf_intro")}</p>
-      <FlatDetails p={prop} onSaved={setProp} />
-      <ProfileSections p={prop} onSaved={setProp} />
-    </Screen>
   );
 }

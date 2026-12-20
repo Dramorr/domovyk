@@ -17,6 +17,7 @@ type IconName =
   | "chat"
   | "users"
   | "trash"
+  | "phone"
   | "edit"
   | "send"
   | "swap"
@@ -37,9 +38,19 @@ type IconName =
   | "lock"
   | "userPlus"
   | "list"
-  | "card";
+  | "card"
+  | "wallet"
+  | "tag"
+  | "bolt"
+  | "drop"
+  | "flame"
+  | "thermo";
 
 const PATHS: Record<IconName, string> = {
+  bolt: "M13 3 5 14h6l-1 7 8-11h-6z",
+  drop: "M12 3.5s6 6.4 6 10.7a6 6 0 0 1-12 0c0-4.3 6-10.7 6-10.7z",
+  flame: "M12 3c.5 3.5 5.5 5.8 5.5 11a5.5 5.5 0 0 1-11 0c0-2.4 1.2-4 2.5-5 .2 1.6.9 2.5 1.8 3C10.5 9 10.5 6 12 3z",
+  thermo: "M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0zM12 9v8",
   home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
   building: "M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3",
   shield: "M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6zM9 12l2 2 4-4",
@@ -57,6 +68,7 @@ const PATHS: Record<IconName, string> = {
   bell: "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
   chat: "M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
   users: "M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8",
+  phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   send: "M4 12 20 4l-6 16-2.5-6.5z",
@@ -70,6 +82,8 @@ const PATHS: Record<IconName, string> = {
   upload: "M12 16V4M7 9l5-5 5 5M5 20h14",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6v.01M4.5 12v.01M4.5 18v.01",
   card: "M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM10 20h4",
+  wallet: "M6 6h12a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  tag: "M4 10.5V5a1 1 0 0 1 1-1h5.5L20 13.5 13.5 20zM8 8v.01",
   menu: "M4 7h16M4 12h16M4 17h16",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
   minus: "M5 12h14",
