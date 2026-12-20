@@ -110,5 +110,8 @@ class FakeApplicationsRepository:
             if a.slot_id in slot_ids and a.status is ApplicationStatus.SHOWING_SCHEDULED
         ]
 
+    async def by_lease(self, lease_id: uuid.UUID) -> ApplicationRecord | None:
+        return next((a for a in self.db.apps.values() if a.lease_id == lease_id), None)
+
     async def scheduled(self) -> list[ApplicationRecord]:
         return [a for a in self.db.apps.values() if a.status is ApplicationStatus.SHOWING_SCHEDULED]

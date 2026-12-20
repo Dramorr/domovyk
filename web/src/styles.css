@@ -6166,3 +6166,260 @@ div.sec-row:active {
   text-align-last: right;
   cursor: pointer;
 }
+
+/* ------------------------------------------------ договір аркушем (DealPaper)
+   Стіл — світла смуга на всю ширину, на ньому аркуш із загнутим кутиком, під ним — другий. */
+.deal-desk {
+  position: relative;
+  margin: 12px calc(50% - 50vw) 16px;
+  padding: 22px max(24px, calc(50vw - 248px)) 26px;
+  background: var(--brand-50);
+}
+
+.deal-paper {
+  --fold: 26px;
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 18px 18px 0;
+  border: 0;
+  border-radius: 4px;
+  background: linear-gradient(225deg, transparent calc(var(--fold) * 0.707), var(--surface) 0);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  filter: drop-shadow(0 1px 1px rgb(23 33 28 / 10%)) drop-shadow(0 6px 14px rgb(23 33 28 / 10%));
+}
+
+.deal-paper::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--fold);
+  height: var(--fold);
+  border-bottom-left-radius: 4px;
+  background: linear-gradient(225deg, transparent 50%, var(--brand-100) 0);
+}
+
+.deal-desk::before {
+  content: "";
+  position: absolute;
+  inset: 26px max(28px, calc(50vw - 244px)) 22px;
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgb(23 33 28 / 12%);
+  transform: rotate(-1.6deg);
+}
+
+.deal-title {
+  display: block;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.deal-price {
+  display: block;
+  margin: 2px 0 12px;
+  font: 600 26px/1.25 var(--font-head);
+}
+
+.deal-price small {
+  color: var(--text-2);
+  font: 500 15px/1.3 Manrope, sans-serif;
+}
+
+.deal-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  font-size: 15px;
+}
+
+.deal-facts > span {
+  color: var(--text-2);
+}
+
+.deal-facts > b {
+  font-weight: 600;
+  text-align: right;
+}
+
+.deal-paper s {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.deal-paper ins {
+  color: var(--amber-700);
+  text-decoration: none;
+}
+
+.deal-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 18px;
+}
+
+.deal-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.deal-side b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deal-role,
+.deal-state {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Лінія під підпис. */
+.deal-mark {
+  display: flex;
+  align-items: flex-end;
+  height: 40px;
+  margin-bottom: 6px;
+  padding-bottom: 3px;
+  border-bottom: 1.5px solid var(--text-3);
+  color: var(--brand-ink);
+}
+
+.deal-mark svg:not(.icon) {
+  width: 96px;
+  height: 32px;
+  fill: none;
+  stroke: var(--brand-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.deal-side.review .deal-mark svg {
+  opacity: 0.45;
+}
+
+.deal-side.mine .deal-mark,
+.deal-side.proposed .deal-mark {
+  border-bottom-color: var(--amber);
+  color: var(--amber-700);
+}
+
+.deal-side.mine .deal-mark {
+  border-bottom-style: dashed;
+}
+
+.deal-side.mine .deal-state,
+.deal-side.proposed .deal-state {
+  color: var(--amber-700);
+  font-weight: 600;
+}
+
+.deal-side.rejected .deal-state {
+  color: var(--danger);
+}
+
+.deal-paper.tappable {
+  cursor: pointer;
+}
+
+.deal-terms {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.deal-terms-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 600 15px/1.3 Manrope, sans-serif;
+  text-align: left;
+}
+
+.deal-terms-head .icon {
+  color: var(--text-3);
+  transform: rotate(90deg);
+  transition: transform 0.2s;
+}
+
+.deal-terms-head[aria-expanded="true"] .icon {
+  transform: rotate(-90deg);
+}
+
+.deal-terms ul {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  list-style: none;
+}
+
+/* Дії аркуша: договір і зміни. На вузькому екрані стають одна під одну. */
+.deal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 16px -18px 0;
+  border-top: 1px solid var(--line);
+}
+
+.deal-actions button {
+  display: flex;
+  flex: 1 1 144px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 52px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--brand-ink);
+  font: 700 14px/1.2 Manrope, sans-serif;
+  white-space: nowrap;
+}
+
+.deal-actions button + button {
+  box-shadow: -1px 0 0 var(--line);
+}
+
+/* Чат — у рядку стану, поки оренду оформлюють. */
+.deal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.deal-decide {
+  margin-bottom: 32px;
+}
+
+.chat-pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand-50);
+  color: var(--brand-ink);
+  font: 700 15px/1 Manrope, sans-serif;
+}

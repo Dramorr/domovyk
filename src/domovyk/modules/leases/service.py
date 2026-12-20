@@ -186,6 +186,7 @@ class LeasesService:
         self._purge_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
         self._opened_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
         self._released_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
+        self._cancelled_hook: Callable[[uuid.UUID, uuid.UUID], Awaitable[None]] | None = None
         self._rented_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
         self._offer_hook: Callable[[list[uuid.UUID], RentOfferOut], Awaitable[None]] | None = None
 
@@ -214,6 +215,10 @@ class LeasesService:
     def set_released_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
         """Оренду скасовано до активації: сховане оголошення повертається в пошук."""
         self._released_hook = hook
+
+    def set_cancelled_hook(self, hook: Callable[[uuid.UUID, uuid.UUID], Awaitable[None]]) -> None:
+        """Оренду скасовано до активації (оренда, хто скасував): закривається її заявка."""
+        self._cancelled_hook = hook
 
     def set_rented_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
         """Оренда активна: оголошення «здано», решта заявок закривається."""
@@ -1213,6 +1218,9 @@ class LeasesService:
             await self._notify_lease(tx, ctx.lease, co_tenants, "lease_cancelled", {"gone": True})
             for uid in {ctx.lease.landlord_user_id, *(m.user_id for m in ctx.members)}:
                 await repo.hide(lease_id, uid, now)
+        # До purge_cancelled: стерта оренда вже не знайде своєї заявки.
+        if self._cancelled_hook is not None:
+            await self._cancelled_hook(lease_id, user.id)
         await self._release_units(ctx.lease)
         await self.purge_cancelled()
 
@@ -1375,6 +1383,8 @@ class LeasesService:
                 tx, ctx.lease, [m.user_id for m in _active(ctx.members)], "lease_cancelled", {}
             )
             out = await self._out(tx, await self._ctx(tx, lease_id, user))
+        if self._cancelled_hook is not None:
+            await self._cancelled_hook(lease_id, user.id)
         await self._release_units(ctx.lease)
         return out
 

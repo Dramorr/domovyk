@@ -9,9 +9,10 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
 import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
-import { Avatar, Divider, errorText, formatDate, Screen } from "../ui";
+import { Avatar, Divider, errorText, formatDate, HomeTown, Screen } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
 import { ContractBlock } from "./Contract";
+import { DealPaper } from "./DealPaper";
 import { leaseAddress, offerToKeep, TerminationBlock, termsLines } from "./Leases";
 import { PaymentsBlock, PaySheet } from "./Payments";
 
@@ -30,6 +31,7 @@ export function LeaseBody({
   onEdit,
   onInvite,
   onPropose,
+  onChat,
   children,
 }: {
   l: Lease;
@@ -42,6 +44,8 @@ export function LeaseBody({
   onEdit: (lease: Lease) => void;
   onInvite: (invite: Invite) => void;
   onPropose: (lease: Lease) => void;
+  /** Чат біля стану оформлення; немає — чат має свій рядок (сторінка квартири). */
+  onChat?: () => void;
   /** Рядки розділів — між кроками й небезпечною кнопкою внизу. */
   children?: ReactNode;
 }) {
@@ -83,11 +87,37 @@ export function LeaseBody({
       .join(", ") + (l.pay.recipient ? ` · ${l.pay.recipient.replace(/ /g, "\u00a0")}` : "");
   const inviteResponsible = () => run(async () => onInvite(await api.newInvite(l.id, "responsible")));
 
+  const declineLease = async () => {
+    if (!(await confirm(webApp, t("ls_decline_confirm")))) return;
+    await run(async () => {
+      await api.leaveLease(l.id);
+      onGone();
+    });
+  };
+  const leave = (
+    <button
+      className="link danger"
+      disabled={busy}
+      onClick={async () => {
+        if (!(await confirm(webApp, t("ls_leave_confirm")))) return;
+        await run(async () => {
+          await api.leaveLease(l.id);
+          onGone();
+        });
+      }}
+    >
+      {t("ls_leave")}
+    </button>
+  );
+  const inviteCo =
+    l.can_invite_co_tenant && responsible ? () => void run(async () => onInvite(await api.newInvite(l.id, "co_tenant"))) : undefined;
+  // Змінити умови: власник — сам, орендар — пропозицією. Поки є пропозиція, спершу на неї відповідають.
+  const editTerms = l.proposal ? undefined : l.can_edit ? () => onEdit(l) : needsMyAgreement ? () => onPropose(l) : undefined;
+
   // ---------------------------------------------------------- стан до активації (ADR 0036)
   // Одне речення — чиєї дії чекаємо; кнопки лише в того, чий зараз хід.
   const accept = (
     <button className="button" disabled={busy} onClick={() => run(() => api.acceptTerms(l.id))}>
-      <Icon name="check" size={20} />
       {t("ls_accept_terms")}
     </button>
   );
@@ -95,11 +125,7 @@ export function LeaseBody({
   const invited = (
     <>
       <StateLine text={t("ss_invite")}>{t("ss_invite_sub")}</StateLine>
-      {l.pending_invites.map((i) => (
-        <p key={i.role} className="hint small">
-          {t("ls_pending_invite", { role: k(`ls_member_${i.role}`), date: formatDate(i.expires_at) })}
-        </p>
-      ))}
+      <DealPaper l={l} contract={null} pay={payText} onEdit={editTerms} />
       {l.my_role === "landlord" && (
         <button className="button secondary" disabled={busy} onClick={inviteResponsible}>
           {t("ls_invite_again")}
@@ -108,30 +134,21 @@ export function LeaseBody({
     </>
   );
 
-  let agreeing: ReactNode;
+  let agreeing: ReactNode = null;
   if (needsMyAgreement)
     agreeing = (
       <>
-        <StateLine text={t("ss_agree")} tone="action">
-          {t("ss_agree_tenant_sub")}
-        </StateLine>
-        <button className="link" onClick={() => setSheet(true)}>
-          {t("ls_view_contract")}
-        </button>
-        {accept}
-        <button className="button secondary" onClick={() => onPropose(l)}>
-          {t("ls_propose_changes")}
-        </button>
+        <div className="pair deal-decide">
+          <button className="button secondary" disabled={busy} onClick={declineLease}>
+            {t("ls_decline_short")}
+          </button>
+          {accept}
+        </div>
       </>
     );
   else if (proposalForMe)
     agreeing = (
       <>
-        <StateLine text={t("ls_proposal_title")} tone="action" />
-        <button className="link with-icon" onClick={() => setSheet(true)}>
-          <Icon name="swap" size={20} />
-          {t("ls_proposal_view")}
-        </button>
         <div className="pair">
           <button
             className="button secondary"
@@ -160,29 +177,33 @@ export function LeaseBody({
   else if (landlordMustAgree)
     agreeing = (
       <>
-        <StateLine text={t("ss_agree")} tone="action">
-          {t("ls_landlord_agree_tip")}
-        </StateLine>
+        <p className="hint">{t("ls_landlord_agree_tip")}</p>
         {accept}
-        {l.can_edit && (
-          <button className="button secondary" onClick={() => onEdit(l)}>
-            <Icon name="edit" size={20} />
-            {t("ls_edit")}
-          </button>
-        )}
       </>
     );
-  else if (l.my_role === "landlord") agreeing = <StateLine text={t("ss_wait_tenant")}>{t("ss_wait_tenant_sub")}</StateLine>;
-  else if (l.my_role === "co_tenant") agreeing = <StateLine text={t("ss_terms_co")}>{t("ss_terms_co_sub")}</StateLine>;
-  else if (l.proposal) agreeing = <StateLine text={t("ss_wait_reply")}>{t("ss_wait_reply_sub")}</StateLine>;
-  else agreeing = <StateLine text={t("ss_wait_landlord")}>{t("ss_wait_landlord_sub")}</StateLine>;
+  // Чекаємо на іншого: хто ще не відповів — видно на аркуші.
+
+  // Заголовок над аркушем: чий зараз хід.
+  const dealState =
+    l.status === "awaiting_signatures" ? (
+      <StateLine text={t("ss_sign")} tone="good" />
+    ) : needsMyAgreement || landlordMustAgree ? (
+      <StateLine text={t("ss_agree")} tone="action" />
+    ) : proposalForMe ? (
+      <StateLine text={t("ls_proposal_title")} tone="action" />
+    ) : l.my_role === "landlord" ? (
+      <StateLine text={t("ss_wait_tenant")} />
+    ) : l.my_role === "co_tenant" ? (
+      <StateLine text={t("ss_terms_co")} />
+    ) : (
+      <StateLine text={t(l.proposal ? "ss_wait_reply" : "ss_wait_landlord")} />
+    );
 
   const signing = (
     <>
-      <StateLine text={t("ss_sign")} tone="good">
-        {t(l.my_role === "co_tenant" ? "ls_wait_contract_tip" : "ss_sign_sub")}
-      </StateLine>
-      {l.my_role !== "co_tenant" && (
+      {l.my_role === "co_tenant" ? (
+        <p className="hint">{t("ls_wait_contract_tip")}</p>
+      ) : (
         <ContractBlock
           key={`${l.id}:${l.status}`}
           leaseId={l.id}
@@ -198,7 +219,36 @@ export function LeaseBody({
   // ---------------------------------------------------------- розділ «Оренда»: стан і рядки
   const main = (
     <>
-      {beforeActive && (!responsible ? invited : l.status === "awaiting_signatures" ? signing : agreeing)}
+      {beforeActive && !responsible && invited}
+      {beforeActive && responsible && (
+        <>
+          <div className="deal-head">
+            {dealState}
+            {onChat && (
+              <button
+                type="button"
+                className="chat-pill"
+                aria-label={l.unread > 0 ? `${t("ls_tab_chat")}, ${t("sec_new_n", { n: String(l.unread) })}` : undefined}
+                onClick={onChat}
+              >
+                <Icon name="chat" size={20} />
+                {t("ls_tab_chat")}
+                {l.unread > 0 && <span className="sec-count">{l.unread > 99 ? "99+" : l.unread}</span>}
+              </button>
+            )}
+          </div>
+          <DealPaper
+            key={l.proposal ? "proposal" : "terms"}
+            l={l}
+            contract={contract}
+            pay={payText}
+            onOpen={() => setSheet(true)}
+            onEdit={editTerms}
+            onInviteCo={inviteCo}
+          />
+          {l.status === "awaiting_signatures" ? signing : agreeing}
+        </>
+      )}
       {children}
 
       {l.my_role === "landlord" && l.can_edit && (
@@ -216,19 +266,21 @@ export function LeaseBody({
           </button>
         </>
       )}
-      {iAmResponsible && ["awaiting_tenant", "awaiting_signatures"].includes(l.status) && (
+      {l.my_role === "co_tenant" && beforeActive && (
+        <>
+          <Divider />
+          {leave}
+        </>
+      )}
+      {/* Коли рішення за мною, «Відмовитись» стоїть поруч із «Погоджуюсь». */}
+      {needsMyAgreement && <HomeTown />}
+      {iAmResponsible && !needsMyAgreement && ["awaiting_tenant", "awaiting_signatures"].includes(l.status) && (
         <>
           <Divider />
           <button
             className="link danger"
             disabled={busy}
-            onClick={async () => {
-              if (!(await confirm(webApp, t("ls_decline_confirm")))) return;
-              await run(async () => {
-                await api.leaveLease(l.id);
-                onGone();
-              });
-            }}
+            onClick={declineLease}
           >
             {t("ls_decline")}
           </button>
@@ -333,11 +385,11 @@ export function LeaseBody({
           {t("ls_invite_again")}
         </button>
       )}
-      {l.can_invite_co_tenant && responsible && (
+      {inviteCo && (
         <button
           className="button secondary"
           disabled={busy}
-          onClick={() => run(async () => onInvite(await api.newInvite(l.id, "co_tenant")))}
+          onClick={inviteCo}
         >
           <Icon name="plus" size={20} />
           {t("ls_invite_co")}
@@ -346,19 +398,7 @@ export function LeaseBody({
       {l.my_role === "co_tenant" && open && (
         <>
           <Divider />
-          <button
-            className="link danger"
-            disabled={busy}
-            onClick={async () => {
-              if (!(await confirm(webApp, t("ls_leave_confirm")))) return;
-              await run(async () => {
-                await api.leaveLease(l.id);
-                onGone();
-              });
-            }}
-          >
-            {t("ls_leave")}
-          </button>
+          {leave}
         </>
       )}
     </>
@@ -432,6 +472,8 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
   const who = l.my_role === "landlord" ? "landlord" : "tenant";
   const live = l.status === "active" || l.status === "ending";
   const ended = l.status === "ended";
+  // До активації розділів немає: усе — на аркуші договору, чат — біля стану.
+  const signing = ["draft", "awaiting_tenant", "awaiting_signatures"].includes(l.status);
   const life = ov?.life;
   const charge = who === "tenant" ? life?.next_charge : null;
   // Кружок: розділ з'явився або змінився, відколи його відкривали.
@@ -449,7 +491,8 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
   return (
     <>
       <h1 className="page-title">{leaseAddress(l)}</h1>
-      <p className="page-lead">{leaseLead(l)}</p>
+      {/* Поки оформлюємо — стан каже рядок над договором, двічі не пишемо. */}
+      {(!signing || l.my_role === "co_tenant") && <p className="page-lead">{leaseLead(l)}</p>}
       {error && <p className="error">{error}</p>}
       {charge && (
         <Strip
@@ -469,40 +512,43 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
         onEdit={nav.onEdit}
         onInvite={(i) => nav.onInvite(id, i)}
         onPropose={nav.onPropose}
+        onChat={() => nav.onChat(id)}
       >
-        <Rows>
-          {(live || ended) && (
+        {!signing && (
+          <Rows>
+            {(live || ended) && (
+              <SectionRow
+                icon="wallet"
+                label={t("pay_section")}
+                line={ended ? null : paymentsLine(life, who)}
+                {...payRow}
+                mark={!!paid && payRow.mark}
+              />
+            )}
+            {l.status !== "cancelled" && (
+              <SectionRow
+                icon="chat"
+                label={t(who === "tenant" ? "row_chat_landlord" : "ls_tab_chat")}
+                mark={l.unread}
+                onClick={() => nav.onChat(id)}
+              />
+            )}
+            {(live || ended) && (
+              <SectionRow
+                icon="meter"
+                label={t("mt_open")}
+                line={ended ? null : metersLine(life)}
+                {...metersRow}
+                mark={metersRow.mark || !!life?.meters_due}
+              />
+            )}
             <SectionRow
-              icon="wallet"
-              label={t("pay_section")}
-              line={ended ? null : paymentsLine(life, who)}
-              {...payRow}
-              mark={!!paid && payRow.mark}
+              icon="doc"
+              label={t("ls_tab_contract")}
+              {...opens("contract", life?.contract_signed_at ?? "1", () => nav.onSection(id, "contract"))}
             />
-          )}
-          {l.status !== "cancelled" && (
-            <SectionRow
-              icon="chat"
-              label={t(who === "tenant" ? "row_chat_landlord" : "ls_tab_chat")}
-              mark={l.unread}
-              onClick={() => nav.onChat(id)}
-            />
-          )}
-          {(live || ended) && (
-            <SectionRow
-              icon="meter"
-              label={t("mt_open")}
-              line={ended ? null : metersLine(life)}
-              {...metersRow}
-              mark={metersRow.mark || !!life?.meters_due}
-            />
-          )}
-          <SectionRow
-            icon="doc"
-            label={t(live || ended ? "ls_tab_contract" : "row_terms")}
-            {...opens("contract", life?.contract_signed_at ?? "1", () => nav.onSection(id, "contract"))}
-          />
-        </Rows>
+          </Rows>
+        )}
       </LeaseBody>
       {paying && <PaySheet charge={paying} address={leaseAddress(l)} webApp={webApp} onClose={() => setPaying(null)} onDone={() => reload()} />}
     </>
@@ -567,7 +613,7 @@ export function LeaseSectionScreen({
     [id],
   );
   useEffect(() => reload(), [reload]);
-  const title = section === "payments" ? t("pay_section") : l && ["draft", "awaiting_tenant", "awaiting_signatures"].includes(l.status) ? t("row_terms") : t("ls_tab_contract");
+  const title = t(section === "payments" ? "pay_section" : "ls_tab_contract");
   return (
     <Screen onBack={onBack} title={title} subtitle={l ? leaseAddress(l) : undefined}>
       {error && <p className="error">{error}</p>}

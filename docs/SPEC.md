@@ -316,6 +316,7 @@
 ```
 Заявка:   pending → approved → showing_scheduled → showing_done → lease_created
                   ↘ declined / withdrawn / expired         ↘ no_show
+          lease_created → withdrawn (орендар відмовився від оренди) / declined (власник скасував)
 
 Оренда:   draft → awaiting_tenant → awaiting_signatures → active → ending → ended
                ↘ cancelled (з будь-якого стану до active)

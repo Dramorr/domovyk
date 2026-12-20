@@ -177,6 +177,7 @@ class ApplicationsService:
         ctx = await self._ctx(user, application_id)
         if ctx.role != "tenant":
             raise PermissionDenied("Відкликати може лише орендар")
+        self._require_no_lease(ctx)
         await self._move(ctx, ApplicationStatus.WITHDRAWN, user.id)
         async with self._tx.begin() as tx:
             await self._notify(
@@ -235,6 +236,7 @@ class ApplicationsService:
         """Ввічлива відмова без деталей; причина — для статистики й тексту «вже здано»."""
         user = await self._users.require_active(telegram_uid)
         ctx = await self._landlord_ctx(user, application_id)
+        self._require_no_lease(ctx)
         await self._decline(ctx, data.reason or DeclineReason.OTHER, user.id)
         return await self.card(telegram_uid, application_id)
 
@@ -284,8 +286,13 @@ class ApplicationsService:
             **out.model_dump(),
             contacts=contacts,
             can_approve=landlord and status is ApplicationStatus.PENDING,
-            can_decline=landlord and APPLICATION.can(status, ApplicationStatus.DECLINED),
-            can_withdraw=not landlord and APPLICATION.can(status, ApplicationStatus.WITHDRAWN),
+            can_decline=landlord
+            and status in OPEN
+            and APPLICATION.can(status, ApplicationStatus.DECLINED),
+            # Коли оренду вже створено, відмовляються від неї самої (ADR 0020).
+            can_withdraw=not landlord
+            and status in OPEN
+            and APPLICATION.can(status, ApplicationStatus.WITHDRAWN),
             can_create_lease=landlord and APPLICATION.can(status, ApplicationStatus.LEASE_CREATED),
             can_chat=revealed,
             can_book=not landlord and self._can_book(ctx.app, slot),
@@ -695,6 +702,27 @@ class ApplicationsService:
         """Оголошення заблоковано: заявники дізнаються, що воно більше не дійсне."""
         await self._close_open(listing_ids, DeclineReason.REMOVED)
 
+    async def on_lease_cancelled(self, lease_id: uuid.UUID, actor: uuid.UUID) -> None:
+        """Оренду скасовано до активації: заявка закривається разом з нею.
+
+        Сповіщення вже надіслав модуль оренд, тут лише стан. Відмовився орендар — «відкликано»,
+        скасував власник — «відмова». Подати заявку знову можна.
+        """
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            app = await repo.by_lease(lease_id)
+            if app is None or app.status is not ApplicationStatus.LEASE_CREATED:
+                return
+            now = self._clock.now()
+            values: dict[str, Any] = {"lease_id": None, "decided_at": now}
+            target = ApplicationStatus.WITHDRAWN
+            if actor != app.tenant_user_id:
+                target = ApplicationStatus.DECLINED
+                values["decline_reason"] = DeclineReason.OTHER.value
+            APPLICATION.transition(app.status, target)
+            await repo.update(app.id, status=target, **values)
+            await repo.add_history(app.id, app.status, target, actor, now)
+
     async def _close_open(self, listing_ids: list[uuid.UUID], reason: DeclineReason) -> None:
         async with self._tx.begin() as tx:
             open_apps = await self._repo(tx).open_on_listings(listing_ids)
@@ -769,6 +797,11 @@ class ApplicationsService:
         if ctx.role != "landlord":
             raise PermissionDenied("Рішення ухвалює власник")
         return ctx
+
+    @staticmethod
+    def _require_no_lease(ctx: _Ctx) -> None:
+        if ctx.app.status is ApplicationStatus.LEASE_CREATED:
+            raise Conflict("Оренду вже створено — скасовують її", field="status")
 
     @staticmethod
     def _require_chat(ctx: _Ctx) -> None:

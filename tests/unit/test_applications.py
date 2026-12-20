@@ -203,6 +203,12 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     assert (tenant_id, "responsible") in [(m.user_id, m.role) for m in lease.members]
     card = await s.applications.card(OWNER, chosen.id)
     assert card.status is ApplicationStatus.LEASE_CREATED and card.lease_id == lease.id
+    assert not card.can_decline
+    assert not (await s.applications.card(TENANT, chosen.id)).can_withdraw
+    with pytest.raises(Conflict):  # оренда вже є — скасовують її, а не заявку
+        await s.applications.withdraw(TENANT, chosen.id)
+    with pytest.raises(Conflict):
+        await s.applications.decline(OWNER, chosen.id, DeclineIn())
     # Доки не підписали — оголошення сховане, а інша заявка жива (ADR 0035).
     state = await s.listings.state(OWNER, pid)
     assert state.listing is not None and state.listing.on_hold
@@ -242,6 +248,16 @@ async def test_failed_lease_returns_listing(env: tuple[Services, FakeDb], who: s
         await s.leases.cancel(OWNER, lease.id)
     (back,) = await s.listings.active()
     assert back.id == listing and not back.on_hold
+    # Заявка закривається разом з орендою, а не висить як «оренду оформлено».
+    closed = await s.applications.card(OWNER, chosen.id)
+    assert closed.lease_id is None and not closed.can_create_lease
+    if who == "tenant":
+        assert closed.status is ApplicationStatus.WITHDRAWN
+    else:
+        assert closed.status is ApplicationStatus.DECLINED
+        assert closed.decline_reason is DeclineReason.OTHER
+    again = await s.applications.apply(TENANT, listing, HELLO)
+    assert again.status is ApplicationStatus.PENDING
     assert (await s.applications.card(OTHER, other.id)).status is ApplicationStatus.PENDING
 
 

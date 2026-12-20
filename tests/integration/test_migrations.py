@@ -30,6 +30,10 @@ def test_upgrade_downgrade_upgrade(migrated_url: str, pg_url: str) -> None:
         status = conn.execute(text("SELECT status FROM listings")).scalar()
     assert comfort == ["shower", "water_heater"]  # «Гаряча вода: бойлер» стала зручністю
     assert status == "blocked"  # автор забанений
+    with engine.connect() as conn:  # оренди за заявкою вже немає — заявку закрито
+        app = conn.execute(text("SELECT status FROM applications")).scalar()
+        last = conn.execute(text("SELECT to_status FROM application_status_history")).scalar()
+    assert app == "withdrawn" and last == "withdrawn"
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     engine.dispose()
@@ -65,4 +69,10 @@ def _seed_before_0028(engine: Engine) -> None:
                 "owner_declaration_at, published_at) VALUES (:n, :u, 9000, 'active', now(), now())"
             ),
             {"n": unit, "u": user},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO applications (listing_id, tenant_user_id, status, expires_at) "
+                "SELECT id, created_by, 'lease_created', now() FROM listings"
+            )
         )

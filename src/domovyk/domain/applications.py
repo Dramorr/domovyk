@@ -90,6 +90,10 @@ APPLICATION = TransitionTable[ApplicationStatus](
                 ApplicationStatus.LEASE_CREATED,
             }
         ),
+        # Оренду скасовано до підписання: відмовився орендар або передумав власник.
+        ApplicationStatus.LEASE_CREATED: frozenset(
+            {ApplicationStatus.WITHDRAWN, ApplicationStatus.DECLINED}
+        ),
     },
 )
 

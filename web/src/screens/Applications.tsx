@@ -35,6 +35,7 @@ export function applicationState(item: Pick<Application, "status" | "viewed" | "
     const key = item.viewed ? "ap_status_pending" : tenant ? "ap_status_unseen" : "ap_status_new";
     return { text: k(key), tone: tenant ? "quiet" : "action" };
   }
+  if (item.status === "withdrawn" && !tenant) return { text: t("ap_status_withdrawn_landlord"), tone: "quiet" };
   return { text: k(`ap_status_${item.status}`), tone: TONE[item.status] };
 }
 

@@ -84,6 +84,7 @@ class ApplicationsRepository(Protocol):
         ...
 
     async def open_on_listings(self, listing_ids: list[uuid.UUID]) -> list[ApplicationRecord]: ...
+    async def by_lease(self, lease_id: uuid.UUID) -> ApplicationRecord | None: ...
     async def expired_pending(self, now: datetime) -> list[ApplicationRecord]: ...
     async def booked_on(self, slot_ids: list[uuid.UUID]) -> list[ApplicationRecord]:
         """Записані на слоти (showing_scheduled) — для місткості й списку власника."""
@@ -188,6 +189,12 @@ class SqlApplicationsRepository:
             )
         )
         return [_record(r) for r in rows]
+
+    async def by_lease(self, lease_id: uuid.UUID) -> ApplicationRecord | None:
+        row = await self._s.scalar(
+            select(ApplicationRow).where(ApplicationRow.lease_id == lease_id)
+        )
+        return _record(row) if row else None
 
     async def expired_pending(self, now: datetime) -> list[ApplicationRecord]:
         rows = await self._s.scalars(

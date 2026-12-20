@@ -91,6 +91,8 @@ async def test_application_to_lease_db(services: Services, engine: AsyncEngine) 
     assert await s.listings.active() == []
     assert (await s.applications.card(ROOMMATE, other.id)).status is ApplicationStatus.PENDING
     await s.leases.cancel(OWNER, lease.id)
+    closed = await s.applications.card(OWNER, chosen.id)
+    assert closed.status is ApplicationStatus.DECLINED and closed.lease_id is None
     (back,) = await s.listings.active()
     assert back.id == other.listing.listing_id
     await s.listings.on_author_banned(back_owner := (await s.users.require_active(OWNER)).id)

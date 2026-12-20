@@ -231,10 +231,11 @@ export function PropertyCard({
           <SectionRow icon="meter" label={t("mt_open")} line={metersLine(life)} {...metersRow} mark={metersRow.mark || !!life?.meters_due} />
         </>
       )}
-      {!free && (
+      {/* Поки оформлюємо, умови й договір — на аркуші вище. */}
+      {live && (
         <SectionRow
           icon="doc"
-          label={t(live ? "ls_tab_contract" : "row_terms")}
+          label={t("ls_tab_contract")}
           {...opens("contract", life?.contract_signed_at ?? "1", () => leaseNav.onSection(leaseId, "contract"))}
         />
       )}
@@ -303,7 +304,7 @@ export function PropertyCard({
         )}
       </h1>
       <p className="page-lead">
-        {live ? t(stage === "ending" ? "home_st_ending" : "prp_rented_until", { date: until }) : signing ? t("home_st_signing") : facts.join(", ")}
+        {live ? t(stage === "ending" ? "home_st_ending" : "prp_rented_until", { date: until }) : facts.join(", ")}
       </p>
       {tenant && (
         <p className="page-lead">
@@ -313,7 +314,8 @@ export function PropertyCard({
           </button>
         </p>
       )}
-      <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>
+      {/* Оформлюємо — ціна на аркуші договору. */}
+      {!(signing && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
       {error && <p className="error">{error}</p>}
 
       {stage === "renting" && ov.new_applications > 0 && (

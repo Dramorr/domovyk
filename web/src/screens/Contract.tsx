@@ -324,9 +324,6 @@ export function ContractBlock({
             <li>{t("ct_step_4")}</li>
           </ol>
           <p className="hint small">{t("ct_same_file")}</p>
-          {s.parties.map((p) => (
-            <SignatureLine key={p.user_id} party={p} />
-          ))}
           {me?.signature?.state === "rejected" && me.signature.review_reason && (
             <p className="error">{t("ct_rejected_reason", { reason: me.signature.review_reason })}</p>
           )}
