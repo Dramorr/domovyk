@@ -253,7 +253,8 @@ export function PropertyCard({
         line={missing > 0 ? { text: t("pf_completeness", { percent: String(filled) }), tone: free && !prop.completeness?.publishable ? "action" : "quiet" } : null}
         onClick={nav.onProfile}
       />
-      <SectionRow icon="shield" label={t("prp_card_ownership")} line={OWNERSHIP[prop.ownership_status]} onClick={openOwnership} />
+      {/* Підтверджено — розділу немає, лишається галочка біля адреси. */}
+      {!verified && <SectionRow icon="shield" label={t("prp_card_ownership")} line={OWNERSHIP[prop.ownership_status]} onClick={openOwnership} />}
       {stage === "preparing" && (
         <SectionRow
           icon="userPlus"
@@ -290,7 +291,17 @@ export function PropertyCard({
         ),
       }}
     >
-      <h1 className="page-title">{formatAddress(prop)}</h1>
+      <h1 className="page-title">
+        {formatAddress(prop)}
+        {verified && (
+          <>
+            {"\u00a0"}
+            <button type="button" className="own-badge" aria-label={t("own_badge")} onClick={openOwnership}>
+              <Icon name="check" size={14} />
+            </button>
+          </>
+        )}
+      </h1>
       <p className="page-lead">
         {live ? t(stage === "ending" ? "home_st_ending" : "prp_rented_until", { date: until }) : signing ? t("home_st_signing") : facts.join(", ")}
       </p>

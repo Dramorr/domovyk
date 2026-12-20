@@ -1,25 +1,23 @@
 // PROF-1 (BOT_FLOWS §16, FR-USR-3, FR-USR-5, ADR 0016).
-// Шапка з аватаром (тап — завантажити фото), розділи акордеонами:
-// Персональні дані · Відгуки · Акаунт. Одна кнопка «Зберегти» внизу — для всіх змін.
+// Хто ти: аватар (тап — завантажити фото), ім'я, дані для договору, відгуки.
+// Місто, сповіщення й акаунт — у налаштуваннях (Settings.tsx).
 
 import { useEffect, useRef, useState } from "react";
 
-import { api, type City, type LeaseSummary, type Personal, type User } from "../api/client";
+import { api, type Personal, type User } from "../api/client";
 import { BirthDateInput } from "../birthDate";
-import { t, type TextKey } from "../i18n";
+import { t } from "../i18n";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
-import { SectionRow } from "../sections";
-import { Avatar, Divider, errorCode, errorField, errorText, Fold, formatPhone, Screen } from "../ui";
-import { isOpenLease, leaseAddress } from "./Leases";
+import { Avatar, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
 import { isValidName } from "./Onboarding";
 
 const AVATAR_MAX_MB = 15; // як avatar_max_bytes на бекенді
 
-type Form = { legal_name: string; birth_date: string; city_code: string };
+type Form = { legal_name: string; birth_date: string };
 
 function toForm(p: Personal | null): Form {
-  return { legal_name: p?.legal_name ?? "", birth_date: p?.birth_date ?? "", city_code: p?.city_code ?? "" };
+  return { legal_name: p?.legal_name ?? "", birth_date: p?.birth_date ?? "" };
 }
 
 export function Profile({
@@ -27,29 +25,15 @@ export function Profile({
   webApp,
   onBack,
   onUserChange,
-  onDeleted,
-  onLeaseNotify,
 }: {
   user: User;
   webApp: WebApp;
   onBack?: () => void;
   onUserChange: (user: User) => void;
-  onDeleted: () => void;
-  /** Налаштування сповіщень однієї оренди (NTF-LEASE). */
-  onLeaseNotify: (leaseId: string) => void;
 }) {
-  // Оренди, для яких можна налаштувати сповіщення: лише незавершені.
-  const [leases, setLeases] = useState<LeaseSummary[] | null>(null);
-  useEffect(() => {
-    api
-      .leases()
-      .then((all) => setLeases(all.filter((l) => isOpenLease(l.status))))
-      .catch(() => setLeases([]));
-  }, []);
   const [name, setName] = useState(user.display_name);
   const [personal, setPersonal] = useState<Personal | null>(null);
   const [form, setForm] = useState<Form>(toForm(null));
-  const [cities, setCities] = useState<City[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,17 +50,11 @@ export function Profile({
         setForm(toForm(p));
       })
       .catch((e: unknown) => setError(errorText(e)));
-    api
-      .cities()
-      .then(setCities)
-      .catch(() => setCities([]));
   }, []);
 
   const nameChanged = name.trim() !== user.display_name;
   const saved = toForm(personal);
-  const personalChanged =
-    !!personal &&
-    (form.legal_name.trim() !== saved.legal_name || form.birth_date !== saved.birth_date || form.city_code !== saved.city_code);
+  const personalChanged = !!personal && (form.legal_name.trim() !== saved.legal_name || form.birth_date !== saved.birth_date);
   const dirty = nameChanged || personalChanged;
 
   function edit(patch: Partial<Form>) {
@@ -90,7 +68,6 @@ export function Profile({
     const field = errorField(e);
     if (field === "legal_name") return t("prof_bad_legal_name");
     if (field === "birth_date") return t("prof_bad_birth_date");
-    if (field === "city_code") return t("prof_bad_city");
     return errorText(e);
   }
 
@@ -107,7 +84,7 @@ export function Profile({
         const p = await api.savePersonal({
           legal_name: form.legal_name.trim() || null,
           birth_date: form.birth_date || null,
-          city_code: form.city_code || null,
+          city_code: personal?.city_code ?? null,
         });
         setPersonal(p);
         setForm(toForm(p));
@@ -160,18 +137,6 @@ export function Profile({
     }
   }
 
-  async function deleteAccount() {
-    if (!(await confirm(webApp, t("prof_delete_confirm")))) return;
-    setBusy(true);
-    try {
-      await api.deleteAccount();
-      onDeleted();
-    } catch (e) {
-      setError(errorCode(e) === "has_open_lease" ? t("prof_delete_has_lease") : errorText(e));
-      setBusy(false);
-    }
-  }
-
   const roleLabel = user.role === "admin" ? t("role_admin") : user.role === "moderator" ? t("role_moderator") : null;
 
   return (
@@ -207,110 +172,58 @@ export function Profile({
         </div>
       </section>
 
-      {/* Розділи — акордеони: заголовок з підсумком, вміст по тапу. */}
-      <Fold
-        id="profile:personal"
-        icon="user"
-        defaultOpen
-        title={t("prof_tab_personal")}
-        aside={dirty ? <span className="tab-dot" aria-label={t("pf_unsaved")} /> : undefined}
-      >
-        <label className="field">
-          {t("prof_name")}
-          <input
-            className="input"
-            value={name}
-            maxLength={40}
-            autoComplete="nickname"
-            onChange={(e) => {
-              setName(e.target.value);
-              setMessage(null);
-            }}
-          />
-        </label>
-        <p className="hint small">{t("prof_name_hint")}</p>
-        {!personal && !error && <div className="skeleton" />}
-        {personal && (
-          <>
-            <label className="field">
-              {t("prof_legal_name")}
-              <input
-                className="input"
-                value={form.legal_name}
-                maxLength={150}
-                autoComplete="name"
-                placeholder={t("prof_legal_name_placeholder")}
-                onChange={(e) => edit({ legal_name: e.target.value })}
-              />
-            </label>
-            <p className="hint small">{t("prof_legal_name_hint")}</p>
-            <div className="field">
-              {t("prof_birth_date")}
-              <BirthDateInput value={form.birth_date} onChange={(iso) => edit({ birth_date: iso })} />
-            </div>
-            <p className="hint small">{t("prof_birth_date_hint")}</p>
-            <label className="field">
-              {t("prof_city")}
-              <select className="input" value={form.city_code} onChange={(e) => edit({ city_code: e.target.value })}>
-                <option value="">{t("prof_city_none")}</option>
-                {cities.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="info-row phone-row">
-              <span className="info-label">{t("prof_phone_row")}</span>
-              <span className="phone-value">{personal.phone ? formatPhone(personal.phone) : "—"}</span>
-              {user.has_phone ? (
-                <span className="phone-ok" title={t("prof_phone_yes")} aria-label={t("prof_phone_yes")}>
-                  <Icon name="check" size={18} />
-                </span>
-              ) : (
-                <span className="phone-bad" title={t("prof_phone_no")} aria-label={t("prof_phone_no")}>
-                  <Icon name="alert" size={18} />
-                </span>
-              )}
-            </div>
-            {!user.has_phone && <p className="hint small">{t("prof_phone_need")}</p>}
-          </>
-        )}
-      </Fold>
-
-      <Fold id="profile:notifications" icon="bell" title={t("ntf_settings_title")}>
-        <p className="hint small">{t("ntf_settings_hint")}</p>
-        {leases === null && <div className="skeleton" />}
-        {leases && leases.length === 0 && <p className="hint small">{t("ntf_settings_none")}</p>}
-        {leases?.map((l) => (
-          <SectionRow
-            key={l.id}
-            icon="key"
-            label={leaseAddress(l)}
-            line={{ text: t(`ls_role_${l.my_role}` as TextKey) }}
-            onClick={() => onLeaseNotify(l.id)}
-          />
-        ))}
-      </Fold>
-
-      <Fold id="profile:reviews" icon="star" title={t("prof_tab_reviews")}>
-        <p className="hint">{t("prof_reviews_empty")}</p>
-      </Fold>
-
-      <Fold id="profile:account" icon="shield" title={t("prof_tab_account")}>
-        <div className="account-panel">
-          <div className="info-row">
-            <Icon name="send" size={20} />
-            <span>{t("prof_login_telegram")}</span>
+      <label className="field">
+        {t("prof_name")}
+        <input
+          className="input"
+          value={name}
+          maxLength={40}
+          autoComplete="nickname"
+          onChange={(e) => {
+            setName(e.target.value);
+            setMessage(null);
+          }}
+        />
+      </label>
+      <p className="hint small">{t("prof_name_hint")}</p>
+      {!personal && !error && <div className="skeleton" />}
+      {personal && (
+        <>
+          <label className="field">
+            {t("prof_legal_name")}
+            <input
+              className="input"
+              value={form.legal_name}
+              maxLength={150}
+              autoComplete="name"
+              placeholder={t("prof_legal_name_placeholder")}
+              onChange={(e) => edit({ legal_name: e.target.value })}
+            />
+          </label>
+          <p className="hint small">{t("prof_legal_name_hint")}</p>
+          <div className="field">
+            {t("prof_birth_date")}
+            <BirthDateInput value={form.birth_date} onChange={(iso) => edit({ birth_date: iso })} />
           </div>
-          <p className="hint small">{t("prof_login_hint")}</p>
-        </div>
-      </Fold>
-
-      <Divider />
-      <button className="link danger" onClick={deleteAccount} disabled={busy}>
-        {t("prof_delete")}
-      </button>
+          <p className="hint small">{t("prof_birth_date_hint")}</p>
+          <div className="info-row phone-row">
+            <span className="info-label">{t("prof_phone_row")}</span>
+            <span className="phone-value">{personal.phone ? formatPhone(personal.phone) : "—"}</span>
+            {user.has_phone ? (
+              <span className="phone-ok" title={t("prof_phone_yes")} aria-label={t("prof_phone_yes")}>
+                <Icon name="check" size={18} />
+              </span>
+            ) : (
+              <span className="phone-bad" title={t("prof_phone_no")} aria-label={t("prof_phone_no")}>
+                <Icon name="alert" size={18} />
+              </span>
+            )}
+          </div>
+          {!user.has_phone && <p className="hint small">{t("prof_phone_need")}</p>}
+        </>
+      )}
+      <h2 className="section-title">{t("prof_tab_reviews")}</h2>
+      <p className="hint">{t("prof_reviews_empty")}</p>
 
       {(dirty || message || error) && (
         <div className="sticky-actions">

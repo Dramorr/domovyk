@@ -24,7 +24,7 @@ export function useArt(): (name: Art) => string {
 
 // ------------------------------------------------------------- навігація
 
-export type Tab = "home" | "search" | "moderation" | "profile";
+export type Tab = "home" | "search" | "moderation" | "profile" | "settings";
 export type Mode = "tenant" | "landlord";
 
 type Nav = {
@@ -78,6 +78,7 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
         ]
       : []),
     { key: "profile", icon: "user", label: t("menu_profile"), onClick: pick(() => nav.go("profile")), active: nav.active === "profile" },
+    { key: "settings", icon: "filter", label: t("set_title"), onClick: pick(() => nav.go("settings")), active: nav.active === "settings" },
   ];
   const more: MenuItem[] = [
     ...(nav.links.bot ? [{ key: "bot", icon: "send" as const, label: t("menu_write_us"), onClick: pick(() => nav.openTelegram(nav.links.bot)) }] : []),

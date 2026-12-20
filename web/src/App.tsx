@@ -12,6 +12,7 @@ import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Mode
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
 import { ListingScreen } from "./screens/Listing";
 import { FavoritesScreen, ListingView, SearchScreen } from "./screens/Search";
+import { Settings } from "./screens/Settings";
 import { ApplicationScreen, MyApplications } from "./screens/Applications";
 import { MetersScreen } from "./screens/Meters";
 import { NotificationsScreen } from "./screens/Notifications";
@@ -33,6 +34,7 @@ type Route =
   | { name: "home" }
   | { name: "search"; saved?: boolean }
   | { name: "profile" }
+  | { name: "settings" }
   | { name: "new-property" }
   | { name: "property"; id: string }
   | { name: "profile-form"; id: string }
@@ -181,7 +183,7 @@ export function App() {
   const activeTab: Tab | null = (() => {
     if (stack.length === 1 && stack[0]?.name === "home") return "home";
     const section = stack[1]?.name ?? stack[0]?.name;
-    if (section === "search" || section === "moderation" || section === "profile") return section;
+    if (section === "search" || section === "moderation" || section === "profile" || section === "settings") return section;
     return null;
   })();
 
@@ -317,6 +319,14 @@ export function App() {
           webApp={webApp}
           onBack={stack.length > 1 ? back : undefined}
           onUserChange={setUser}
+        />
+      );
+      break;
+    case "settings":
+      screen = (
+        <Settings
+          webApp={webApp}
+          onBack={stack.length > 1 ? back : undefined}
           onDeleted={() => setState({ kind: "deleted" })}
           onLeaseNotify={(id) => push({ name: "lease-notify", id })}
         />
