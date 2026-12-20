@@ -152,6 +152,7 @@ export function ListingScreen({
             <ListingChip status={listing.status} />
           </div>
           <p className="hint small">{k(`lst_closed_${listing.status}`, { date: formatDate(listing.closed_at) })}</p>
+          {listing.block_reason && <p>{t("lst_blocked_reason", { reason: listing.block_reason })}</p>}
           {!r.unit_busy && listing.status !== "blocked" && (
             <button className="button" onClick={() => setFresh(true)}>
               <Icon name="plus" size={20} />
@@ -167,7 +168,7 @@ export function ListingScreen({
             <h2 style={{ margin: 0, flex: 1 }}>{t("lst_state")}</h2>
             <ListingChip status={status} />
           </div>
-          <p className="hint small">{k(`lst_hint_${status}`)}</p>
+          <p className="hint small">{listing?.on_hold ? t("lst_hint_held") : k(`lst_hint_${status}`)}</p>
           {listing?.published_at && status !== "draft" && (
             <p className="hint small">{t("lst_published_at", { date: formatDate(listing.published_at) })}</p>
           )}

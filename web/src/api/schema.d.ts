@@ -1216,6 +1216,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moderation/listings/blocked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Blocked Listings */
+        get: operations["blocked_listings_api_v1_moderation_listings_blocked_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/listings/{listing_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Block Listing */
+        post: operations["block_listing_api_v1_moderation_listings__listing_id__block_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/listings/{listing_id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unblock Listing */
+        post: operations["unblock_listing_api_v1_moderation_listings__listing_id__unblock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moderation/ownership": {
         parameters: {
             query?: never;
@@ -2292,6 +2343,34 @@ export interface components {
          * @enum {string}
          */
         BlackoutReady: "elevator" | "water" | "heating" | "internet" | "lighting";
+        /** BlockIn */
+        BlockIn: {
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * BlockedListing
+         * @description Рядок черги модератора: заблоковане оголошення.
+         */
+        BlockedListing: {
+            /** Address */
+            address: string;
+            /** Blocked At */
+            blocked_at: string | null;
+            /** By Ban */
+            by_ban: boolean;
+            /** City */
+            city: string;
+            /**
+             * Listing Id
+             * Format: uuid
+             */
+            listing_id: string;
+            /** Owner Name */
+            owner_name: string;
+            /** Reason */
+            reason: string | null;
+        };
         /**
          * BoardSlot
          * @description Слот у списку власника: хто записався.
@@ -2459,7 +2538,7 @@ export interface components {
          * Comfort
          * @enum {string}
          */
-        Comfort: "air_conditioner" | "floor_heating" | "water_filter" | "bathtub" | "shower" | "wardrobe_room" | "storage_room" | "workspace" | "security_door" | "alarm";
+        Comfort: "air_conditioner" | "floor_heating" | "water_filter" | "bathtub" | "shower" | "wardrobe_room" | "storage_room" | "workspace" | "security_door" | "alarm" | "heating_boiler" | "water_heater" | "gas_water_heater" | "towel_warmer" | "fireplace" | "mosquito_nets";
         /**
          * CompletenessLevel
          * @enum {string}
@@ -2608,7 +2687,7 @@ export interface components {
          * DeclineReason
          * @enum {string}
          */
-        DeclineReason: "rented" | "terms" | "other";
+        DeclineReason: "rented" | "terms" | "other" | "removed";
         /**
          * DistrictOut
          * @description Район міста — для фільтра пошуку (FR-SRC-2).
@@ -2700,11 +2779,6 @@ export interface components {
          * @enum {string}
          */
         Heating: "central" | "building_boiler" | "individual_gas" | "individual_electric" | "other";
-        /**
-         * HotWater
-         * @enum {string}
-         */
-        HotWater: "central" | "heating_boiler" | "electric_boiler" | "gas_heater";
         /**
          * Internet
          * @enum {string}
@@ -3099,8 +3173,6 @@ export interface components {
             details: components["schemas"]["PropertyDetails-Output"];
             /** District */
             district: string | null;
-            /** Floors Total */
-            floors_total: number | null;
             /** House Number */
             house_number: string;
             /**
@@ -3155,6 +3227,8 @@ export interface components {
         ListingOut: {
             /** Available From */
             available_from: string | null;
+            /** Block Reason */
+            block_reason?: string | null;
             /** Closed At */
             closed_at: string | null;
             /**
@@ -3173,6 +3247,11 @@ export interface components {
             id: string;
             /** Min Term Months */
             min_term_months: number | null;
+            /**
+             * On Hold
+             * @default false
+             */
+            on_hold: boolean;
             /** Owner Declared */
             owner_declared: boolean;
             /** Price Amount */
@@ -3463,7 +3542,7 @@ export interface components {
          * @description Що показати в картці «Зараз». Текст — у локалізації інтерфейсу.
          * @enum {string}
          */
-        NowCode: "verify_ownership" | "ownership_pending" | "ownership_rejected" | "fill_profile" | "publish_listing" | "new_applications" | "listing_paused" | "wait_applications" | "invite_tenant" | "review_proposal" | "agree_terms" | "wait_tenant_terms" | "tenant_agree" | "wait_landlord_terms" | "contract_names" | "contract_generate" | "sign_contract" | "confirm_external" | "wait_signatures" | "wait_contract" | "confirm_payment" | "rent_overdue" | "pay_rent" | "all_good" | "move_out";
+        NowCode: "verify_ownership" | "ownership_pending" | "ownership_rejected" | "fill_profile" | "publish_listing" | "new_applications" | "listing_paused" | "listing_blocked" | "wait_applications" | "invite_tenant" | "review_proposal" | "agree_terms" | "wait_tenant_terms" | "tenant_agree" | "wait_landlord_terms" | "contract_names" | "contract_generate" | "sign_contract" | "confirm_external" | "wait_signatures" | "wait_contract" | "confirm_payment" | "rent_overdue" | "pay_rent" | "all_good" | "move_out";
         /**
          * NowOut
          * @description Одна наступна дія: код (текст — у локалізації), тон і куди веде кнопка.
@@ -3841,13 +3920,10 @@ export interface components {
             description?: string | null;
             /** First Rental */
             first_rental?: boolean | null;
-            /** Floors Total */
-            floors_total?: number | null;
             furnishing?: components["schemas"]["Furnishing"] | null;
             heating?: components["schemas"]["Heating"] | null;
             /** Heating Other */
             heating_other?: string | null;
-            hot_water?: components["schemas"]["HotWater"] | null;
             internet?: components["schemas"]["Internet"] | null;
             layout?: components["schemas"]["Layout"] | null;
             /** Max Occupants */
@@ -3898,13 +3974,10 @@ export interface components {
             description?: string | null;
             /** First Rental */
             first_rental?: boolean | null;
-            /** Floors Total */
-            floors_total?: number | null;
             furnishing?: components["schemas"]["Furnishing"] | null;
             heating?: components["schemas"]["Heating"] | null;
             /** Heating Other */
             heating_other?: string | null;
-            hot_water?: components["schemas"]["HotWater"] | null;
             internet?: components["schemas"]["Internet"] | null;
             layout?: components["schemas"]["Layout"] | null;
             /** Max Occupants */
@@ -4298,11 +4371,6 @@ export interface components {
              * @default false
              */
             floor_not_first: boolean;
-            /**
-             * Floor Not Last
-             * @default false
-             */
-            floor_not_last: boolean;
             /** Kinds */
             kinds?: components["schemas"]["PropertyKind"][];
             /**
@@ -4355,11 +4423,6 @@ export interface components {
              * @default false
              */
             floor_not_first: boolean;
-            /**
-             * Floor Not Last
-             * @default false
-             */
-            floor_not_last: boolean;
             /** Kinds */
             kinds?: components["schemas"]["PropertyKind"][];
             /**
@@ -7734,6 +7797,103 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ReadingResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    blocked_listings_api_v1_moderation_listings_blocked_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockedListing"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    block_listing_api_v1_moderation_listings__listing_id__block_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unblock_listing_api_v1_moderation_listings__listing_id__unblock_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

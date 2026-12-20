@@ -334,6 +334,9 @@ CREATE TABLE listings (
     owner_declaration_at    timestamptz,           -- «я власник / уповноважений, без комісії»
     published_at            timestamptz,           -- перша публікація (сортування «новіші»)
     closed_at               timestamptz,           -- здано / знято / заблоковано
+    held_at                 timestamptz,           -- сховано, доки підписують оренду (ADR 0035)
+    block_reason            text CHECK (char_length(block_reason) BETWEEN 1 AND 300),
+                                                   -- від модератора; NULL у blocked — бан автора
     created_at              timestamptz NOT NULL DEFAULT now(),
     updated_at              timestamptz NOT NULL DEFAULT now(),
     CHECK (status = 'draft' OR owner_declaration_at IS NOT NULL),
@@ -383,7 +386,7 @@ CREATE TABLE applications (
     status                  application_status NOT NULL DEFAULT 'pending',
     message                 text CHECK (message IS NULL OR char_length(message) <= 500),
     decline_reason          text CHECK (decline_reason IS NULL
-                                        OR decline_reason IN ('rented', 'terms', 'other')),
+                                        OR decline_reason IN ('rented', 'terms', 'other', 'removed')),
     lease_id                uuid REFERENCES leases(id) ON DELETE SET NULL,  -- оренда із заявки
     slot_id                 uuid REFERENCES showing_slots(id) ON DELETE SET NULL,
     showing_tenant_answer   text CHECK (showing_tenant_answer IN ('done', 'no_show', 'moved')),

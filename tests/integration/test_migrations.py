@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, text
+from sqlalchemy import Engine, create_engine, text
 
 pytestmark = pytest.mark.integration
 
@@ -22,5 +22,47 @@ def test_upgrade_downgrade_upgrade(migrated_url: str, pg_url: str) -> None:
     command.downgrade(cfg, "base")
     with engine.connect() as conn:
         assert conn.execute(text("SELECT to_regclass('public.users')")).scalar() is None
+    command.upgrade(cfg, "0027")
+    _seed_before_0028(engine)
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        comfort = conn.execute(text("SELECT details -> 'comfort' FROM properties")).scalar()
+        status = conn.execute(text("SELECT status FROM listings")).scalar()
+    assert comfort == ["shower", "water_heater"]  # «Гаряча вода: бойлер» стала зручністю
+    assert status == "blocked"  # автор забанений
+    command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     engine.dispose()
+
+
+def _seed_before_0028(engine: Engine) -> None:
+    """Вигадані дані до міграції: квартира з бойлером і оголошення забаненого власника."""
+    with engine.begin() as conn:
+        user = conn.execute(
+            text("INSERT INTO users (display_name, status) VALUES ('Тест', 'banned') RETURNING id")
+        ).scalar()
+        building = conn.execute(
+            text(
+                "INSERT INTO buildings (city_code, street, house_number, normalized_key) "
+                "VALUES ('lviv', 'вул. Тестова', '1', 'lviv|вул тестова|1') RETURNING id"
+            )
+        ).scalar()
+        prop = conn.execute(
+            text(
+                "INSERT INTO properties (owner_user_id, building_id, apartment_number, "
+                "apartment_number_norm, rooms, details) VALUES (:u, :b, '1', '1', 1, "
+                '\'{"hot_water": "electric_boiler", "comfort": ["shower"]}\') RETURNING id'
+            ),
+            {"u": user, "b": building},
+        ).scalar()
+        unit = conn.execute(
+            text("INSERT INTO units (property_id, name) VALUES (:p, 'Усе') RETURNING id"),
+            {"p": prop},
+        ).scalar()
+        conn.execute(
+            text(
+                "INSERT INTO listings (unit_id, created_by, price_amount, status, "
+                "owner_declaration_at, published_at) VALUES (:n, :u, 9000, 'active', now(), now())"
+            ),
+            {"n": unit, "u": user},
+        )

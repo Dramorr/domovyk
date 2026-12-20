@@ -13,7 +13,7 @@ import { formatDate, type Pose } from "../ui";
 export type NowTarget = NowOut["target"];
 
 /** Критичне не ховаємо в Домовика: воно лишається карткою на сторінці, без маскота. */
-export const isCriticalNow = (now: NowOut) => now.code === "rent_overdue";
+export const isCriticalNow = (now: NowOut) => now.code === "rent_overdue" || now.code === "listing_blocked";
 
 function nowText(now: NowOut): string {
   const date = now.on ? formatDate(now.on) : "";

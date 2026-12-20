@@ -87,7 +87,15 @@ async def test_application_to_lease_db(services: Services, engine: AsyncEngine) 
     assert history == ["pending", "approved", "lease_created"]
     card = await s.applications.card(OWNER, chosen.id)
     assert card.status is ApplicationStatus.LEASE_CREATED and card.lease_id == lease.id
+    # Оголошення сховане, доки підписують; скасування повертає його, бан — блокує (ADR 0035).
+    assert await s.listings.active() == []
+    assert (await s.applications.card(ROOMMATE, other.id)).status is ApplicationStatus.PENDING
+    await s.leases.cancel(OWNER, lease.id)
+    (back,) = await s.listings.active()
+    assert back.id == other.listing.listing_id
+    await s.listings.on_author_banned(back_owner := (await s.users.require_active(OWNER)).id)
     rest = await s.applications.card(ROOMMATE, other.id)
+    await s.listings.on_author_unbanned(back_owner)
     assert rest.status is ApplicationStatus.DECLINED
-    assert rest.decline_reason is DeclineReason.RENTED
+    assert rest.decline_reason is DeclineReason.REMOVED
     assert len(await s.applications.incoming(OWNER, pid)) == 2

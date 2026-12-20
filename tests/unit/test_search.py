@@ -54,10 +54,9 @@ def test_matches_basic_filters() -> None:
 
 
 def test_matches_floors_rules_and_amenities() -> None:
-    # FULL: 9 поверхів, коти дозволені, діти так, реєстрації ні, ліфт є, пральна машина є.
+    # FULL: коти дозволені, діти так, реєстрації ні, ліфт є, пральна машина є.
     assert not matches(Criteria(floor_not_first=True), _x(floor=1))
-    assert not matches(Criteria(floor_not_last=True), _x(floor=9))
-    assert matches(Criteria(floor_not_first=True, floor_not_last=True), _x(floor=5))
+    assert matches(Criteria(floor_not_first=True), _x(floor=5))
     assert matches(Criteria(pets=True, children=True), _x())
     assert not matches(Criteria(registration=True), _x())
     good = frozenset({Amenity.WASHING_MACHINE, Amenity.ELEVATOR, Amenity.SHELTER})
@@ -80,7 +79,6 @@ def test_clean_criteria() -> None:
         "price_max": None,
         "area_min": None,
         "floor_not_first": False,
-        "floor_not_last": False,
         "pets": False,
         "children": False,
         "registration": False,

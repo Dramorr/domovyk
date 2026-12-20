@@ -21,6 +21,7 @@ from domovyk.core.errors import Conflict, InvalidInput, NotFound
 from domovyk.core.tx import Tx, TxManager
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.search import Amenity, Candidate, Criteria, clean_criteria, matches
+from domovyk.domain.users import UserRole
 from domovyk.modules.analytics.service import AnalyticsService, EventName, EventSource
 from domovyk.modules.listings.service import ListingOut, ListingsService
 from domovyk.modules.notifications.service import NotificationsService, NotificationType
@@ -136,7 +137,6 @@ class SearchService:
             **summary.model_dump(),
             deposit_amount=listing.deposit_amount,
             min_term_months=listing.min_term_months,
-            floors_total=prop.details.floors_total,
             details=prop.details,
             owner=OwnerPublic(
                 user_id=owner.id,
@@ -328,7 +328,6 @@ class SearchService:
             price_max=data.price_max,
             area_min=float(data.area_min) if data.area_min is not None else None,
             floor_not_first=data.floor_not_first,
-            floor_not_last=data.floor_not_last,
             pets=data.pets,
             children=data.children,
             registration=data.registration,
@@ -377,6 +376,7 @@ class SearchService:
             listing.status is ListingStatus.ACTIVE
             or prop.owner_user_id == user.id
             or listing.id in favorites
+            or user.role is not UserRole.USER  # модератор дивиться перед рішенням
         )
         if not allowed:
             raise NotFound("Оголошення не знайдено")

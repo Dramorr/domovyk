@@ -183,6 +183,8 @@ class LeasesService:
         self._config = config
         self._purge_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
         self._opened_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
+        self._released_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
+        self._rented_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
         self._offer_hook: Callable[[list[uuid.UUID], RentOfferOut], Awaitable[None]] | None = None
 
     # ------------------------------------------------------- для інших модулів
@@ -204,8 +206,27 @@ class LeasesService:
         return last + timedelta(days=1) if last else None
 
     def set_opened_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
-        """Оголошення на об'єкті стає «здано», щойно на нього створено оренду (FR-LST-3)."""
+        """Оренду створено: оголошення ховається, доки її підписують (FR-LST-3, ADR 0035)."""
         self._opened_hook = hook
+
+    def set_released_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
+        """Оренду скасовано до активації: сховане оголошення повертається в пошук."""
+        self._released_hook = hook
+
+    def set_rented_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
+        """Оренда активна: оголошення «здано», решта заявок закривається."""
+        self._rented_hook = hook
+
+    async def after_activation(self, lease_id: uuid.UUID) -> None:
+        """Кличе модуль договорів, коли транзакцію з `activate` вже збережено."""
+        async with self._tx.begin() as tx:
+            lease = await self._repo(tx).get(lease_id)
+        if lease is not None and self._rented_hook is not None:
+            await self._rented_hook([u.id for u in (await self._property_of(lease)).units])
+
+    async def _release_units(self, lease: LeaseRecord) -> None:
+        if self._released_hook is not None:
+            await self._released_hook([u.id for u in (await self._property_of(lease)).units])
 
     def set_offer_hook(
         self, hook: Callable[[list[uuid.UUID], RentOfferOut], Awaitable[None]]
@@ -1177,6 +1198,7 @@ class LeasesService:
             await self._notify_lease(tx, ctx.lease, co_tenants, "lease_cancelled", {"gone": True})
             for uid in {ctx.lease.landlord_user_id, *(m.user_id for m in ctx.members)}:
                 await repo.hide(lease_id, uid, now)
+        await self._release_units(ctx.lease)
         await self.purge_cancelled()
 
     # ------------------------------------------------- розірвання (FR-LSE-7)
@@ -1337,7 +1359,9 @@ class LeasesService:
             await self._notify_lease(
                 tx, ctx.lease, [m.user_id for m in _active(ctx.members)], "lease_cancelled", {}
             )
-            return await self._out(tx, await self._ctx(tx, lease_id, user))
+            out = await self._out(tx, await self._ctx(tx, lease_id, user))
+        await self._release_units(ctx.lease)
+        return out
 
     # ---------------------------------------------------------------- чат
 

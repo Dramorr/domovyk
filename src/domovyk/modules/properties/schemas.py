@@ -28,7 +28,6 @@ from domovyk.domain.property_profile import (
     CompletenessLevel,
     Furnishing,
     Heating,
-    HotWater,
     Internet,
     Layout,
     Meter,
@@ -136,7 +135,6 @@ class PropertyDetails(PropertyRules):
     description: str | None = Field(default=None, max_length=3000)
     # будинок
     building_type: BuildingType | None = None
-    floors_total: int | None = Field(default=None, ge=1, le=60)
     parking: Parking | None = None
     shelter: Shelter | None = None
     building_features: list[BuildingFeature] | None = None
@@ -151,7 +149,6 @@ class PropertyDetails(PropertyRules):
     # інженерія й комуналка
     heating: Heating | None = None
     heating_other: str | None = Field(default=None, max_length=OTHER_MAX)
-    hot_water: HotWater | None = None
     stove: Stove | None = None
     internet: Internet | None = None
     meters: list[Meter] | None = None

@@ -77,7 +77,6 @@ class Criteria:
     price_max: int | None = None
     area_min: float | None = None
     floor_not_first: bool = False
-    floor_not_last: bool = False
     pets: bool = False
     children: bool = False
     registration: bool = False
@@ -108,7 +107,6 @@ def clean_criteria(
     price_max: int | None,
     area_min: float | None,
     floor_not_first: bool,
-    floor_not_last: bool,
     pets: bool,
     children: bool,
     registration: bool,
@@ -136,7 +134,6 @@ def clean_criteria(
         price_max=price_max or None,
         area_min=area_min or None,
         floor_not_first=floor_not_first,
-        floor_not_last=floor_not_last,
         pets=pets,
         children=children,
         registration=registration,
@@ -155,7 +152,6 @@ def matches(c: Criteria, x: Candidate) -> bool:
         c.price_max is None or x.price <= c.price_max,
         c.area_min is None or (x.area is not None and x.area >= c.area_min),
         not c.floor_not_first or (x.floor is not None and x.floor > 1),
-        not c.floor_not_last or _not_last(x.floor, d.get("floors_total")),
         not c.pets or d.get("pets") in PETS_OK,
         not c.children or d.get("children") in CHILDREN_OK,
         not c.registration or d.get("residence_registration") is True,
@@ -163,9 +159,3 @@ def matches(c: Criteria, x: Candidate) -> bool:
         x.completeness >= c.completeness_min,
     )
     return all(checks)
-
-
-def _not_last(floor: int | None, floors_total: object) -> bool:
-    if floor is None or not isinstance(floors_total, int):
-        return False
-    return floor < floors_total

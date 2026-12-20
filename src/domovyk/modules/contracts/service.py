@@ -363,6 +363,7 @@ class ContractsService:
             "crypto_verified": report.crypto_verified,
             "notes": report.notes,
         }
+        activated = False
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             await repo.upsert_signature(
@@ -394,7 +395,7 @@ class ContractsService:
             others = [u for u in (info.landlord_user_id, info.responsible_user_id) if u != user.id]
             await self._notify(tx, info, others, "contract_signed_by", {"name": user.display_name})
             if check in accepted:
-                await self._maybe_complete(tx, contract.id)
+                activated = await self._maybe_complete(tx, contract.id)
             else:
                 await self._notify(tx, info, [user.id], "signature_review")
                 await self._alert_staff(
@@ -412,6 +413,8 @@ class ContractsService:
                         RiskSignal.SIGNATURE_MISMATCH,
                         {"contract_id": str(contract.id)},
                     )
+        if activated:
+            await self._leases.after_activation(contract.lease_id)
         if mine is not None and mine.signature_storage_key != key:
             await self._delete_file(mine.signature_storage_key)
         return await self.state(telegram_uid, contract.lease_id)
@@ -484,6 +487,7 @@ class ContractsService:
         if not approve and not clean_reason:
             raise InvalidInput("Вкажи причину відхилення", field="reason")
         now = self._clock.now()
+        activated = False
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             sig = await self._signature(repo, signature_id)
@@ -505,11 +509,13 @@ class ContractsService:
                 {"contract_id": str(contract.id)},
             )
             if approve:
-                await self._maybe_complete(tx, contract.id)
+                activated = await self._maybe_complete(tx, contract.id)
             else:
                 await self._notify(
                     tx, info, [sig.user_id], "signature_rejected", {"reason": clean_reason}
                 )
+        if activated:
+            await self._leases.after_activation(contract.lease_id)
         await self.remove_chat_copies()
         async with self._tx.begin() as tx:
             return await self._case(tx, await self._signature(self._repo(tx), signature_id))
@@ -632,6 +638,7 @@ class ContractsService:
             raise Conflict("Це не завантажений договір", field="source")
         self._check_live(contract, info)
         now = self._clock.now()
+        activated = False
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             if accept:
@@ -642,10 +649,13 @@ class ContractsService:
                     external_decided_at=now,
                 )
                 await self._leases.activate(tx, contract.lease_id)
+                activated = True
             else:
                 await self._void(repo, contract, "external_rejected", decided_at=now)
                 await self._system(tx, contract.lease_id, SystemCode.CONTRACT_EXTERNAL_REJECTED, {})
                 await self._notify(tx, info, [info.landlord_user_id], "contract_external_rejected")
+        if activated:
+            await self._leases.after_activation(contract.lease_id)
         return await self.state(telegram_uid, contract.lease_id)
 
     # ------------------------------------------------------------- файли

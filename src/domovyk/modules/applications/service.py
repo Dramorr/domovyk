@@ -120,8 +120,6 @@ class ApplicationsService:
         self._analytics = analytics
         self._clock = clock
         self._config = config
-        # Заявки, з яких саме зараз оформлюють оренду: хук «здано» їх не закриває.
-        self._converting: set[uuid.UUID] = set()
 
     # ------------------------------------------------------------- орендар
 
@@ -247,17 +245,13 @@ class ApplicationsService:
         user = await self._users.require_active(telegram_uid)
         ctx = await self._landlord_ctx(user, application_id)
         APPLICATION.transition(ctx.app.status, ApplicationStatus.LEASE_CREATED)
-        self._converting.add(ctx.app.id)
-        try:
-            lease = await self._leases.create_from_application(
-                telegram_uid,
-                LeaseCreate(property_id=ctx.prop.id, **data.model_dump()),
-                tenant_user_id=ctx.app.tenant_user_id,
-                application_id=ctx.app.id,
-            )
-            await self._move(ctx, ApplicationStatus.LEASE_CREATED, user.id, lease_id=lease.id)
-        finally:
-            self._converting.discard(ctx.app.id)
+        lease = await self._leases.create_from_application(
+            telegram_uid,
+            LeaseCreate(property_id=ctx.prop.id, **data.model_dump()),
+            tenant_user_id=ctx.app.tenant_user_id,
+            application_id=ctx.app.id,
+        )
+        await self._move(ctx, ApplicationStatus.LEASE_CREATED, user.id, lease_id=lease.id)
         return lease
 
     # ---------------------------------------------------------------- обидві
@@ -695,16 +689,23 @@ class ApplicationsService:
 
     async def on_listings_rented(self, listing_ids: list[uuid.UUID]) -> None:
         """Оголошення здано: інші відкриті заявки закриваються «вже здано»."""
+        await self._close_open(listing_ids, DeclineReason.RENTED)
+
+    async def on_listings_blocked(self, listing_ids: list[uuid.UUID]) -> None:
+        """Оголошення заблоковано: заявники дізнаються, що воно більше не дійсне."""
+        await self._close_open(listing_ids, DeclineReason.REMOVED)
+
+    async def _close_open(self, listing_ids: list[uuid.UUID], reason: DeclineReason) -> None:
         async with self._tx.begin() as tx:
             open_apps = await self._repo(tx).open_on_listings(listing_ids)
         listings = {x.id: x for x in await self._listings.by_ids(listing_ids)}
         for app in open_apps:
             listing = listings.get(app.listing_id)
-            if listing is None or app.id in self._converting:
+            if listing is None:
                 continue
             prop = await self._prop(listing.property_id)
             ctx = _Ctx(app, listing, prop, "landlord")
-            await self._decline(ctx, DeclineReason.RENTED, None)
+            await self._decline(ctx, reason, None)
 
     # --------------------------------------------------------------- службове
 

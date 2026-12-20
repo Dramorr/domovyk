@@ -620,6 +620,80 @@
         "title": "BlackoutReady",
         "type": "string"
       },
+      "BlockIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "BlockIn",
+        "type": "object"
+      },
+      "BlockedListing": {
+        "description": "Рядок черги модератора: заблоковане оголошення.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "blocked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked At"
+          },
+          "by_ban": {
+            "title": "By Ban",
+            "type": "boolean"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "listing_id": {
+            "format": "uuid",
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "listing_id",
+          "address",
+          "city",
+          "owner_name",
+          "reason",
+          "by_ban",
+          "blocked_at"
+        ],
+        "title": "BlockedListing",
+        "type": "object"
+      },
       "BoardSlot": {
         "description": "Слот у списку власника: хто записався.",
         "properties": {
@@ -1022,7 +1096,13 @@
           "storage_room",
           "workspace",
           "security_door",
-          "alarm"
+          "alarm",
+          "heating_boiler",
+          "water_heater",
+          "gas_water_heater",
+          "towel_warmer",
+          "fireplace",
+          "mosquito_nets"
         ],
         "title": "Comfort",
         "type": "string"
@@ -1431,7 +1511,8 @@
         "enum": [
           "rented",
           "terms",
-          "other"
+          "other",
+          "removed"
         ],
         "title": "DeclineReason",
         "type": "string"
@@ -1638,16 +1719,6 @@
           "other"
         ],
         "title": "Heating",
-        "type": "string"
-      },
-      "HotWater": {
-        "enum": [
-          "central",
-          "heating_boiler",
-          "electric_boiler",
-          "gas_heater"
-        ],
-        "title": "HotWater",
         "type": "string"
       },
       "Internet": {
@@ -2689,17 +2760,6 @@
             ],
             "title": "District"
           },
-          "floors_total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Floors Total"
-          },
           "house_number": {
             "title": "House Number",
             "type": "string"
@@ -2799,7 +2859,6 @@
           "is_favorite",
           "deposit_amount",
           "min_term_months",
-          "floors_total",
           "details",
           "owner",
           "is_mine"
@@ -2874,6 +2933,17 @@
             ],
             "title": "Available From"
           },
+          "block_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Reason"
+          },
           "closed_at": {
             "anyOf": [
               {
@@ -2921,6 +2991,11 @@
               }
             ],
             "title": "Min Term Months"
+          },
+          "on_hold": {
+            "default": false,
+            "title": "On Hold",
+            "type": "boolean"
           },
           "owner_declared": {
             "title": "Owner Declared",
@@ -3768,6 +3843,7 @@
           "publish_listing",
           "new_applications",
           "listing_paused",
+          "listing_blocked",
           "wait_applications",
           "invite_tenant",
           "review_proposal",
@@ -4940,19 +5016,6 @@
             ],
             "title": "First Rental"
           },
-          "floors_total": {
-            "anyOf": [
-              {
-                "maximum": 60.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Floors Total"
-          },
           "furnishing": {
             "anyOf": [
               {
@@ -4984,16 +5047,6 @@
               }
             ],
             "title": "Heating Other"
-          },
-          "hot_water": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HotWater"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "internet": {
             "anyOf": [
@@ -5314,19 +5367,6 @@
             ],
             "title": "First Rental"
           },
-          "floors_total": {
-            "anyOf": [
-              {
-                "maximum": 60.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Floors Total"
-          },
           "furnishing": {
             "anyOf": [
               {
@@ -5358,16 +5398,6 @@
               }
             ],
             "title": "Heating Other"
-          },
-          "hot_water": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HotWater"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "internet": {
             "anyOf": [
@@ -6585,11 +6615,6 @@
             "title": "Floor Not First",
             "type": "boolean"
           },
-          "floor_not_last": {
-            "default": false,
-            "title": "Floor Not Last",
-            "type": "boolean"
-          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/PropertyKind"
@@ -6705,11 +6730,6 @@
           "floor_not_first": {
             "default": false,
             "title": "Floor Not First",
-            "type": "boolean"
-          },
-          "floor_not_last": {
-            "default": false,
-            "title": "Floor Not Last",
             "type": "boolean"
           },
           "kinds": {
@@ -12867,6 +12887,164 @@
           }
         },
         "summary": "Submit Reading"
+      }
+    },
+    "/api/v1/moderation/listings/blocked": {
+      "get": {
+        "operationId": "blocked_listings_api_v1_moderation_listings_blocked_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BlockedListing"
+                  },
+                  "title": "Response Blocked Listings Api V1 Moderation Listings Blocked Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Blocked Listings"
+      }
+    },
+    "/api/v1/moderation/listings/{listing_id}/block": {
+      "post": {
+        "operationId": "block_listing_api_v1_moderation_listings__listing_id__block_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Listing Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Block Listing"
+      }
+    },
+    "/api/v1/moderation/listings/{listing_id}/unblock": {
+      "post": {
+        "operationId": "unblock_listing_api_v1_moderation_listings__listing_id__unblock_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Listing Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unblock Listing"
       }
     },
     "/api/v1/moderation/ownership": {

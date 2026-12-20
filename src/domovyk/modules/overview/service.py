@@ -13,6 +13,7 @@ from dataclasses import replace
 from domovyk.domain.applications import ApplicationStatus
 from domovyk.domain.leases import LeaseStatus
 from domovyk.domain.overview import (
+    SIGNING_STATUSES,
     LeaseFacts,
     Now,
     PropertyFacts,
@@ -74,7 +75,9 @@ class OverviewService:
         listing_status = listing.status if listing else None
 
         new_apps = 0
-        if current is None and listing is not None:
+        # Поки оренду підписують, інші заявники ще чекають (ADR 0035).
+        waiting = current is None or current.status in SIGNING_STATUSES
+        if waiting and listing is not None:
             incoming = await self._applications.incoming(telegram_uid, property_id)
             new_apps = sum(1 for a in incoming if a.status is ApplicationStatus.PENDING)
 

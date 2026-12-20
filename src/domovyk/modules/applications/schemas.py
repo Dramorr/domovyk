@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from domovyk.domain.applications import ApplicationStatus, DeclineReason
 from domovyk.domain.listings import ListingStatus
@@ -23,6 +23,13 @@ class ApplicationIn(BaseModel):
 
 class DeclineIn(BaseModel):
     reason: DeclineReason | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _by_landlord(cls, value: DeclineReason | None) -> DeclineReason | None:
+        if value is DeclineReason.REMOVED:
+            raise ValueError("цю причину ставить лише система")
+        return value
 
 
 class ShowingIn(BaseModel):

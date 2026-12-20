@@ -21,6 +21,7 @@ from domovyk.core.errors import (
     DeclarationRequired,
     HasLiveListing,
     NotFound,
+    PermissionDenied,
     UnitBusy,
 )
 from domovyk.core.tx import Tx, TxManager
@@ -29,28 +30,33 @@ from domovyk.domain.listings import (
     PUBLISHED,
     ListingStatus,
     clean_available_from,
+    clean_block_reason,
     clean_deposit,
     clean_min_term,
     clean_price,
     find_risk_words,
 )
-from domovyk.domain.properties import OwnershipStatus, UnitKind
+from domovyk.domain.properties import OwnershipStatus, UnitKind, display_street
 from domovyk.modules.analytics.service import AnalyticsService, EventName, EventSource
 from domovyk.modules.leases.service import LeasesService, RentOfferOut
 from domovyk.modules.listings.repository import ListingRecord, ListingsRepository, ListingTerms
 from domovyk.modules.listings.schemas import (
+    BlockedListing,
+    BlockIn,
     ListingIn,
     ListingOut,
     ListingReadiness,
     ListingState,
     PublishIn,
 )
-from domovyk.modules.moderation.service import ModerationService, RiskSignal
+from domovyk.modules.moderation.service import AuditAction, ModerationService, RiskSignal
 from domovyk.modules.notifications.service import NotificationsService, NotificationType
 from domovyk.modules.properties.service import PropertiesService, PropertyOut
 from domovyk.modules.users.service import UserOut, UsersService
 
 __all__ = [
+    "BlockIn",
+    "BlockedListing",
     "ListingIn",
     "ListingOut",
     "ListingReadiness",
@@ -96,6 +102,7 @@ class ListingsService:
         self._config = config
         self._published_hook: Callable[[uuid.UUID], Awaitable[int]] | None = None
         self._rented_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
+        self._blocked_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
 
     # ----------------------------------------------------------------- власник
 
@@ -143,6 +150,10 @@ class ListingsService:
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             live = await repo.live_on_units(_unit_ids(prop))
+            latest = await repo.latest_on_units(_unit_ids(prop))
+            if latest is not None and latest.status is ListingStatus.BLOCKED:
+                # Інакше блокування обходиться новим оголошенням на ту саму квартиру.
+                raise Conflict("Оголошення заблоковано", field="listing", reason="blocked")
             if live:
                 await repo.set_terms(live[0].id, terms)
                 listing_id = live[0].id
@@ -181,6 +192,7 @@ class ListingsService:
                 status=ListingStatus.ACTIVE,
                 owner_declaration_at=listing.owner_declaration_at or now,
                 published_at=listing.published_at or now,
+                held_at=None,
             )
             if first:
                 await self._analytics.record(
@@ -244,8 +256,35 @@ class ListingsService:
         """Пошук розсилає new_match тим, чий збережений фільтр підходить (FR-SRC-3)."""
         self._published_hook = hook
 
+    def set_blocked_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
+        """Заявки на заблоковане оголошення закриваються."""
+        self._blocked_hook = hook
+
     async def on_units_opened(self, unit_ids: list[uuid.UUID]) -> None:
-        """Оренда на об'єкті: опубліковане оголошення стає «здано» (FR-LST-3)."""
+        """Оренду створено, але ще не підписано: ховаємо з пошуку, заявки живуть (ADR 0035)."""
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            for listing in await repo.live_on_units(unit_ids):
+                # Паузу самого власника не чіпаємо: після скасування вона лишиться паузою.
+                if listing.status is ListingStatus.ACTIVE:
+                    LISTING.transition(listing.status, ListingStatus.PAUSED)
+                    await repo.update(
+                        listing.id, status=ListingStatus.PAUSED, held_at=self._clock.now()
+                    )
+
+    async def on_units_released(self, unit_ids: list[uuid.UUID]) -> None:
+        """Оренда не склалась: сховане нами оголошення повертається в пошук."""
+        if await self._leases.busy_unit_ids(unit_ids):
+            return
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            for listing in await repo.live_on_units(unit_ids):
+                if listing.status is ListingStatus.PAUSED and listing.held_at is not None:
+                    LISTING.transition(listing.status, ListingStatus.ACTIVE)
+                    await repo.update(listing.id, status=ListingStatus.ACTIVE, held_at=None)
+
+    async def on_units_rented(self, unit_ids: list[uuid.UUID]) -> None:
+        """Договір підписано: опубліковане оголошення стає «здано» (FR-LST-3)."""
         now = self._clock.now()
         rented: list[uuid.UUID] = []
         async with self._tx.begin() as tx:
@@ -253,7 +292,9 @@ class ListingsService:
             for listing in await repo.live_on_units(unit_ids):
                 if listing.status in PUBLISHED:
                     LISTING.transition(listing.status, ListingStatus.RENTED)
-                    await repo.update(listing.id, status=ListingStatus.RENTED, closed_at=now)
+                    await repo.update(
+                        listing.id, status=ListingStatus.RENTED, closed_at=now, held_at=None
+                    )
                     rented.append(listing.id)
         if rented and self._rented_hook is not None:
             await self._rented_hook(rented)  # відкриті заявки закриваються «вже здано»
@@ -284,6 +325,140 @@ class ListingsService:
         if any(item.status in PUBLISHED for item in live):
             raise HasLiveListing("Спершу зніми оголошення")
 
+    # ---------------------------------------------- блокування (FR-CMP-4, FR-MOD-2)
+
+    async def on_author_banned(self, user_id: uuid.UUID) -> None:
+        """Бан автора: усе опубліковане зникає з пошуку, відкриті заявки закриваються."""
+        blocked: list[uuid.UUID] = []
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            for listing in await repo.by_author(user_id):
+                if listing.status in PUBLISHED:
+                    await self._set_blocked(repo, listing, None)
+                    blocked.append(listing.id)
+        await self._after_block(blocked)
+
+    async def on_author_unbanned(self, user_id: uuid.UUID) -> None:
+        """Розбан: заблоковане через бан — на паузу. Блокування модератора лишається."""
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            for listing in await repo.by_author(user_id):
+                if listing.status is ListingStatus.BLOCKED and listing.block_reason is None:
+                    await self._set_unblocked(repo, listing)
+
+    async def block(self, telegram_uid: int, listing_id: uuid.UUID, reason: str) -> None:
+        """Модератор прибирає одне оголошення; власник бачить причину."""
+        staff = await self._users.require_staff(telegram_uid)
+        clean = clean_block_reason(reason)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            listing = await self._for_staff(repo, staff, listing_id)
+            await self._set_blocked(repo, listing, clean)
+            await self._log_block(tx, staff, listing, AuditAction.LISTING_BLOCK, clean)
+        await self._after_block([listing.id])
+
+    async def unblock(self, telegram_uid: int, listing_id: uuid.UUID) -> None:
+        """Повертає на паузу: публікує знову сам власник, з усіма перевірками."""
+        staff = await self._users.require_staff(telegram_uid)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            listing = await self._for_staff(repo, staff, listing_id)
+            if listing.status is ListingStatus.BLOCKED and listing.block_reason is None:
+                raise Conflict("Спершу зніми бан з автора", field="status", reason="banned")
+            if listing.status is not ListingStatus.BLOCKED:
+                raise Conflict("Оголошення не заблоковане", field="status")
+            await self._set_unblocked(repo, listing)
+            await self._log_block(tx, staff, listing, AuditAction.LISTING_UNBLOCK, None)
+
+    async def blocked(self, telegram_uid: int) -> list[BlockedListing]:
+        await self._users.require_staff(telegram_uid)
+        async with self._tx.begin() as tx:
+            records = await self._repo(tx).with_status([ListingStatus.BLOCKED])
+        out: list[BlockedListing] = []
+        for r in records:
+            prop = await self._property_of(r)
+            owner = await self._users.get_by_id(r.created_by)
+            if prop is None:
+                continue
+            out.append(
+                BlockedListing(
+                    listing_id=r.id,
+                    address=f"{display_street(prop.street)}, {prop.house_number}",
+                    city=prop.city,
+                    owner_name=owner.display_name if owner else "",
+                    reason=r.block_reason,
+                    by_ban=r.block_reason is None,
+                    blocked_at=r.closed_at,
+                )
+            )
+        return out
+
+    async def _property_of(self, listing: ListingRecord) -> PropertyOut | None:
+        found = await self._properties.property_ids_of_units([listing.unit_id])
+        pid = found.get(listing.unit_id)
+        return await self._properties.property_by_id(pid) if pid else None
+
+    async def _for_staff(
+        self, repo: ListingsRepository, staff: UserOut, listing_id: uuid.UUID
+    ) -> ListingRecord:
+        listing = await repo.get(listing_id)
+        if listing is None:
+            raise NotFound("Оголошення не знайдено")
+        if listing.created_by == staff.id:
+            raise PermissionDenied("Своє оголошення модерує інший модератор")
+        return listing
+
+    async def _set_blocked(
+        self, repo: ListingsRepository, listing: ListingRecord, reason: str | None
+    ) -> None:
+        LISTING.transition(listing.status, ListingStatus.BLOCKED)
+        await repo.update(
+            listing.id,
+            status=ListingStatus.BLOCKED,
+            closed_at=self._clock.now(),
+            held_at=None,
+            block_reason=reason,
+        )
+
+    async def _set_unblocked(self, repo: ListingsRepository, listing: ListingRecord) -> None:
+        LISTING.transition(listing.status, ListingStatus.PAUSED)
+        await repo.update(
+            listing.id, status=ListingStatus.PAUSED, closed_at=None, block_reason=None
+        )
+
+    async def _after_block(self, listing_ids: list[uuid.UUID]) -> None:
+        if listing_ids and self._blocked_hook is not None:
+            await self._blocked_hook(listing_ids)
+
+    async def _log_block(
+        self,
+        tx: Tx,
+        staff: UserOut,
+        listing: ListingRecord,
+        action: AuditAction,
+        reason: str | None,
+    ) -> None:
+        """Запис в audit_log і сповіщення власнику."""
+        details = {"reason": reason} if reason else {}
+        await self._moderation.audit(tx, staff.id, action, "listing", str(listing.id), details)
+        prop = await self._property_of(listing)
+        if prop is None:
+            return
+        await self._notifications.enqueue(
+            tx,
+            listing.created_by,
+            NotificationType.LISTING_BLOCKED,
+            {
+                "event": "blocked" if reason else "unblocked",
+                "reason": reason or "",
+                "property_id": str(prop.id),
+                "street": prop.street,
+                "house_number": prop.house_number,
+                "apartment": prop.apartment,
+            },
+            dedupe_key=f"{action.value}:{listing.id}:{self._clock.now().isoformat()}",
+        )
+
     # --------------------------------------------------------------- службове
 
     async def _move(
@@ -292,7 +467,7 @@ class ListingsService:
         prop = await self._properties.get_mine(telegram_uid, property_id)
         listing = await self._live(prop)
         LISTING.transition(listing.status, target)
-        values: dict[str, Any] = {"status": target}
+        values: dict[str, Any] = {"status": target, "held_at": None}
         if target is ListingStatus.ARCHIVED:
             values["closed_at"] = self._clock.now()
         async with self._tx.begin() as tx:
@@ -379,6 +554,7 @@ class ListingsService:
                             "reason": signal.value,
                             "user_name": user.display_name,
                             "telegram_uid": user.telegram_uid,
+                            "listing_id": str(listing_id),
                         },
                         dedupe_key=f"moderation_alert:{signal.value}:{listing_id}:{staff_id}",
                     )
@@ -414,4 +590,6 @@ def _out(r: ListingRecord, property_id: uuid.UUID) -> ListingOut:
         closed_at=r.closed_at,
         created_at=r.created_at,
         updated_at=r.updated_at,
+        on_hold=r.held_at is not None,
+        block_reason=r.block_reason,
     )

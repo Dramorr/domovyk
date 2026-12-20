@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from pydantic import ValidationError
 
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
@@ -32,6 +33,14 @@ from tests.unit.test_property_profile import FULL
 OWNER, TENANT, OTHER, STRANGER = 42, 43, 44, 45
 CARD = "4111 1111 1111 1111"  # тестовий номер (Luhn), не справжня картка
 HELLO = ApplicationIn(message="Шукаю з дружиною на рік, без тварин, заїхати з 1 грудня.")
+CONDITIONS = LeaseConditions(
+    start_date=date(2026, 12, 1),
+    months=11,
+    rent_amount=15000,
+    rent_due_day=1,
+    pay_method=PayMethod.CARD,
+    pay_details=PayDetailsIn(card=CARD, recipient_name="Ірина Тестова"),
+)
 
 
 @pytest.fixture
@@ -183,14 +192,7 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     pid, listing = await _listing(s, db)
     chosen = await s.applications.apply(TENANT, listing, HELLO)
     other = await s.applications.apply(OTHER, listing, ApplicationIn())
-    conditions = LeaseConditions(
-        start_date=date(2026, 12, 1),
-        months=11,
-        rent_amount=15000,
-        rent_due_day=1,
-        pay_method=PayMethod.CARD,
-        pay_details=PayDetailsIn(card=CARD, recipient_name="Ірина Тестова"),
-    )
+    conditions = CONDITIONS
     with pytest.raises(InvalidTransition):  # спершу схвалити
         await s.applications.create_lease(OWNER, chosen.id, conditions)
     await s.applications.approve(OWNER, chosen.id)
@@ -201,7 +203,17 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     assert (tenant_id, "responsible") in [(m.user_id, m.role) for m in lease.members]
     card = await s.applications.card(OWNER, chosen.id)
     assert card.status is ApplicationStatus.LEASE_CREATED and card.lease_id == lease.id
-    # Оголошення «здано», інші відкриті заявки закрито з причиною «вже здано».
+    # Доки не підписали — оголошення сховане, а інша заявка жива (ADR 0035).
+    state = await s.listings.state(OWNER, pid)
+    assert state.listing is not None and state.listing.on_hold
+    assert (await s.applications.card(OTHER, other.id)).status is ApplicationStatus.PENDING
+    assert (await s.overview.property(OWNER, pid)).new_applications == 1
+
+    # Підписали на папері — «здано», інші відкриті заявки закрито з причиною «вже здано».
+    await s.leases.accept_terms(TENANT, lease.id)
+    contract = await s.contracts.upload_external(OWNER, lease.id, "scan.pdf", b"%PDF-1.4 scan")
+    assert contract.contract is not None
+    await s.contracts.decide_external(TENANT, contract.contract.id, True)
     state = await s.listings.state(OWNER, pid)
     assert state.listing is not None and state.listing.status is ListingStatus.RENTED
     rest = await s.applications.card(OTHER, other.id)
@@ -209,6 +221,50 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     assert rest.decline_reason is DeclineReason.RENTED
     # Орендар бачить оренду у своєму списку й отримав сповіщення погодити умови.
     assert any(x.id == lease.id for x in await s.leases.list_mine(TENANT))
+
+
+@pytest.mark.parametrize("who", ["tenant", "landlord"])
+async def test_failed_lease_returns_listing(env: tuple[Services, FakeDb], who: str) -> None:
+    """Орендар відмовився чи власник скасував: оголошення знову в пошуку, заявники на місці."""
+    s, db = env
+    _, listing = await _listing(s, db)
+    chosen = await s.applications.apply(TENANT, listing, HELLO)
+    other = await s.applications.apply(OTHER, listing, ApplicationIn())
+    await s.applications.approve(OWNER, chosen.id)
+    lease = await s.applications.create_lease(OWNER, chosen.id, CONDITIONS)
+    assert await s.listings.active() == []
+    if who == "tenant":
+        await s.leases.decline(TENANT, lease.id)
+    else:
+        await s.leases.cancel(OWNER, lease.id)
+    (back,) = await s.listings.active()
+    assert back.id == listing and not back.on_hold
+    assert (await s.applications.card(OTHER, other.id)).status is ApplicationStatus.PENDING
+
+
+async def test_own_pause_survives_failed_lease(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid, listing = await _listing(s, db)
+    chosen = await s.applications.apply(TENANT, listing, HELLO)
+    await s.applications.approve(OWNER, chosen.id)
+    await s.listings.pause(OWNER, pid)
+    lease = await s.applications.create_lease(OWNER, chosen.id, CONDITIONS)
+    await s.leases.cancel(OWNER, lease.id)
+    state = await s.listings.state(OWNER, pid)
+    assert state.listing is not None and state.listing.status is ListingStatus.PAUSED
+
+
+async def test_blocked_listing_closes_applications(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    _, listing = await _listing(s, db)
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    owner = await _uid(s, OWNER)
+    await s.listings.on_author_banned(owner)
+    card = await s.applications.card(TENANT, app.id)
+    assert card.status is ApplicationStatus.DECLINED
+    assert card.decline_reason is DeclineReason.REMOVED
+    with pytest.raises(ValidationError):  # власник таку причину не ставить
+        DeclineIn(reason=DeclineReason.REMOVED)
 
 
 def test_application_texts() -> None:

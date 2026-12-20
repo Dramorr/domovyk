@@ -478,9 +478,10 @@ def make_fake_services(
     )
     wire_guards(users, properties, leases)
     wire_contracts(leases, contracts)
-    wire_listings(properties, leases, listings)
+    wire_listings(users, properties, leases, listings)
     listings.set_published_hook(search.on_published)
     listings.set_rented_hook(applications.on_listings_rented)
+    listings.set_blocked_hook(applications.on_listings_blocked)
     showings.set_cancelled_hook(applications.on_slot_cancelled)
     services = Services(
         users=users,

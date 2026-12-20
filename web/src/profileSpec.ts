@@ -45,7 +45,6 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
         short: "pf_winter",
       },
       { key: "meters", kind: "multi", options: ["electricity", "water", "gas", "heat"] },
-      { key: "hot_water", kind: "choice", options: ["central", "heating_boiler", "electric_boiler", "gas_heater"] },
     ],
   },
   {
@@ -65,7 +64,6 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
         // Чотири епохи замість дрібних серій (ADR 0026): орендарю важить, що з них випливає.
         options: ["old", "soviet", "new_build", "private_house"],
       },
-      { key: "floors_total", kind: "int", min: 1, max: 60, group: "house" },
       { key: "parking", kind: "choice", options: ["none", "street", "yard", "underground", "garage"] },
       {
         key: "building_features",
@@ -90,7 +88,7 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     key: "equipment",
     fields: [
       { key: "furnishing", kind: "choice", options: ["none", "partial", "full"] },
-      // Плита й інтернет — про зручність життя, а не про рахунки: тут, а не в «Опаленні й комуналці».
+      // Плита й інтернет — про зручність життя, а не про рахунки: тут, а не в «Опаленні й комунальних».
       { key: "stove", kind: "choice", options: ["gas", "electric", "induction"] },
       { key: "internet", kind: "choice", options: ["none", "cable", "fiber", "mobile"] },
       {
@@ -98,10 +96,15 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
         kind: "multi",
         options: ["fridge", "washing_machine", "dryer", "dishwasher", "oven", "microwave", "hob", "hood", "kettle", "coffee_machine", "tv", "vacuum", "iron"],
       },
+    ],
+  },
+  {
+    key: "comfort",
+    fields: [
       {
         key: "comfort",
         kind: "multi",
-        options: ["air_conditioner", "floor_heating", "water_filter", "bathtub", "shower", "wardrobe_room", "storage_room", "workspace", "security_door", "alarm"],
+        options: ["heating_boiler", "water_heater", "gas_water_heater", "towel_warmer", "fireplace", "air_conditioner", "floor_heating", "water_filter", "bathtub", "shower", "wardrobe_room", "storage_room", "workspace", "mosquito_nets", "security_door", "alarm"],
       },
       { key: "accessibility", kind: "multi", options: ["step_free_entrance", "wide_doors", "step_free_shower", "grab_bars", "step_free_shelter"] },
     ],

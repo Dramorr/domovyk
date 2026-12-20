@@ -59,6 +59,7 @@ def _p(
         (_p(listing=S.DRAFT), NowCode.PUBLISH_LISTING, Target.LISTING),
         (_p(listing=S.ACTIVE), NowCode.WAIT_APPLICATIONS, Target.LISTING),
         (_p(listing=S.PAUSED), NowCode.LISTING_PAUSED, Target.LISTING),
+        (_p(listing=S.BLOCKED), NowCode.LISTING_BLOCKED, Target.NONE),
         (_p(listing=S.ACTIVE, apps=2), NowCode.NEW_APPLICATIONS, Target.APPLICATIONS),
     ],
 )

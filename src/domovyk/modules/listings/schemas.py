@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from domovyk.domain.listings import ListingStatus
+from domovyk.domain.listings import BLOCK_REASON_MAX, ListingStatus
 
 
 class ListingIn(BaseModel):
@@ -42,6 +42,8 @@ class ListingOut(BaseModel):
     closed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    on_hold: bool = False  # сховано, доки підписують оренду (ADR 0035)
+    block_reason: str | None = None  # що написав модератор
 
 
 class ListingReadiness(BaseModel):
@@ -65,3 +67,19 @@ class ListingState(BaseModel):
     readiness: ListingReadiness
     # Підказка для «Вільна з» у новому оголошенні: сьогодні або день після кінця оренди.
     suggested_available_from: date
+
+
+class BlockIn(BaseModel):
+    reason: str = Field(max_length=BLOCK_REASON_MAX)
+
+
+class BlockedListing(BaseModel):
+    """Рядок черги модератора: заблоковане оголошення."""
+
+    listing_id: uuid.UUID
+    address: str
+    city: str
+    owner_name: str
+    reason: str | None  # None — заблоковано разом з автором (бан)
+    by_ban: bool
+    blocked_at: datetime | None

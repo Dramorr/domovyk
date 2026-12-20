@@ -3,13 +3,13 @@
 // Адреса — вулиця й будинок; квартира, під'їзд і поверх — після схвалення заявки
 // (FR-LST-4, ADR 0021).
 
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions, type SearchPage } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
-import { Chip, EmptyState, errorText, Fold, formatAddress, formatDate, MascotTip, roomsText, Screen } from "../ui";
+import { Chip, EmptyState, errorText, Fold, formatAddress, formatDate, MascotTip, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { ApplicationChip, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
 import { ProfileDigest } from "./ProfileDigest";
@@ -31,7 +31,6 @@ const EMPTY: Filter = {
   price_max: null,
   area_min: null,
   floor_not_first: false,
-  floor_not_last: false,
   pets: false,
   children: false,
   registration: false,
@@ -69,7 +68,7 @@ function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
 }
 
-const LIVING = ["pets", "children", "registration", "floor_not_first", "floor_not_last"] as const;
+const LIVING = ["pets", "children", "registration", "floor_not_first"] as const;
 
 /** Лічильник вибраного в заголовку акордеона; нуль не показуємо. */
 function Picked({ n }: { n: number }) {
@@ -562,6 +561,7 @@ export function ListingView({
   // Відкрита заявка на це оголошення — замість «Відгукнутись» показуємо її.
   const [mine, setMine] = useState<Application | null | undefined>(undefined);
   const [applying, setApplying] = useState(false);
+  const staff = useContext(NavContext)?.isStaff ?? false;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -602,7 +602,6 @@ export function ListingView({
       <p className="hint left">
         {roomsText(card.rooms)}
         {card.area && ` · ${t("sqm", { area: card.area })}`}
-        {card.floors_total && ` · ${k("src_floors_total", { n: String(card.floors_total) })}`}
       </p>
       <p className="left">{[card.district, card.city].filter(Boolean).join(" · ")}</p>
       <p className="hint small left">{t("src_address_hidden")}</p>
@@ -659,7 +658,62 @@ export function ListingView({
           )}
         </>
       )}
+      {staff && !card.is_mine && card.actual && <BlockListing id={card.id} onDone={onBack} />}
     </Screen>
+  );
+}
+
+const BLOCK_REASONS: TextKey[] = ["mod_block_reason_agent", "mod_block_reason_fake", "mod_block_reason_text"];
+
+/** Модератор прибирає оголошення з пошуку; причину побачить власник (FR-MOD-2). */
+function BlockListing({ id, onDone }: { id: string; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const block = async (text: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.blockListing(id, text);
+      toast(t("mod_block_done"));
+      onDone();
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button className="link danger" onClick={() => setOpen(true)}>
+        {t("mod_block")}
+      </button>
+      {open && (
+        <Sheet label={t("mod_block")} onClose={() => setOpen(false)}>
+          {(close) => (
+            <>
+              <SheetHead title={t("mod_block")} onClose={close} />
+              <p className="hint small">{t("mod_block_hint")}</p>
+              {BLOCK_REASONS.map((key) => (
+                <button key={key} className="button secondary" disabled={busy} onClick={() => block(t(key))}>
+                  {t(key)}
+                </button>
+              ))}
+              <label className="field">
+                {t("mod_reason_other")}
+                <input className="input" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+              </label>
+              {error && <p className="error">{error}</p>}
+              <button className="button" disabled={busy || reason.trim().length < 2} onClick={() => block(reason)}>
+                {t("mod_block_do")}
+              </button>
+            </>
+          )}
+        </Sheet>
+      )}
+    </>
   );
 }
 

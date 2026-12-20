@@ -24,6 +24,8 @@ class AuditAction(StrEnum):
     PROPERTY_CLOSE = "property.close"  # система прибрала неперевірений об'єкт (ADR 0024)
     SIGNATURE_APPROVE = "signature.approve"
     SIGNATURE_REJECT = "signature.reject"
+    LISTING_BLOCK = "listing.block"
+    LISTING_UNBLOCK = "listing.unblock"
 
 
 class RiskSignal(StrEnum):

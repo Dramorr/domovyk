@@ -85,7 +85,14 @@ from domovyk.modules.leases.service import (
     RespondIn,
     TerminationIn,
 )
-from domovyk.modules.listings.service import ListingIn, ListingOut, ListingState, PublishIn
+from domovyk.modules.listings.service import (
+    BlockedListing,
+    BlockIn,
+    ListingIn,
+    ListingOut,
+    ListingState,
+    PublishIn,
+)
 from domovyk.modules.overview.service import AttentionOut, LeaseOverview, PropertyOverview
 from domovyk.modules.payments.service import (
     CashIn,
@@ -887,6 +894,20 @@ def create_app(
         auth: Auth, verification_id: uuid.UUID, body: RejectIn
     ) -> VerificationCase:
         return await svc.properties.reject(auth.user.id, verification_id, body.reason)
+
+    # ------------------------------------------------ блокування оголошень (FR-MOD-2)
+
+    @app.get("/api/v1/moderation/listings/blocked")
+    async def blocked_listings(auth: Auth) -> list[BlockedListing]:
+        return await svc.listings.blocked(auth.user.id)
+
+    @app.post("/api/v1/moderation/listings/{listing_id}/block", status_code=204)
+    async def block_listing(auth: Auth, listing_id: uuid.UUID, body: BlockIn) -> None:
+        await svc.listings.block(auth.user.id, listing_id, body.reason)
+
+    @app.post("/api/v1/moderation/listings/{listing_id}/unblock", status_code=204)
+    async def unblock_listing(auth: Auth, listing_id: uuid.UUID) -> None:
+        await svc.listings.unblock(auth.user.id, listing_id)
 
     # ------------------------------------------------ модерація підписів (ADR 0010)
 

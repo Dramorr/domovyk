@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { api, type QueueItem, type SignatureCase, type VerificationCase } from "../api/client";
+import { api, type BlockedListing, type QueueItem, type SignatureCase, type VerificationCase } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import {
@@ -76,6 +76,8 @@ export function ModerationQueue({
       ))}
       <p className="section-title">{t("mod_sig_title")}</p>
       <SignatureQueue onOpen={onOpenSignature} />
+      <p className="section-title">{t("mod_blocked_title")}</p>
+      <BlockedQueue />
     </Screen>
   );
 }
@@ -244,6 +246,53 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
       {message && <p className="ok">{message}</p>}
       {error && <p className="error">{error}</p>}
     </Screen>
+  );
+}
+
+// ------------------------------------------- заблоковані оголошення (FR-MOD-2)
+
+function BlockedQueue() {
+  const [items, setItems] = useState<BlockedListing[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.blockedListings().then(setItems).catch((e: unknown) => setError(errorText(e)));
+  }, []);
+
+  const unblock = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.unblockListing(id);
+      setItems((xs) => xs?.filter((x) => x.listing_id !== id) ?? null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!items) return error ? <p className="error">{error}</p> : <div className="skeleton" />;
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      {items.length === 0 && <p className="hint small">{t("mod_blocked_empty")}</p>}
+      {items.map((x) => (
+        <section className="card" key={x.listing_id}>
+          <p className="row-title">{x.address}</p>
+          <p className="hint small">
+            {x.owner_name} · {formatDate(x.blocked_at)}
+          </p>
+          <p>{x.by_ban ? t("mod_blocked_by_ban") : x.reason}</p>
+          {!x.by_ban && (
+            <button className="button secondary" disabled={busy} onClick={() => unblock(x.listing_id)}>
+              {t("mod_unblock")}
+            </button>
+          )}
+        </section>
+      ))}
+    </>
   );
 }
 

@@ -48,6 +48,7 @@ export type ReadingResult = S["ReadingResult"];
 export type Provider = S["ProviderOut"];
 export type UtilityChargeIn = S["UtilityChargeIn"];
 export type Listing = S["ListingOut"];
+export type BlockedListing = S["BlockedListing"];
 export type ListingIn = S["ListingIn"];
 export type ListingState = S["ListingState"];
 export type ListingStatus = S["ListingStatus"];
@@ -342,6 +343,10 @@ export const api = {
     const r = await request<S["DownloadLinkOut"]>("POST", `${c(contractId)}/download-link`, { what });
     return { url: API_URL + r.path, fileName: r.file_name };
   },
+  blockedListings: () => request<BlockedListing[]>("GET", "/api/v1/moderation/listings/blocked"),
+  blockListing: (id: string, reason: string) =>
+    request<void>("POST", `/api/v1/moderation/listings/${encodeURIComponent(id)}/block`, { reason }),
+  unblockListing: (id: string) => request<void>("POST", `/api/v1/moderation/listings/${encodeURIComponent(id)}/unblock`),
   signatureQueue: () => request<SignatureCase[]>("GET", "/api/v1/moderation/signatures"),
   signatureCase: (id: string) => request<SignatureCase>("GET", `/api/v1/moderation/signatures/${encodeURIComponent(id)}`),
   sendSignatureFiles: (id: string) =>

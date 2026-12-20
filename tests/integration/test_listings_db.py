@@ -58,8 +58,11 @@ async def test_listing_lifecycle_db(services: Services, engine: AsyncEngine) -> 
             )
         await conn.rollback()
 
-    # Оренда на об'єкті: оголошення «здано», нове не опублікувати.
+    # Оренда на об'єкті: оголошення сховане; підписали — «здано», нове не опублікувати.
     lease, _ = await s.leases.create_lease(OWNER, data)
+    held = await s.listings.state(OWNER, pid)
+    assert held.listing is not None and held.listing.on_hold
+    await s.listings.on_units_rented([held.listing.unit_id])
     rented = await s.listings.state(OWNER, pid)
     assert rented.listing is not None and rented.listing.status is ListingStatus.RENTED
     fresh = await s.listings.save(OWNER, pid, TERMS)

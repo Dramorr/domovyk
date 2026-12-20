@@ -55,7 +55,16 @@ def make_renderer(base_url: str) -> Renderer:
                         name=escape(str(p.get("user_name") or "")),
                         tg_id=escape(str(p.get("telegram_uid") or "—")),
                     ),
-                    [Button(uk.BTN_OPEN_MODERATION, web_app_url=mini_app_url(base_url, "mod"))],
+                    [
+                        Button(
+                            uk.BTN_OPEN_LISTING,
+                            web_app_url=mini_app_url(base_url, f"lst_{p['listing_id']}"),
+                        )
+                        if p.get("listing_id")
+                        else Button(
+                            uk.BTN_OPEN_MODERATION, web_app_url=mini_app_url(base_url, "mod")
+                        )
+                    ],
                 )
             case NotificationType.CHAT_MESSAGE:
                 return RenderedMessage(
@@ -131,8 +140,8 @@ def make_renderer(base_url: str) -> Renderer:
                 )
             case NotificationType.APPLICATION:
                 event = str(p.get("event") or "")
-                if event == "declined" and p.get("reason") == "rented":
-                    event = "declined_rented"
+                if event == "declined" and p.get("reason") in ("rented", "removed"):
+                    event = f"declined_{p['reason']}"
                 template = uk.APPLICATION_EVENTS.get(event)
                 if template is None:
                     return None
@@ -189,6 +198,15 @@ def make_renderer(base_url: str) -> Renderer:
             case NotificationType.OWNERSHIP_VERIFIED:
                 return RenderedMessage(
                     uk.NOTIFY_OWNERSHIP_VERIFIED.format(address=format_address(p)),
+                    property_button(p),
+                )
+            case NotificationType.LISTING_BLOCKED:
+                blocked = p.get("event") == "blocked"
+                template = uk.NOTIFY_LISTING_BLOCKED if blocked else uk.NOTIFY_LISTING_UNBLOCKED
+                return RenderedMessage(
+                    template.format(
+                        address=format_address(p), reason=escape(str(p.get("reason") or ""))
+                    ),
                     property_button(p),
                 )
             case NotificationType.PROPERTY_CLOSED:

@@ -25,7 +25,6 @@ class SearchIn(BaseModel):
     price_max: int | None = None
     area_min: Decimal | None = None
     floor_not_first: bool = False
-    floor_not_last: bool = False
     pets: bool = False
     children: bool = False
     registration: bool = False
@@ -89,7 +88,6 @@ class ListingCard(ListingSummary):
 
     deposit_amount: int | None
     min_term_months: int | None
-    floors_total: int | None
     details: PropertyDetails
     owner: OwnerPublic
     is_mine: bool

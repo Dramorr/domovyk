@@ -121,10 +121,16 @@ def wire_guards(users: UsersService, properties: PropertiesService, leases: Leas
 
 
 def wire_listings(
-    properties: PropertiesService, leases: LeasesService, listings: ListingsService
+    users: UsersService,
+    properties: PropertiesService,
+    leases: LeasesService,
+    listings: ListingsService,
 ) -> None:
-    """Оренда робить оголошення «здано»; опубліковане оголошення не дає видалити об'єкт."""
+    """Оренда ховає оголошення, підписана — робить «здано»; бан автора блокує оголошення."""
     leases.set_opened_hook(listings.on_units_opened)
+    leases.set_released_hook(listings.on_units_released)
+    leases.set_rented_hook(listings.on_units_rented)
+    users.set_ban_hooks(listings.on_author_banned, listings.on_author_unbanned)
     leases.set_offer_hook(listings.on_offer_changed)
     properties.set_listing_guard(listings.guard_property_delete)
 
@@ -278,9 +284,10 @@ class Container:
         )
         wire_guards(users, properties, leases)
         wire_contracts(leases, contracts)
-        wire_listings(properties, leases, listings)
+        wire_listings(users, properties, leases, listings)
         listings.set_published_hook(search.on_published)
         listings.set_rented_hook(applications.on_listings_rented)
+        listings.set_blocked_hook(applications.on_listings_blocked)
         showings.set_cancelled_hook(applications.on_slot_cancelled)
         self.services = Services(
             users=users,

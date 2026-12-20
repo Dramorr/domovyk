@@ -10,12 +10,14 @@ import pytest
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
 from domovyk.core.errors import (
+    Conflict,
     DeclarationRequired,
     HasLiveListing,
     InvalidInput,
     InvalidTransition,
     NotFound,
     OwnershipNotVerified,
+    PermissionDenied,
     ProfileIncomplete,
     UnitBusy,
 )
@@ -75,6 +77,7 @@ def test_transitions() -> None:
     assert not LISTING.can(ListingStatus.DRAFT, ListingStatus.PAUSED)
     for final in (ListingStatus.RENTED, ListingStatus.ARCHIVED, ListingStatus.BLOCKED):
         assert not LISTING.can(final, ListingStatus.ACTIVE)
+    assert LISTING.can(ListingStatus.BLOCKED, ListingStatus.PAUSED)  # розблокував модератор
 
 
 # --------------------------------------------------------------- оточення
@@ -201,7 +204,7 @@ async def test_close_draft_deletes_it(env: tuple[Services, FakeDb]) -> None:
         await s.listings.pause(OWNER, pid)  # чернетку на паузу не ставлять
 
 
-async def test_lease_marks_rented_and_blocks_publish(env: tuple[Services, FakeDb]) -> None:
+async def test_open_lease_hides_listing_and_blocks_publish(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     pid = await _flat(s, db)
     await s.listings.save(OWNER, pid, TERMS)
@@ -219,8 +222,8 @@ async def test_lease_marks_rented_and_blocks_publish(env: tuple[Services, FakeDb
         ),
     )
     state = await s.listings.state(OWNER, pid)
-    assert state.listing is not None and state.listing.status is ListingStatus.RENTED
-    assert state.listing.closed_at is not None and state.readiness.unit_busy
+    assert state.listing is not None and state.listing.status is ListingStatus.PAUSED
+    assert state.listing.on_hold and state.readiness.unit_busy
     # Здана на 11 місяців з 1 грудня: вільна — з наступного дня після кінця оренди.
     lease = (await s.leases.list_mine(OWNER))[0]
     assert state.suggested_available_from == lease.end_date + timedelta(days=1)
@@ -292,3 +295,59 @@ async def test_many_addresses_alert(env: tuple[Services, FakeDb]) -> None:
         await s.listings.publish(OWNER, pid, YES)
     assert [sig for _, sig, _ in db.risk_signals] == ["many_addresses"]
     assert _alerts(db) == ["many_addresses"]
+
+
+# --------------------------------------------------- блокування (FR-CMP-4, FR-MOD-2)
+
+
+async def _published(s: Services, db: FakeDb, house: str = "7") -> tuple[uuid.UUID, uuid.UUID]:
+    pid = await _flat(s, db, house=house)
+    await s.listings.save(OWNER, pid, TERMS)
+    state = await s.listings.publish(OWNER, pid, YES)
+    assert state.listing is not None
+    return pid, state.listing.id
+
+
+async def test_ban_hides_listings_and_unban_pauses_them(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid, lid = await _published(s, db)
+    _, blocked_before = await _published(s, db, "9")
+    await s.listings.block(ADMIN_TG, blocked_before, "Схоже на посередника")
+    await s.users.ban(ADMIN_TG, OWNER, "посередник")
+    assert await s.listings.active() == []
+    assert db.listing.listings[lid].status is ListingStatus.BLOCKED
+    with pytest.raises(Conflict):  # спершу розбан
+        await s.listings.unblock(ADMIN_TG, lid)
+
+    await s.users.unban(ADMIN_TG, OWNER)
+    state = await s.listings.state(OWNER, pid)
+    assert state.listing is not None and state.listing.status is ListingStatus.PAUSED
+    # Блокування від модератора розбан не знімає.
+    assert db.listing.listings[blocked_before].status is ListingStatus.BLOCKED
+
+
+async def test_moderator_blocks_one_listing(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid, lid = await _published(s, db)
+    with pytest.raises(PermissionDenied):
+        await s.listings.block(OTHER, lid, "причина")
+    with pytest.raises(InvalidInput):
+        await s.listings.block(ADMIN_TG, lid, "  ")
+    await s.listings.block(ADMIN_TG, lid, " Фото  не того житла ")
+
+    state = await s.listings.state(OWNER, pid)
+    assert state.listing is not None and state.listing.block_reason == "Фото не того житла"
+    with pytest.raises(Conflict):  # блокування не обійти новим оголошенням
+        await s.listings.save(OWNER, pid, TERMS)
+    (row,) = await s.listings.blocked(ADMIN_TG)
+    assert (row.listing_id, row.owner_name, row.by_ban) == (lid, "Ірина", False)
+    with pytest.raises(PermissionDenied):
+        await s.listings.blocked(OWNER)
+
+    await s.listings.unblock(ADMIN_TG, lid)
+    state = await s.listings.publish(OWNER, pid, PublishIn())
+    assert state.listing is not None and state.listing.status is ListingStatus.ACTIVE
+    actions = [a["action"] for a in db.audit]
+    assert "listing.block" in actions and "listing.unblock" in actions
+    events = [n.payload["event"] for n in db.prop.notifications if n.type == "listing_blocked"]
+    assert events == ["blocked", "unblocked"]

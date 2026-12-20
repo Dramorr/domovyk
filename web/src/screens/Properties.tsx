@@ -1,7 +1,7 @@
 // Власник: об'єкти й власність (BOT_FLOWS §3: PRP-LIST, PRP-NEW, PRP-CARD, PRP-UNITS, PRP-OWN).
 
 import { OneOf } from "../choice";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
@@ -112,13 +112,11 @@ const LANDLORD_PATH = [
   { icon: "key", title: "path_l_live", sub: "path_l_live_sub" },
 ] as const;
 
-/** Головна власника: банер, «Моя власність» зі станом оренди кожної квартири, кнопка «Додати». */
+/** Головна власника: «Моя власність» зі станом оренди кожної квартири, кнопка «Додати». */
 export function PropertyList({
-  hero,
   onOpen,
   onNew,
 }: {
-  hero?: ReactNode;
   onOpen: (id: string) => void;
   onNew: () => void;
 }) {
@@ -151,7 +149,6 @@ export function PropertyList({
 
   return (
     <Screen>
-      {hero}
       <h2 className="section-title">{t("prp_list_title")}</h2>
       {error && <p className="error">{error}</p>}
       {!items && !error && (
@@ -555,7 +552,7 @@ const PROP_TABS = ["overview", "listing", "applications", "contract"] as const;
 const STAGE_TABS: Record<Stage, PropTab[]> = {
   preparing: ["overview"],
   renting: ["overview", "listing", "applications"],
-  signing: ["overview", "contract"],
+  signing: ["overview", "contract", "applications"],
   rented: ["overview", "contract"],
   ending: ["overview", "contract"],
 };
@@ -816,7 +813,13 @@ export function PropertyCard({
     ...(stage === "renting"
       ? [tabFor("listing", "star", t("prp_tab_listing")), tabFor("applications", "users", t("prp_tab_applications"), ov?.new_applications)]
       : []),
-    ...(stage === "signing" ? [tabFor("contract", "doc", t("ls_tab_contract")), ...chatTab] : []),
+    ...(stage === "signing" ? [
+          tabFor("contract", "doc", t("ls_tab_contract")),
+          ...chatTab,
+          // Оголошення сховане, доки підписують: інші заявники ще чекають (ADR 0035).
+          ...(listing?.on_hold ? [tabFor("applications", "users", t("prp_tab_applications"), ov?.new_applications)] : []),
+        ]
+      : []),
     ...(stage === "rented" || stage === "ending" ? [...metersTab, ...chatTab, tabFor("contract", "doc", t("ls_tab_contract"))] : []),
   ];
 
@@ -937,6 +940,7 @@ export function ListingBlock({
 }) {
   const [busy, setBusy] = useState(false);
   const live = listing && ["draft", "active", "paused"].includes(listing.status) ? listing : null;
+  const blocked = listing?.status === "blocked" ? listing : null;
   const verified = prop.ownership_status === "verified";
   const profileOk = !!prop.completeness?.publishable;
   const percent = prop.completeness?.percent ?? 0;
@@ -981,36 +985,40 @@ export function ListingBlock({
     <section className="card">
       <div className="stat">
         <h2 style={{ margin: 0, flex: 1 }}>{t("lst_title")}</h2>
-        {live && <ListingChip status={live.status} />}
+        {(live ?? blocked) && <ListingChip status={(live ?? blocked)!.status} />}
       </div>
       {live ? (
         <p className="row-title">{t("ls_rent_month", { rent: live.price_amount.toLocaleString("uk-UA") })}</p>
+      ) : blocked ? (
+        <p>{t("lst_blocked_reason", { reason: blocked.block_reason ?? "" })}</p>
       ) : (
         <p className="hint small">{t("lst_card_hint_none")}</p>
       )}
-      <div className="listing-actions">
-        <button
-          className={live || listingLocked ? "button secondary" : "button"}
-          onClick={listingLocked ? () => why("listing-lock", "lst_lock_text", listingNeeds) : onOpen}
-        >
-          <Icon name={listingLocked ? "lock" : live ? "edit" : "plus"} size={20} />
-          {live ? t("lst_card_open") : t("lst_card_create")}
-        </button>
-        <button
-          className={`button secondary icon-only${inviteLocked ? " is-locked" : ""}`}
-          aria-label={t("prp_invite")}
-          title={t("prp_invite")}
-          disabled={busy}
-          onClick={inviteLocked ? () => why("invite-lock", "prp_invite_lock_text", inviteNeeds) : () => void invite()}
-        >
-          <Icon name="userPlus" size={22} />
-          {inviteLocked && (
-            <span className="lock-mark">
-              <Icon name="lock" size={11} />
-            </span>
-          )}
-        </button>
-      </div>
+      {!blocked && (
+        <div className="listing-actions">
+          <button
+            className={live || listingLocked ? "button secondary" : "button"}
+            onClick={listingLocked ? () => why("listing-lock", "lst_lock_text", listingNeeds) : onOpen}
+          >
+            <Icon name={listingLocked ? "lock" : live ? "edit" : "plus"} size={20} />
+            {live ? t("lst_card_open") : t("lst_card_create")}
+          </button>
+          <button
+            className={`button secondary icon-only${inviteLocked ? " is-locked" : ""}`}
+            aria-label={t("prp_invite")}
+            title={t("prp_invite")}
+            disabled={busy}
+            onClick={inviteLocked ? () => why("invite-lock", "prp_invite_lock_text", inviteNeeds) : () => void invite()}
+          >
+            <Icon name="userPlus" size={22} />
+            {inviteLocked && (
+              <span className="lock-mark">
+                <Icon name="lock" size={11} />
+              </span>
+            )}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

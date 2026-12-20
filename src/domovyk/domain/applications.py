@@ -32,6 +32,7 @@ class DeclineReason(StrEnum):
     RENTED = "rented"  # уже здано
     TERMS = "terms"  # не підходять умови
     OTHER = "other"
+    REMOVED = "removed"  # оголошення заблоковано (ставить система, не власник)
 
 
 OPEN = frozenset(

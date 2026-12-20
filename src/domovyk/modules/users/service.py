@@ -108,6 +108,8 @@ class UsersService:
         self._clock = clock
         self._config = config
         self._delete_guard: Callable[[uuid.UUID], Awaitable[bool]] | None = None
+        self._banned_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
+        self._unbanned_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
 
     def set_city_check(self, check: Callable[[str], Awaitable[bool]]) -> None:
         """Довідник міст веде модуль об'єктів: він і каже, чи є таке місто."""
@@ -116,6 +118,15 @@ class UsersService:
     def set_delete_guard(self, guard: Callable[[uuid.UUID], Awaitable[bool]]) -> None:
         """Модуль оренд каже, чи є в людини жива оренда (FR-USR-5), без циклічних імпортів."""
         self._delete_guard = guard
+
+    def set_ban_hooks(
+        self,
+        banned: Callable[[uuid.UUID], Awaitable[None]],
+        unbanned: Callable[[uuid.UUID], Awaitable[None]],
+    ) -> None:
+        """Модуль оголошень ховає оголошення забаненого й повертає після розбану (FR-CMP-4)."""
+        self._banned_hook = banned
+        self._unbanned_hook = unbanned
 
     # ------------------------------------------------------------------ читання
 
@@ -293,6 +304,8 @@ class UsersService:
                     )
                 result = await self._must_get(repo, user.id)
         if banned_now:
+            if self._banned_hook is not None:
+                await self._banned_hook(user.id)
             raise Banned()
         return result
 
@@ -475,6 +488,8 @@ class UsersService:
                 user_id=target.id if target else None,
                 actor_id=actor.id,
             )
+        if target is not None and self._banned_hook is not None:
+            await self._banned_hook(target.id)
 
     async def unban(self, actor_telegram_uid: int, target_telegram_uid: int) -> int:
         actor = await self.require_active(actor_telegram_uid)
@@ -490,9 +505,12 @@ class UsersService:
             lifted = await self._moderation.lift(
                 tx, ids, actor_id=actor.id, user_id=target.id if target else None
             )
-            if target is not None and target.status is UserStatus.BANNED:
+            freed = target is not None and target.status is UserStatus.BANNED
+            if target is not None and freed:
                 await repo.set_status(target.id, UserStatus.ACTIVE)
-            return lifted
+        if target is not None and freed and self._unbanned_hook is not None:
+            await self._unbanned_hook(target.id)
+        return lifted
 
     # ---------------------------------------------------------------- службове
 

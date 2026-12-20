@@ -1,6 +1,6 @@
 // Оренда (BOT_FLOWS §7, §9): список, нова оренда, запрошення, умови, сповіщення. Картка — LeaseCard.tsx.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 import {
   api,
@@ -216,13 +216,11 @@ const TENANT_PATH = [
 
 /** Головна орендаря: банер і мої оренди (де я орендар чи співмешканець). */
 export function TenantHome({
-  hero,
   webApp,
   onOpen,
   onSearch,
   onApplications,
 }: {
-  hero: ReactNode;
   webApp: WebApp;
   onOpen: (id: string) => void;
   onSearch: () => void;
@@ -255,7 +253,6 @@ export function TenantHome({
 
   return (
     <Screen>
-      {hero}
       {error && <p className="error">{error}</p>}
       {!items && !error && <div className="skeleton" />}
       {items && items.length > 0 && (

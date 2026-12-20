@@ -33,7 +33,6 @@ FULL = PropertyDetails(
     description="Світла квартира в тихому дворі, вікна на парк. Поруч зупинка, школа й ринок. "
     "Сусіди спокійні, будинок доглянутий.",
     building_type="soviet",
-    floors_total=9,
     parking="yard",
     shelter="basement",
     building_features=["elevator"],
@@ -45,7 +44,6 @@ FULL = PropertyDetails(
     repair="cosmetic",
     first_rental=False,
     heating="central",
-    hot_water="central",
     stove="gas",
     internet="fiber",
     meters=["electricity", "water", "gas"],
@@ -104,7 +102,7 @@ def test_details_validation() -> None:
     with pytest.raises(ValidationError):
         PropertyDetails(heating="firewood")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
-        PropertyDetails(floors_total=0)
+        PropertyDetails(balconies=9)
     d = PropertyDetails(appliances=["fridge", "fridge", "tv"])  # type: ignore[list-item]
     assert d.appliances == ["fridge", "tv"]
 
@@ -203,8 +201,6 @@ async def test_profile_consistency_checks(env: tuple[Services, FakeDb]) -> None:
     with pytest.raises(InvalidInput) as exc:
         await s.properties.update_profile(OWNER, pid, PropertyDetails(area_kitchen=Decimal(80)))
     assert exc.value.details["field"] == "area_kitchen"
-    with pytest.raises(InvalidInput):
-        await s.properties.update_profile(OWNER, pid, PropertyDetails(floors_total=2))
     with pytest.raises(NotFound):
         await s.properties.update_profile(OTHER, pid, FULL)
 

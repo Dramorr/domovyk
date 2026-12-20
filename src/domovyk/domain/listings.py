@@ -1,8 +1,9 @@
 """Доменні правила оголошень (FR-LST-1..5, ADR 0018). Чиста логіка без I/O.
 
 Оголошення — це умови угоди поверх анкети об'єкта. Живі стани — draft, active,
-paused; rented, archived і blocked — кінцеві: це історія, на яку посилатимуться
-заявки й відгуки. Нове оголошення на той самий об'єкт — новий запис.
+paused; rented і archived — кінцеві: це історія, на яку посилатимуться заявки й
+відгуки. Нове оголошення на той самий об'єкт — новий запис. Із blocked повертає
+лише модератор (або зняття бану) — на паузу, а публікує знову власник.
 """
 
 from __future__ import annotations
@@ -25,9 +26,9 @@ class ListingStatus(StrEnum):
     DRAFT = "draft"  # власник готує; публікація — після перевірок
     ACTIVE = "active"  # видно в пошуку
     PAUSED = "paused"  # тимчасово сховано власником
-    RENTED = "rented"  # на об'єкт створено оренду
+    RENTED = "rented"  # договір підписано, оренда активна
     ARCHIVED = "archived"  # знято власником
-    BLOCKED = "blocked"  # заблоковано модератором (M7)
+    BLOCKED = "blocked"  # модератором або через бан автора
 
 
 LIVE = frozenset({ListingStatus.DRAFT, ListingStatus.ACTIVE, ListingStatus.PAUSED})
@@ -53,8 +54,18 @@ LISTING = TransitionTable[ListingStatus](
                 ListingStatus.BLOCKED,
             }
         ),
+        ListingStatus.BLOCKED: frozenset({ListingStatus.PAUSED}),
     },
 )
+BLOCK_REASON_MAX = 300
+
+
+def clean_block_reason(value: str) -> str:
+    """Причину блокування бачить власник — порожньою вона бути не може."""
+    reason = " ".join(value.split())
+    if not reason or len(reason) > BLOCK_REASON_MAX:
+        raise InvalidInput("Потрібна причина", field="reason")
+    return reason
 
 
 def clean_price(value: int) -> int:

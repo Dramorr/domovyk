@@ -56,6 +56,7 @@ class NowCode(StrEnum):
     # Здаю
     NEW_APPLICATIONS = "new_applications"
     LISTING_PAUSED = "listing_paused"
+    LISTING_BLOCKED = "listing_blocked"
     WAIT_APPLICATIONS = "wait_applications"
     # Оформлюю
     INVITE_TENANT = "invite_tenant"
@@ -123,6 +124,8 @@ def property_now(f: PropertyFacts) -> Now:
         return Now(NowCode.VERIFY_OWNERSHIP, Tone.ACTION, Target.OWNERSHIP)
     if f.ownership is OwnershipStatus.REJECTED:
         return Now(NowCode.OWNERSHIP_REJECTED, Tone.ACTION, Target.OWNERSHIP)
+    if f.listing is ListingStatus.BLOCKED:
+        return Now(NowCode.LISTING_BLOCKED, Tone.WAIT)
     if f.new_applications > 0:
         return Now(NowCode.NEW_APPLICATIONS, Tone.ACTION, Target.APPLICATIONS, f.new_applications)
     if f.listing is ListingStatus.ACTIVE:

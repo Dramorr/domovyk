@@ -17,8 +17,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-PROFILE_VERSION = 4  # 2: «інше» зі своїм варіантом; 3: чотири типи будинку, без «Стін»;
-# 4: без року, житлової площі й висоти стелі, ліфт — у «Про будинок», три планування
+PROFILE_VERSION = 5  # 2: «інше» зі своїм варіантом; 3: чотири типи будинку, без «Стін»;
+# 4: без року, житлової площі й висоти стелі, ліфт — у «Про будинок», три планування;
+# 5: без поверховості й «Гарячої води»; котел, бойлер і колонка — у «Зручностях»
 
 
 # --------------------------------------------------------------- будинок
@@ -154,13 +155,6 @@ class Heating(StrEnum):
     OTHER = "other"
 
 
-class HotWater(StrEnum):
-    CENTRAL = "central"
-    HEATING_BOILER = "heating_boiler"  # двоконтурний котел
-    ELECTRIC_BOILER = "electric_boiler"
-    GAS_HEATER = "gas_heater"  # газова колонка
-
-
 class Stove(StrEnum):
     GAS = "gas"
     ELECTRIC = "electric"
@@ -238,6 +232,13 @@ class Comfort(StrEnum):
     WORKSPACE = "workspace"  # робоче місце
     SECURITY_DOOR = "security_door"  # броньовані двері
     ALARM = "alarm"  # сигналізація
+    # тепло й вода — з версії 5, замість питання «Гаряча вода»
+    HEATING_BOILER = "heating_boiler"  # котел
+    WATER_HEATER = "water_heater"  # бойлер
+    GAS_WATER_HEATER = "gas_water_heater"  # газова колонка
+    TOWEL_WARMER = "towel_warmer"  # рушникосушка
+    FIREPLACE = "fireplace"
+    MOSQUITO_NETS = "mosquito_nets"
 
 
 class BuildingFeature(StrEnum):
@@ -289,6 +290,7 @@ class Section(StrEnum):
     UTILITIES = "utilities"
     BLACKOUT = "blackout"
     EQUIPMENT = "equipment"
+    COMFORT = "comfort"
 
 
 @dataclass(frozen=True)
@@ -310,7 +312,6 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("description", Section.BASICS, 3),
     # будинок
     FieldWeight("building_type", Section.BUILDING, 2),
-    FieldWeight("floors_total", Section.BUILDING, 2),
     FieldWeight("parking", Section.BUILDING, 1),
     FieldWeight("shelter", Section.BUILDING, 4, important=True),
     FieldWeight("building_features", Section.BUILDING, 2),  # тут і ліфт
@@ -324,7 +325,6 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("first_rental", Section.APARTMENT, 1),
     # комуналка
     FieldWeight("heating", Section.UTILITIES, 4, important=True),
-    FieldWeight("hot_water", Section.UTILITIES, 2),
     FieldWeight("meters", Section.UTILITIES, 3, important=True),
     FieldWeight("utilities_winter_uah", Section.UTILITIES, 4, important=True),
     FieldWeight("utilities_summer_uah", Section.UTILITIES, 3, important=True),
@@ -336,8 +336,8 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("stove", Section.EQUIPMENT, 2),  # плита й інтернет — зручності, не комуналка
     FieldWeight("internet", Section.EQUIPMENT, 2),
     FieldWeight("appliances", Section.EQUIPMENT, 3),
-    FieldWeight("comfort", Section.EQUIPMENT, 2),
-    FieldWeight("accessibility", Section.EQUIPMENT, 1),
+    FieldWeight("comfort", Section.COMFORT, 2),
+    FieldWeight("accessibility", Section.COMFORT, 1),
 )
 FIELD_KEYS = frozenset(f.key for f in FIELDS)
 DESCRIPTION_MIN = 80  # опис коротший — не рахується: «здам квартиру» нічого не каже

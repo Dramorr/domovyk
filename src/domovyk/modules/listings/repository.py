@@ -30,6 +30,10 @@ class ListingRecord:
     closed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Сховано, доки підписують оренду; скасують — повернеться в пошук (ADR 0035).
+    held_at: datetime | None = None
+    # Причина від модератора; None у заблокованого — заблоковано через бан автора.
+    block_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +86,8 @@ def _record(r: ListingRow) -> ListingRecord:
         closed_at=r.closed_at,
         created_at=r.created_at,
         updated_at=r.updated_at,
+        held_at=r.held_at,
+        block_reason=r.block_reason,
     )
 
 
