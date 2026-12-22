@@ -56,7 +56,6 @@ def normalize_display_name(raw: str) -> str:
 
 
 BIRTH_MIN = date(1900, 1, 1)
-LEGAL_NAME_MIN, LEGAL_NAME_MAX = 3, 150
 
 
 def age_on(birth: date, today: date) -> int:
@@ -70,18 +69,6 @@ def check_birth_date(birth: date, today: date, min_age: int) -> None:
         raise InvalidInput("Некоректна дата народження", field="birth_date")
     if age_on(birth, today) < min_age:
         raise TooYoung(f"Орендувати й здавати житло можна з {min_age} років", field="birth_date")
-
-
-def normalize_legal_name(raw: str) -> str:
-    """ПІБ як у документах: літери, пробіли, апостроф, дефіс; щонайменше два слова."""
-    name = " ".join(raw.split())
-    if (
-        not (LEGAL_NAME_MIN <= len(name) <= LEGAL_NAME_MAX)
-        or not _NAME_RE.fullmatch(name)
-        or len(name.split()) < 2
-    ):
-        raise InvalidInput("Некоректне ПІБ", field="legal_name")
-    return name
 
 
 def is_staff(role: UserRole) -> bool:

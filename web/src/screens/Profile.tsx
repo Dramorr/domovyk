@@ -1,6 +1,6 @@
 // PROF-1 (BOT_FLOWS §16, FR-USR-3, FR-USR-5, ADR 0016).
-// Хто ти: аватар (тап — завантажити фото), ім'я, дані для договору, відгуки.
-// Місто, сповіщення й акаунт — у налаштуваннях (Settings.tsx).
+// Хто ти: аватар (тап — завантажити фото), дані для договору, відгуки.
+// Відображуване ім'я, місто, сповіщення й акаунт — у налаштуваннях (Settings.tsx).
 
 import { useEffect, useRef, useState } from "react";
 
@@ -10,7 +10,6 @@ import { t } from "../i18n";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
 import { Avatar, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
-import { isValidName } from "./Onboarding";
 
 const AVATAR_MAX_MB = 15; // як avatar_max_bytes на бекенді
 
@@ -31,7 +30,6 @@ export function Profile({
   onBack?: () => void;
   onUserChange: (user: User) => void;
 }) {
-  const [name, setName] = useState(user.display_name);
   const [personal, setPersonal] = useState<Personal | null>(null);
   const [form, setForm] = useState<Form>(toForm(null));
   const [message, setMessage] = useState<string | null>(null);
@@ -52,10 +50,9 @@ export function Profile({
       .catch((e: unknown) => setError(errorText(e)));
   }, []);
 
-  const nameChanged = name.trim() !== user.display_name;
   const saved = toForm(personal);
   const personalChanged = !!personal && (form.legal_name.trim() !== saved.legal_name || form.birth_date !== saved.birth_date);
-  const dirty = nameChanged || personalChanged;
+  const dirty = personalChanged;
 
   function edit(patch: Partial<Form>) {
     setForm((f) => ({ ...f, ...patch }));
@@ -72,24 +69,20 @@ export function Profile({
   }
 
   async function save() {
-    if (nameChanged && !isValidName(name)) {
-      setError(t("onb_name_invalid"));
-      return;
-    }
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      if (personalChanged) {
-        const p = await api.savePersonal({
-          legal_name: form.legal_name.trim() || null,
-          birth_date: form.birth_date || null,
-          city_code: personal?.city_code ?? null,
-        });
-        setPersonal(p);
-        setForm(toForm(p));
-      }
-      if (nameChanged) onUserChange(await api.rename(name.trim()));
+      const p = await api.savePersonal({
+        legal_name: form.legal_name.trim() || null,
+        birth_date: form.birth_date || null,
+        city_code: personal?.city_code ?? null,
+      });
+      setPersonal(p);
+      setForm(toForm(p));
+      // Відображуване ім'я могло піти за новим ПІБ.
+      const me = await api.me().catch(() => null);
+      if (me?.user) onUserChange(me.user);
       setMessage(t("prof_saved"));
       window.setTimeout(() => setMessage(null), 2500);
     } catch (e) {
@@ -149,7 +142,7 @@ export function Profile({
             aria-label={t("prof_avatar_change")}
             onClick={onAvatarTap}
           >
-            <Avatar userId={user.id} version={user.avatar_version} name={name || user.display_name} size={72} />
+            <Avatar userId={user.id} version={user.avatar_version} name={user.display_name} size={72} />
             <span className="avatar-overlay" aria-hidden="true">
               {uploading ? <span className="spinner" /> : <Icon name="upload" size={24} />}
             </span>
@@ -162,7 +155,7 @@ export function Profile({
           <input ref={fileInput} type="file" accept="image/*" hidden onChange={onAvatarFile} />
         </div>
         <div className="profile-head-text">
-          <p className="profile-name">{name.trim() || user.display_name}</p>
+          <p className="profile-name">{user.display_name}</p>
           {armed && <p className="hint small">{t("prof_avatar_tap_again")}</p>}
           {!armed && user.avatar_version && (
             <button className="link small" onClick={removeAvatar}>
@@ -172,20 +165,6 @@ export function Profile({
         </div>
       </section>
 
-      <label className="field">
-        {t("prof_name")}
-        <input
-          className="input"
-          value={name}
-          maxLength={40}
-          autoComplete="nickname"
-          onChange={(e) => {
-            setName(e.target.value);
-            setMessage(null);
-          }}
-        />
-      </label>
-      <p className="hint small">{t("prof_name_hint")}</p>
       {!personal && !error && <div className="skeleton" />}
       {personal && (
         <>

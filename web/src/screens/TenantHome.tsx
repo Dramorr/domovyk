@@ -1,4 +1,4 @@
-// Головна орендаря (ADR 0036): є оренда — одразу вона сама; немає — шлях від пошуку до ключів.
+// Головна орендаря (ADR 0036): є оренда — одразу вона сама; немає — житло, з якого обирають.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -6,20 +6,10 @@ import { api, type LeaseSummary } from "../api/client";
 import { t } from "../i18n";
 import { Icon } from "../icons";
 import type { WebApp } from "../telegram";
-import { errorText, HomeTown, PathSteps, Screen } from "../ui";
+import { errorText, HomeTown, Screen } from "../ui";
 import { LeaseView, type LeaseNav } from "./LeaseCard";
 import { isOpenLease, LeaseRows } from "./Leases";
-
-const LIVE_APPLICATION = new Set<string>(["pending", "approved", "showing_scheduled", "showing_done"]);
-
-/** Шлях орендаря на порожній головній. */
-const TENANT_PATH = [
-  { icon: "search", title: "path_t_search", sub: "path_t_search_sub" },
-  { icon: "home", title: "path_t_apply", sub: "path_t_apply_sub" },
-  { icon: "pen", title: "path_t_sign", sub: "path_t_sign_sub" },
-  { icon: "meter", title: "path_t_live", sub: "path_t_live_sub" },
-  { icon: "star", title: "path_t_end", sub: "path_t_end_sub" },
-] as const;
+import { TenantStart, type StartNav } from "./TenantStart";
 
 const SIGNING = new Set<string>(["draft", "awaiting_tenant", "awaiting_signatures"]);
 
@@ -31,16 +21,16 @@ export function TenantHome({
   nav,
   onOpen,
   onSearch,
-  onApplications,
+  start,
 }: {
   webApp: WebApp;
   nav: LeaseNav;
   onOpen: (id: string) => void;
   onSearch: () => void;
-  onApplications: () => void;
+  /** Куди ведуть блоки головної, поки оренди немає. */
+  start: StartNav;
 }) {
   const [items, setItems] = useState<LeaseSummary[] | null>(null);
-  const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -48,12 +38,6 @@ export function TenantHome({
       .leases()
       .then((all) => setItems(all.filter((l) => l.my_role !== "landlord")))
       .catch((e: unknown) => setError(errorText(e)));
-    // Жива заявка — людина вже на кроці «Заявка й показ». Шлях видно лише без оренд, тож заявка
-    // «оренду створено» тут завжди стара (оренду скасовано чи завершено) і кроку не зсуває.
-    api
-      .myApplications()
-      .then((apps) => setStep(apps.some((a) => LIVE_APPLICATION.has(a.status)) ? 1 : 0))
-      .catch(() => setStep(0));
   }, []);
   useEffect(load, [load]);
 
@@ -66,13 +50,7 @@ export function TenantHome({
       {error && <p className="error">{error}</p>}
       {!items && !error && <div className="skeleton" style={{ height: 200 }} />}
       {main && <LeaseView key={main.id} id={main.id} webApp={webApp} nav={nav} onGone={load} />}
-      {items && !main && (
-        <PathSteps
-          steps={TENANT_PATH}
-          current={step}
-          go={step === 1 ? { label: "path_go_apps", onClick: onApplications } : undefined}
-        />
-      )}
+      {items && !main && <TenantStart nav={start} />}
       {rest.length > 0 && (
         <>
           <h2 className="section-title">{t("ls_other_title")}</h2>

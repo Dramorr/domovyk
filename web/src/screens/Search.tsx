@@ -49,6 +49,11 @@ function loadFilter(): Filter {
   }
 }
 
+/** Усе житло міста, у якому людина шукає; не обрано — місто вирішує сервер. */
+export function cityListings(): Promise<SearchPage> {
+  return api.search({ ...EMPTY, city_code: loadFilter().city_code, offset: 0 });
+}
+
 function saveFilter(f: Filter): void {
   try {
     localStorage.setItem(STORE, JSON.stringify(f));

@@ -31,17 +31,18 @@ from domovyk.core.tx import NullTxManager
 from domovyk.domain.contracts import (
     ContractStatus,
     SignatureCheck,
-    clean_legal_name,
     names_match,
     sha256_hex,
 )
 from domovyk.domain.leases import LeaseOrigin, LeaseStatus, MemberRole, PayMethod
+from domovyk.domain.names import clean_legal_name
 from domovyk.domain.properties import OwnershipStatus, PropertyKind, VerificationStatus
 from domovyk.modules.contracts.render import months_word, render_contract
 from domovyk.modules.contracts.service import ContractsConfig
 from domovyk.modules.leases.schemas import LeaseCreate, PayDetailsIn
 from domovyk.modules.moderation.schemas import BanIdentifiers
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
+from domovyk.modules.users.schemas import PersonalIn
 from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, TEST_HMAC, FakeDb, make_fake_services
 from tests.fakes_properties import FakePropertiesRepository
 from tests.signing_fixtures import FAKE_TAX_ID, asice, cades, with_unparseable_signed_attr
@@ -616,3 +617,56 @@ async def test_paper_contract_not_after_electronic_signature(
     assert not (await s.contracts.state(OWNER, lease_id)).can_upload_external
     with pytest.raises(Conflict):
         await s.contracts.upload_external(OWNER, lease_id, "scan.pdf", b"%PDF-1.4 scan")
+
+
+# ----------------------------------------------- ПІБ з профілю (ADR 0037)
+
+
+async def test_profile_names_go_to_contract_without_asking(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    await s.users.update_personal(OWNER, PersonalIn(legal_name=OWNER_NAME))
+    await s.users.update_personal(TENANT, PersonalIn(legal_name=TENANT_NAME))
+    lease_id = await _agreed_lease(s, db)
+    state = await s.contracts.state(OWNER, lease_id)
+    assert not state.needs_names
+    assert {p.legal_name for p in state.parties} == {OWNER_NAME, TENANT_NAME}
+    await s.contracts.generate(OWNER, lease_id)
+    # Профіль змінили після формування — у договорі лишається те, що в PDF.
+    await s.users.update_personal(TENANT, PersonalIn(legal_name="Інший Іван Іванович"))
+    state = await s.contracts.state(OWNER, lease_id)
+    assert {p.legal_name for p in state.parties} == {OWNER_NAME, TENANT_NAME}
+
+
+async def test_other_party_legal_name_hidden_until_terms_agreed(
+    env: tuple[Services, FakeDb],
+) -> None:
+    s, db = env
+    await s.users.update_personal(OWNER, PersonalIn(legal_name=OWNER_NAME))
+    await s.users.update_personal(TENANT, PersonalIn(legal_name=TENANT_NAME))
+    pid = await _flat(s, db)
+    lease, invite = await s.leases.create_lease(
+        OWNER,
+        LeaseCreate(
+            property_id=pid,
+            start_date=date(2026, 12, 1),
+            months=11,
+            rent_amount=18000,
+            rent_due_day=5,
+            deposit_amount=18000,
+            pay_method=PayMethod.CARD,
+            pay_details=PayDetailsIn(card=CARD, recipient_name="Ірина Коваль"),
+        ),
+    )
+    await s.leases.accept_invite(TENANT, invite.token)
+    for viewer, own in ((OWNER, OWNER_NAME), (TENANT, TENANT_NAME)):
+        state = await s.contracts.state(viewer, lease.id)
+        assert {p.legal_name for p in state.parties} == {own, None}
+        assert not state.needs_names
+
+
+async def test_name_given_in_contract_is_saved_to_profile(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    lease_id = await _agreed_lease(s, db)
+    assert (await s.contracts.state(OWNER, lease_id)).needs_names
+    await s.contracts.set_legal_name(OWNER, lease_id, OWNER_NAME)
+    assert (await s.users.personal(OWNER)).legal_name == OWNER_NAME

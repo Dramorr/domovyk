@@ -116,7 +116,7 @@ export function Stepper({
                 key={s.key}
                 className={`intro-dot${i === at ? " active" : ""}`}
                 aria-current={i === at ? "step" : undefined}
-                aria-label={t("onb_intro_goto", { n: String(i + 1) })}
+                aria-label={t("step_goto", { n: String(i + 1) })}
                 disabled={i > reached}
                 onClick={() => onGo(i)}
               />

@@ -174,7 +174,9 @@ class MeOut(BaseModel):
 
 
 class RegisterIn(BaseModel):
-    display_name: str
+    # Mini App надсилає ПІБ, ім'я для інших виводимо з нього (ADR 0037).
+    legal_name: str | None = None
+    display_name: str | None = None
     terms_version: str
     privacy_version: str
     birth_date: date | None = None  # Mini App просить завжди; бот — ні (ADR 0016)
@@ -341,6 +343,8 @@ def create_app(
         return await svc.users.register(
             auth.user.id,
             body.display_name,
+            legal_name=body.legal_name,
+            first_name=auth.user.first_name,
             terms_version=body.terms_version,
             privacy_version=body.privacy_version,
             birth_date=body.birth_date,

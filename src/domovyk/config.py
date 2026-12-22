@@ -50,7 +50,7 @@ class Settings(BaseSettings):
 
     # Версії й адреси документів, з якими погоджується користувач (FR-USR-1).
     terms_version: str = "2026-11-draft"
-    privacy_version: str = "2026-11-draft"
+    privacy_version: str = "2026-12-draft"
     terms_url: str = "https://dramorr.github.io/domovyk/legal/terms.html"
     privacy_url: str = "https://dramorr.github.io/domovyk/legal/privacy.html"
 

@@ -4297,7 +4297,9 @@ export interface components {
             /** Birth Date */
             birth_date?: string | null;
             /** Display Name */
-            display_name: string;
+            display_name?: string | null;
+            /** Legal Name */
+            legal_name?: string | null;
             /** Privacy Version */
             privacy_version: string;
             /** Terms Version */

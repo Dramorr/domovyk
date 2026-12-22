@@ -325,6 +325,8 @@ export function App() {
     case "settings":
       screen = (
         <Settings
+          user={user}
+          onUserChange={setUser}
           webApp={webApp}
           onBack={stack.length > 1 ? back : undefined}
           onDeleted={() => setState({ kind: "deleted" })}
@@ -544,7 +546,13 @@ export function App() {
             nav={leaseNav}
             onOpen={(id) => push({ name: "lease", id })}
             onSearch={() => nav.go("search")}
-            onApplications={() => push({ name: "applications" })}
+            start={{
+              onListing: (id) => push({ name: "listing-view", id }),
+              onApplication: (id) => push({ name: "application", id }),
+              onApplications: () => push({ name: "applications" }),
+              onFavorites: () => push({ name: "favorites" }),
+              onSaved: () => push({ name: "search", saved: true }),
+            }}
           />
         );
       break;

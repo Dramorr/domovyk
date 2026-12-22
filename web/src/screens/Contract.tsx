@@ -61,15 +61,18 @@ function SignatureLine({ party }: { party: ContractParty }) {
 }
 
 function NameForm({
-  hint,
+  initial,
+  fromDoc,
   busy,
   onSave,
 }: {
-  hint: string | null;
+  initial: string | null;
+  /** ПІБ підставлено з довідки про власність. */
+  fromDoc: boolean;
   busy: boolean;
   onSave: (name: string) => void;
 }) {
-  const [name, setName] = useState(hint ?? "");
+  const [name, setName] = useState(initial ?? "");
   return (
     <div className="field">
       <label className="field">
@@ -83,7 +86,7 @@ function NameForm({
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      {hint && <p className="hint small">{t("ct_name_hint_doc")}</p>}
+      {fromDoc && <p className="hint small">{t("ct_name_hint_doc")}</p>}
       <button className="button secondary" disabled={busy || name.trim().split(/\s+/).length < 2} onClick={() => onSave(name)}>
         {t("ct_name_save")}
       </button>
@@ -271,7 +274,8 @@ export function ContractBlock({
           ))}
           {showNameForm && (
             <NameForm
-              hint={myName ?? s.landlord_name_hint}
+              initial={myName ?? s.landlord_name_hint}
+              fromDoc={!myName && !!s.landlord_name_hint}
               busy={busy}
               onSave={(name) =>
                 run(async () => {

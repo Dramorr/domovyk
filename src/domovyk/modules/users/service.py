@@ -28,6 +28,7 @@ from domovyk.core.errors import (
     ProtectedRole,
 )
 from domovyk.core.tx import Tx, TxManager
+from domovyk.domain.names import clean_legal_name, default_display_name
 from domovyk.domain.users import (
     AppMode,
     ConsentDocument,
@@ -40,7 +41,6 @@ from domovyk.domain.users import (
     is_staff,
     new_role_for_moderator_change,
     normalize_display_name,
-    normalize_legal_name,
     require_admin,
 )
 from domovyk.modules.analytics.service import AnalyticsService, EventName, EventSource
@@ -208,8 +208,10 @@ class UsersService:
     async def register(
         self,
         telegram_uid: int,
-        display_name: str,
+        display_name: str | None = None,
         *,
+        legal_name: str | None = None,
+        first_name: str | None = None,
         terms_version: str,
         privacy_version: str,
         birth_date: date | None = None,
@@ -218,11 +220,16 @@ class UsersService:
         """ONB-1/ONB-2: згода з поточними версіями документів + ім'я (FR-USR-1, FR-USR-2).
 
         Mini App просить і дату народження (ADR 0016): молодших 18 не реєструємо.
+        ПІБ вводять один раз (ADR 0037): відображуване ім'я беремо з нього, якщо не дали свого.
+        `first_name` — ім'я з Telegram, лише підказка, яке зі слів ПІБ — ім'я.
         """
         c = self._config
         if terms_version != c.terms_version or privacy_version != c.privacy_version:
             raise ConsentOutdated()
-        name = normalize_display_name(display_name)
+        legal = clean_legal_name(legal_name, "legal_name") if legal_name else None
+        if display_name is None and legal is not None:
+            display_name = default_display_name(legal, first_name)
+        name = normalize_display_name(display_name or "")
         if birth_date is not None:
             check_birth_date(birth_date, self._clock.now().date(), c.min_age)
 
@@ -238,8 +245,10 @@ class UsersService:
 
             is_admin = telegram_uid in c.admin_telegram_ids
             user_id = await repo.create(name, UserRole.ADMIN if is_admin else UserRole.USER)
-            if birth_date is not None:
-                await repo.set_personal(user_id, PersonalIn(birth_date=birth_date))
+            if birth_date is not None or legal is not None:
+                await repo.set_personal(
+                    user_id, PersonalIn(legal_name=legal, birth_date=birth_date)
+                )
             now = self._clock.now()
             await repo.add_identity(
                 user_id,
@@ -356,7 +365,7 @@ class UsersService:
     async def update_personal(self, telegram_uid: int, data: PersonalIn) -> PersonalOut:
         user = await self.require_active(telegram_uid)
         raw_name = _clean(data.legal_name)
-        legal_name = normalize_legal_name(raw_name) if raw_name else None
+        legal_name = clean_legal_name(raw_name, "legal_name") if raw_name else None
         if data.birth_date is not None:
             check_birth_date(data.birth_date, self._clock.now().date(), self._config.min_age)
         city = _clean(data.city_code)
@@ -364,8 +373,29 @@ class UsersService:
             raise InvalidInput("Такого міста немає в довіднику", field="city_code")
         cleaned = PersonalIn(legal_name=legal_name, birth_date=data.birth_date, city_code=city)
         async with self._tx.begin() as tx:
-            await self._repo(tx).set_personal(user.id, cleaned)
+            repo = self._repo(tx)
+            before = (await repo.get_personal(user.id)).legal_name
+            await repo.set_personal(user.id, cleaned)
+            if (
+                legal_name
+                and before
+                and user.display_name in before.split()
+                and user.display_name not in legal_name.split()
+            ):
+                # Своє ім'я людина не обирала — воно йде за ПІБ.
+                await repo.set_display_name(user.id, default_display_name(legal_name))
         return await self.personal(telegram_uid)
+
+    async def legal_name(self, user_id: uuid.UUID) -> str | None:
+        """ПІБ для договору (ADR 0037). Викликає лише модуль договорів: він вирішує, кому видно."""
+        async with self._tx.begin() as tx:
+            return (await self._repo(tx).get_personal(user_id)).legal_name
+
+    async def save_legal_name(self, tx: Tx, user_id: uuid.UUID, name: str) -> None:
+        """ПІБ, вказане в договорі, стає ПІБ у профілі: вдруге не питаємо."""
+        repo = self._repo(tx)
+        data = await repo.get_personal(user_id)
+        await repo.set_personal(user_id, data.model_copy(update={"legal_name": name}))
 
     async def set_avatar(self, telegram_uid: int, data: bytes) -> UserOut:
         """Фото профілю: зменшене, без EXIF. Бачать усі зареєстровані користувачі."""

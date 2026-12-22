@@ -119,7 +119,7 @@ export function ApplySheet({
 
 // ------------------------------------------------------------- списки
 
-function ApplicationRow({ item, onOpen }: { item: Application; onOpen: () => void }) {
+export function ApplicationRow({ item, onOpen }: { item: Application; onOpen: () => void }) {
   const state = applicationState(item);
   const end = (
     <>

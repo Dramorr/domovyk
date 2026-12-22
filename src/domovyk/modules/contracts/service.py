@@ -6,6 +6,7 @@ FR-CTR-1..7, FR-LSE-6, FR-LSE-8 (ліміт за РНОКПП). Поки нем�
 
 from __future__ import annotations
 
+import contextlib
 import io
 import logging
 import uuid
@@ -42,13 +43,13 @@ from domovyk.domain.contracts import (
     PartyRole,
     SignatureCheck,
     accepted_checks,
-    clean_legal_name,
     contract_kept_until,
     looks_like_pdf,
     names_match,
     sha256_hex,
 )
 from domovyk.domain.leases import LeaseStatus, add_months, months_between
+from domovyk.domain.names import clean_legal_name
 from domovyk.modules.chat.service import ChatService, SystemCode
 from domovyk.modules.contracts.render import render_contract
 from domovyk.modules.contracts.repository import (
@@ -175,6 +176,7 @@ class ContractsService:
             if info.viewer_user_id is None:
                 raise NotFound("Оренду не знайдено")
             await repo.set_party_name(lease_id, info.viewer_user_id, role, name, self._clock.now())
+            await self._users.save_legal_name(tx, info.viewer_user_id, name)
         return await self._state(await self._leases.for_contract(telegram_uid, lease_id))
 
     # ------------------------------------------------------------- генерація
@@ -193,9 +195,10 @@ class ContractsService:
         now = self._clock.now()
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
-            names = await repo.party_names(lease_id)
+            stored = await repo.party_names(lease_id)
             current = await repo.current_for_lease(lease_id)
             version = await repo.latest_version(lease_id) + 1
+        names = await self._current_names(info, stored)
         landlord_name = names.get(info.landlord_user_id)
         tenant_name = names.get(info.responsible_user_id)
         if not landlord_name or not tenant_name:
@@ -215,6 +218,12 @@ class ContractsService:
             repo = self._repo(tx)
             if current is not None and current.status in LIVE_STATUSES:
                 await self._void(repo, current, "superseded")
+            # Саме з цими ПІБ звіряємо підписи, навіть якщо профіль потім зміниться.
+            for uid, role, name in (
+                (info.landlord_user_id, PartyRole.LANDLORD, landlord_name),
+                (info.responsible_user_id, PartyRole.TENANT, tenant_name),
+            ):
+                await repo.set_party_name(lease_id, uid, role, name, now)
             await repo.create(
                 NewContract(
                     lease_id=lease_id,
@@ -693,7 +702,7 @@ class ContractsService:
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             current = await repo.current_for_lease(lease_id)
-            names = await repo.party_names(lease_id)
+            stored = await repo.party_names(lease_id)
             version = await repo.latest_version(lease_id) + 1
         if current is not None and current.files_deleted_at is not None:
             raise NotFound("Договір стерто: минув строк зберігання")
@@ -703,6 +712,7 @@ class ContractsService:
         )
         if current is not None and fresh:
             return _pdf_name(current), await self._storage.get(current.pdf_storage_key), False
+        names = self._visible(info, await self._current_names(info, stored))
         blank = "____________________"
         landlord = names.get(info.landlord_user_id) or blank
         tenant = names.get(info.responsible_user_id) if info.responsible_user_id else None
@@ -821,6 +831,13 @@ class ContractsService:
             current = await repo.current_for_lease(lease.id)
             names = await repo.party_names(lease.id)
             sigs = await repo.signatures(current.id) if current else []
+        fresh = current is not None and (
+            current.status is ContractStatus.SIGNED
+            or (current.status in LIVE_STATUSES and current.conditions_hash == info.conditions_hash)
+        )
+        if not fresh:
+            names = await self._current_names(info, names)
+        shown = names if fresh else self._visible(info, names)
         owner_hint = None
         if lease.my_role == "landlord" and info.landlord_user_id not in names:
             owner_hint = await self._properties.verified_owner_name(info.property.id)
@@ -844,7 +861,7 @@ class ContractsService:
                     role=role.value,
                     user_id=uid,
                     display_name=user.display_name if user else "",
-                    legal_name=names.get(uid),
+                    legal_name=shown.get(uid),
                     is_me=uid == info.viewer_user_id,
                     signature=_signature_out(sig, accepted) if sig else None,
                 )
@@ -868,7 +885,7 @@ class ContractsService:
             contract=_contract_out(current, self._kept_until(info)) if current else None,
             parties=parties,
             stale=stale,
-            needs_names=any(p.legal_name is None for p in parties) or len(parties) < 2,
+            needs_names=any(p.user_id not in names for p in parties) or len(parties) < 2,
             can_generate=my_role == "landlord"
             and awaiting
             and info.responsible_user_id is not None
@@ -888,6 +905,30 @@ class ContractsService:
             landlord_name_hint=owner_hint,
             diia_sign_url=self._config.diia_sign_url,
         )
+
+    async def _current_names(
+        self, info: LeaseForContract, stored: dict[uuid.UUID, str]
+    ) -> dict[uuid.UUID, str]:
+        """ПІБ сторін, поки договір не сформовано: з профілю, а вказане в оренді — запасне."""
+        names = dict(stored)
+        for uid in (info.landlord_user_id, info.responsible_user_id):
+            if uid is not None and (name := await self._users.legal_name(uid)):
+                # Старий запис профілю може не годитись для договору — тоді спитаємо в оренді.
+                with contextlib.suppress(InvalidInput):
+                    names[uid] = clean_legal_name(name)
+        return names
+
+    @staticmethod
+    def _visible(info: LeaseForContract, names: dict[uuid.UUID, str]) -> dict[uuid.UUID, str]:
+        """До погодження умов ПІБ іншої сторони не показуємо — лише своє (ADR 0037)."""
+        if info.lease.status in (
+            LeaseStatus.AWAITING_SIGNATURES,
+            LeaseStatus.ACTIVE,
+            LeaseStatus.ENDING,
+            LeaseStatus.ENDED,
+        ):
+            return names
+        return {uid: n for uid, n in names.items() if uid == info.viewer_user_id}
 
     def _kept_until(self, info: LeaseForContract) -> date | None:
         if info.ended_at is None:

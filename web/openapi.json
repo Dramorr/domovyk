@@ -6394,8 +6394,26 @@
             "title": "Birth Date"
           },
           "display_name": {
-            "title": "Display Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
           },
           "privacy_version": {
             "title": "Privacy Version",
@@ -6407,7 +6425,6 @@
           }
         },
         "required": [
-          "display_name",
           "terms_version",
           "privacy_version"
         ],
