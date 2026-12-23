@@ -92,7 +92,6 @@ from domovyk.modules.listings.service import (
     ListingIn,
     ListingOut,
     ListingState,
-    PublishIn,
 )
 from domovyk.modules.overview.service import AttentionOut, LeaseOverview, PropertyOverview
 from domovyk.modules.payments.service import (
@@ -475,8 +474,8 @@ def create_app(
         return await svc.listings.save(auth.user.id, property_id, body)
 
     @app.post("/api/v1/properties/{property_id}/listing/publish")
-    async def publish_listing(auth: Auth, property_id: uuid.UUID, body: PublishIn) -> ListingState:
-        return await svc.listings.publish(auth.user.id, property_id, body)
+    async def publish_listing(auth: Auth, property_id: uuid.UUID) -> ListingState:
+        return await svc.listings.publish(auth.user.id, property_id)
 
     @app.post("/api/v1/properties/{property_id}/listing/pause")
     async def pause_listing(auth: Auth, property_id: uuid.UUID) -> ListingState:

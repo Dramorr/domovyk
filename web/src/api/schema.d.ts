@@ -3326,8 +3326,6 @@ export interface components {
              * @default false
              */
             on_hold: boolean;
-            /** Owner Declared */
-            owner_declared: boolean;
             /** Price Amount */
             price_amount: number;
             /**
@@ -4269,17 +4267,6 @@ export interface components {
             name: string;
             /** Payment Url */
             payment_url: string | null;
-        };
-        /**
-         * PublishIn
-         * @description FR-LST-2: «Я власник або уповноважена особа і не беру комісії».
-         */
-        PublishIn: {
-            /**
-             * Owner Declaration
-             * @default false
-             */
-            owner_declaration: boolean;
         };
         /** QueueItem */
         QueueItem: {
@@ -9025,11 +9012,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PublishIn"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

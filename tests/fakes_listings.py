@@ -65,7 +65,6 @@ class FakeListingsRepository:
             unit_id=unit_id,
             created_by=author,
             status=ListingStatus.DRAFT,
-            owner_declaration_at=None,
             published_at=None,
             closed_at=None,
             created_at=now,

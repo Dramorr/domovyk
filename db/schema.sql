@@ -334,7 +334,7 @@ CREATE TABLE listings (
     min_term_months         smallint CHECK (min_term_months BETWEEN 1 AND 35),
     available_from          date,
     status                  listing_status NOT NULL DEFAULT 'draft',
-    owner_declaration_at    timestamptz,           -- «я власник / уповноважений, без комісії»
+    owner_declaration_at    timestamptz,           -- історія: галочка «я власник» до ADR 0039, більше не пишеться
     published_at            timestamptz,           -- перша публікація (сортування «новіші»)
     closed_at               timestamptz,           -- здано / знято / заблоковано
     held_at                 timestamptz,           -- сховано, доки підписують оренду (ADR 0035)
@@ -342,7 +342,6 @@ CREATE TABLE listings (
                                                    -- від модератора; NULL у blocked — бан автора
     created_at              timestamptz NOT NULL DEFAULT now(),
     updated_at              timestamptz NOT NULL DEFAULT now(),
-    CHECK (status = 'draft' OR owner_declaration_at IS NOT NULL),
     CHECK (status = 'draft' OR published_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX uq_one_live_listing_per_unit

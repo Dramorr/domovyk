@@ -1,8 +1,8 @@
-"""Публічний інтерфейс модуля listings: оголошення власника (FR-LST-1..5, ADR 0018).
+"""Публічний інтерфейс модуля listings: оголошення власника (FR-LST-1..5, ADR 0018, 0039).
 
 Оголошення — умови угоди поверх анкети об'єкта. Публікація — лише з підтвердженою
-власністю й анкетою від мінімуму (правило 5, FR-PRP-8), з галочкою «без комісії»
-(FR-LST-2) і коли на об'єкті немає оренди. Підозріле (FR-LST-5) не блокує, але не
+власністю й анкетою від мінімуму (правило 5, FR-PRP-8, FR-LST-2) і коли на об'єкті
+немає оренди. Підозріле (FR-LST-5) не блокує, але не
 накопичується тихо: risk_signal як доказ і одразу сповіщення модераторам.
 """
 
@@ -18,7 +18,6 @@ from typing import Any
 from domovyk.core.clock import Clock, to_kyiv
 from domovyk.core.errors import (
     Conflict,
-    DeclarationRequired,
     HasLiveListing,
     NotFound,
     PermissionDenied,
@@ -47,7 +46,6 @@ from domovyk.modules.listings.schemas import (
     ListingOut,
     ListingReadiness,
     ListingState,
-    PublishIn,
 )
 from domovyk.modules.moderation.service import AuditAction, ModerationService, RiskSignal
 from domovyk.modules.notifications.service import NotificationsService, NotificationType
@@ -63,7 +61,6 @@ __all__ = [
     "ListingState",
     "ListingsConfig",
     "ListingsService",
-    "PublishIn",
 ]
 
 log = logging.getLogger(__name__)
@@ -166,7 +163,6 @@ class ListingsService:
         self,
         telegram_uid: int,
         property_id: uuid.UUID,
-        data: PublishIn,
         *,
         source: EventSource = EventSource.MINI_APP,
     ) -> ListingState:
@@ -177,8 +173,6 @@ class ListingsService:
         if listing.status is ListingStatus.ACTIVE:
             return await self._state(prop, listing)
         LISTING.transition(listing.status, ListingStatus.ACTIVE)
-        if listing.owner_declaration_at is None and not data.owner_declaration:
-            raise DeclarationRequired("Потрібне підтвердження власника", field="owner_declaration")
         # Правило 5 і FR-PRP-8: власність підтверджена, анкета не порожня.
         prop = await self._properties.require_listable(user.id, property_id)
         if await self._leases.busy_unit_ids(_unit_ids(prop)):
@@ -190,7 +184,6 @@ class ListingsService:
             await repo.update(
                 listing.id,
                 status=ListingStatus.ACTIVE,
-                owner_declaration_at=listing.owner_declaration_at or now,
                 published_at=listing.published_at or now,
                 held_at=None,
             )
@@ -585,7 +578,6 @@ def _out(r: ListingRecord, property_id: uuid.UUID) -> ListingOut:
         deposit_amount=r.deposit_amount,
         min_term_months=r.min_term_months,
         available_from=r.available_from,
-        owner_declared=r.owner_declaration_at is not None,
         published_at=r.published_at,
         closed_at=r.closed_at,
         created_at=r.created_at,

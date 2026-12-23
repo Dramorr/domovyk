@@ -13,7 +13,7 @@ from domovyk.container import Services
 from domovyk.core.errors import HasLiveListing, UnitBusy
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.properties import PropertyKind
-from domovyk.modules.listings.schemas import ListingIn, PublishIn
+from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from domovyk.modules.search.schemas import SavedSearchIn, SearchIn
 from tests.integration.test_leases_db import OWNER, TENANT, _setup
@@ -22,7 +22,6 @@ from tests.unit.test_property_profile import FULL
 pytestmark = pytest.mark.integration
 
 TERMS = ListingIn(price_amount=15000, deposit_amount=15000, min_term_months=11)
-YES = PublishIn(owner_declaration=True)
 
 
 async def test_listing_lifecycle_db(services: Services, engine: AsyncEngine) -> None:
@@ -33,7 +32,7 @@ async def test_listing_lifecycle_db(services: Services, engine: AsyncEngine) -> 
 
     draft = await s.listings.save(OWNER, pid, TERMS)
     assert draft.listing is not None and draft.listing.status is ListingStatus.DRAFT
-    state = await s.listings.publish(OWNER, pid, YES)
+    state = await s.listings.publish(OWNER, pid)
     assert state.listing is not None and state.listing.status is ListingStatus.ACTIVE
     with pytest.raises(HasLiveListing):
         await s.properties.delete_property(OWNER, pid)
@@ -51,12 +50,6 @@ async def test_listing_lifecycle_db(services: Services, engine: AsyncEngine) -> 
                 {"i": state.listing.id},
             )
         await conn.rollback()
-        with pytest.raises(IntegrityError):  # опубліковане — лише з галочкою власника
-            await conn.execute(
-                text("UPDATE listings SET owner_declaration_at = NULL WHERE id = :i"),
-                {"i": state.listing.id},
-            )
-        await conn.rollback()
 
     # Оренда на об'єкті: оголошення сховане; підписали — «здано», нове не опублікувати.
     lease, _ = await s.leases.create_lease(OWNER, data)
@@ -68,7 +61,7 @@ async def test_listing_lifecycle_db(services: Services, engine: AsyncEngine) -> 
     fresh = await s.listings.save(OWNER, pid, TERMS)
     assert fresh.listing is not None and fresh.listing.id != state.listing.id
     with pytest.raises(UnitBusy):
-        await s.listings.publish(OWNER, pid, YES)
+        await s.listings.publish(OWNER, pid)
     assert lease.id
 
 
@@ -104,7 +97,7 @@ async def test_search_and_favorites_db(services: Services, engine: AsyncEngine) 
     pid = data.property_id
     await s.properties.update_profile(OWNER, pid, FULL)
     await s.listings.save(OWNER, pid, TERMS)
-    state = await s.listings.publish(OWNER, pid, YES)
+    state = await s.listings.publish(OWNER, pid)
     assert state.listing is not None
     listing_id = state.listing.id
 
@@ -137,7 +130,7 @@ async def test_saved_search_db(services: Services, engine: AsyncEngine) -> None:
     assert saved.criteria.rooms == [2] and saved.criteria.city_code == "lviv"
     await s.properties.update_profile(OWNER, pid, FULL)
     await s.listings.save(OWNER, pid, TERMS)
-    await s.listings.publish(OWNER, pid, YES)
+    await s.listings.publish(OWNER, pid)
     async with engine.connect() as conn:
         rows = (
             await conn.execute(

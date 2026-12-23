@@ -1,6 +1,6 @@
 // Оренда (BOT_FLOWS §7, §9): список, нова оренда, запрошення, умови, сповіщення. Картка — LeaseCard.tsx.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 import {
   api,
@@ -12,29 +12,38 @@ import {
   type LeaseSummary,
   type LeaseTerms,
   type NotifyPrefs,
-  type PayMethod,
   type Property,
   type RentOffer,
-  type RentOfferIn,
 } from "../api/client";
 import { botLink } from "../config";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
-import { errorCode, errorField, errorText, Field, formatAddress, formatDate, Screen, Sheet, SheetHead, toast } from "../ui";
-import { MoneyInput } from "../money";
-import { OneOf, Option } from "../choice";
-import { OptionIcon } from "../optionIcons";
-import { RULE_FIELDS } from "../profileSpec";
-import { EditSheet, summary, type Values } from "./ProfileQuestions";
-import { maskTyped, PayMethodRows, PaySheet, type DetailMethod, type Method } from "./PayMethods";
+import { errorCode, errorField, errorText, Field, formatAddress, formatDate, Screen, toast } from "../ui";
+import { OneOf } from "../choice";
+import {
+  blankForm,
+  type Form,
+  fromLease,
+  fromOffer,
+  isoDate,
+  leaseError,
+  money,
+  monthsInput,
+  offerBody,
+  offerForm,
+  OfferTermFields,
+  payDetails,
+  PriceFields,
+  priceText,
+  startDay,
+  usePay,
+  useRules,
+  withPropertyRules,
+} from "./TermsForm";
 
 const k = (key: string) => t(key as TextKey);
-
-function money(n: number): string {
-  return n.toLocaleString("uk-UA");
-}
 
 export function leaseAddress(l: LeaseSummary): string {
   return formatAddress({ street: l.street, house_number: l.house_number, apartment: l.apartment });
@@ -172,172 +181,12 @@ export function LeaseRows({
 
 // -------------------------------------------------------- нова оренда / умови
 
-// Банку monobank більше не пропонуємо; у старих орендах вона лишається, доки умови не змінять.
-const METHODS: Method[] = ["card", "iban", "fop", "cash"];
-
-type Form = {
-  unitId: string | null;
-  start: string;
-  months: number;
-  /** Умови квартири: мінімальний строк; null — «не визначено» (ADR 0028). */
-  minMonths: number | null;
-  rent: string;
-  /** null — день початку оренди (до 28-го): гроші в день підписання. */
-  dueDay: number | null;
-  deposit: string;
-  /** Депозит правили руками — більше не копіюємо в нього вартість. */
-  depositTouched: boolean;
-  methods: Method[];
-  card: string;
-  iban: string;
-  fop: string;
-  recipient: string;
-  terms: LeaseTerms;
-};
-
-const DEFAULT_TERMS: LeaseTerms = {
-  visits_notice_hours: 24,
-  minor_repairs: "tenant",
-  pets_allowed: false,
-  utilities_payer: "tenant_direct",
-  residence_registration: false,
-  early_termination_notice_days: 30,
-};
-
-function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 function firstOfNextMonth(): string {
   const d = new Date();
   return isoDate(new Date(d.getFullYear(), d.getMonth() + 1, 1));
 }
 
-/** День оплати за замовчуванням — день початку оренди, не пізніше 28-го (як на сервері). */
-function startDay(start: string): number {
-  const day = Number(start.slice(8, 10));
-  return day ? Math.min(day, 28) : 1;
-}
-
-function blankForm(start: string, rent = ""): Form {
-  return {
-    unitId: null,
-    start,
-    months: 6,
-    minMonths: 1,
-    rent,
-    dueDay: null,
-    deposit: rent,
-    depositTouched: false,
-    methods: [],
-    card: "",
-    iban: "",
-    fop: "",
-    recipient: "",
-    terms: DEFAULT_TERMS,
-  };
-}
-
-function payMethods(pay: { method: PayMethod; methods?: PayMethod[] }): Method[] {
-  const all = pay.methods && pay.methods.length ? pay.methods : [pay.method];
-  return METHODS.filter((m) => all.includes(m));
-}
-
-function fromLease(l: Lease): Form {
-  return {
-    ...blankForm(l.start_date, String(l.rent_amount)),
-    months: l.months_total,
-    dueDay: l.rent_due_day,
-    deposit: l.deposit_amount ? String(l.deposit_amount) : "",
-    depositTouched: true,
-    methods: payMethods(l.pay),
-    terms: { ...DEFAULT_TERMS, ...l.terms },
-  };
-}
-
-/** Умови квартири (ADR 0027, 0028) у форму. Реквізити не повертаються (лише маски) —
- *  порожні поля означають «лишити збережені». */
-function fromOffer(o: RentOffer, start: string): Form {
-  return {
-    ...blankForm(start, String(o.rent_amount)),
-    minMonths: o.min_months ?? null,
-    months: Math.max(o.min_months ?? 0, 6),
-    deposit: o.deposit_amount ? String(o.deposit_amount) : "",
-    depositTouched: true,
-    methods: payMethods(o.pay),
-    terms: { ...DEFAULT_TERMS, ...o.terms },
-  };
-}
-
 const MONTHS = [6, 11, 12, 24, 35];
-
-function monthsInput(raw: string): number | null {
-  const n = Number(raw.replace(/\D/g, ""));
-  return n ? Math.min(35, n) : null;
-}
-
-/** Крок «Правила»: про що йдеться — щоб реєстрація не стояла поруч з тваринами. */
-const RULE_GROUPS: { title: TextKey; keys: string[] }[] = [
-  { title: "ls_rules_people", keys: ["children", "pets", "max_occupants"] },
-  { title: "ls_rules_home", keys: ["utilities_payer", "minor_repairs", "visits_notice_hours"] },
-  { title: "ls_rules_contract", keys: ["residence_registration", "early_termination_notice_days"] },
-];
-
-type ContractRule = {
-  key: string;
-  name: string;
-  title: string;
-  hint?: string;
-  text: string;
-  options: (done: () => void) => ReactNode;
-};
-
-/** Пункт договору: рядок у списку й варіанти для шторки. */
-function contractRule<T extends string | number>(r: {
-  key: string;
-  name: string;
-  title?: string;
-  hint?: string;
-  value: T;
-  options: readonly T[];
-  label: (v: T) => string;
-  /** Відповідь у рядку, якщо інша за підпис варіанта («за 24 год»). */
-  text?: (label: string) => string;
-  /** Одна іконка на всі варіанти; без неї — своя в кожного. */
-  icon?: string;
-  onPick: (v: T) => void;
-}): ContractRule {
-  const title = r.title ?? r.name;
-  const label = r.label(r.value);
-  return {
-    key: r.key,
-    name: r.name,
-    title,
-    hint: r.hint,
-    text: r.text ? r.text(label) : label,
-    options: (done) => (
-      <div className="pq-options" role="radiogroup" aria-label={title}>
-        {r.options.map((v) => (
-          <Option
-            key={v}
-            kind="one"
-            on={v === r.value}
-            icon={<OptionIcon field={r.icon ?? r.key} option={r.icon ? "any" : String(v)} />}
-            onClick={() => {
-              r.onPick(v);
-              done();
-            }}
-          >
-            {r.label(v)}
-          </Option>
-        ))}
-      </div>
-    ),
-  };
-}
 
 /** LSE-NEW / RO-EDIT: слайдер кроків. Той самий для зміни умов і пропозицій орендаря. */
 export function LeaseForm({
@@ -352,6 +201,7 @@ export function LeaseForm({
   initialRent,
   offer,
   offerMode = false,
+  canPublish = false,
   onOfferSaved,
 }: {
   property?: Property;
@@ -359,11 +209,13 @@ export function LeaseForm({
   onBack: () => void;
   onCreated?: (lease: Lease, invite: Invite) => void;
   onSaved?: (lease: Lease) => void;
-  /** Умови квартири (ADR 0027): у новій оренді — як заготовка, в offerMode — що редагуємо. */
+  /** Умови квартири (ADR 0027): заготовка нової оренди. */
   offer?: RentOffer | null;
-  /** Редагуємо умови оренди квартири, а не оренду: мінімальний строк і «вільна з» замість дат. */
+  /** Перше заповнення умов квартири, а не оренда: мінімальний строк і «вільна з» замість дат. */
   offerMode?: boolean;
-  onOfferSaved?: (offer: RentOffer) => void;
+  /** Власність і анкета готові: умови можна зберегти й одразу опублікувати. */
+  canPublish?: boolean;
+  onOfferSaved?: (offer: RentOffer, publish: boolean) => Promise<void>;
   /** Об'єкт уже зайнятий — відкрити наявну оренду. */
   onOpenLease?: (id: string) => void;
   /** Орендар пропонує зміни (FR-LSE-10): без реквізитів оплати. */
@@ -376,50 +228,21 @@ export function LeaseForm({
   const today = isoDate(new Date());
   function initial(): Form {
     if (lease) return fromLease(lease);
-    if (offerMode) {
-      // «Вільна з» — за замовчуванням сьогодні: минула чи порожня дата означає «вже вільна».
-      const from = offer?.available_from && offer.available_from > today ? offer.available_from : today;
-      return offer ? fromOffer(offer, from) : blankForm(from, initialRent ? String(initialRent) : "");
-    }
+    if (offerMode && property) return offerForm(null, property, today);
     const next = firstOfNextMonth();
     if (offer) return fromOffer(offer, offer.available_from && offer.available_from > next ? offer.available_from : next);
     return blankForm(next, initialRent ? String(initialRent) : "");
   }
-  const [f, setF] = useState<Form>(() => {
-    const form = initial();
-    // Старі умови не знають, кого саме можна: відповідь лежить в об'єкті (ADR 0033).
-    const d = property?.details;
-    if (lease || form.terms.pets || !d) return form;
-    const registration = offer ? form.terms.residence_registration : d.residence_registration === true;
-    return { ...form, terms: { ...form.terms, pets: d.pets ?? null, residence_registration: registration } };
-  });
+  const [f, setF] = useState<Form>(() => (lease ? initial() : withPropertyRules(initial(), property, !!offer)));
   // Зміна наявного відкривається з підсумку: олівцем — у потрібний розділ.
-  const [at, setAt] = useState(lease || (offerMode && offer) ? 3 : 0);
-  /** Правило, чию шторку відкрито. */
-  const [editing, setEditing] = useState<string | null>(null);
-  /** Спосіб оплати, чию шторку реквізитів відкрито. */
-  const [paying, setPaying] = useState<DetailMethod | null>(null);
+  const [at, setAt] = useState(lease ? 3 : 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Незавершені оренди цього об'єкта: другу на те саме не створити (сервер відповість 409).
   const [taken, setTaken] = useState<LeaseSummary[]>([]);
   const set = (patch: Partial<Form>) => setF((s) => ({ ...s, ...patch }));
-  // Правила квартири, яких немає в договорі; тварини й реєстрація живуть у f.terms.
-  const [rules, setRules] = useState<Values>(() => {
-    const d = (property?.details ?? {}) as Values;
-    return { children: d.children ?? null, max_occupants: d.max_occupants ?? null };
-  });
-  const ruleValue = (key: string): unknown => {
-    if (key === "pets") return f.terms.pets ?? (lease ? (f.terms.pets_allowed ? "any" : "no") : null);
-    if (key === "residence_registration") return f.terms.residence_registration;
-    return rules[key];
-  };
-  const setRule = (key: string, v: unknown) => {
-    if (key === "pets") term({ pets: v as LeaseTerms["pets"], ...(v === null ? { pets_allowed: false } : {}) });
-    else if (key === "residence_registration") term({ residence_registration: v === true });
-    else setRules((s) => ({ ...s, [key]: v }));
-  };
-  const term = (patch: Partial<LeaseTerms>) => setF((s) => ({ ...s, terms: { ...s.terms, ...patch } }));
+  const pay = usePay(f, lease?.pay ?? offer?.pay ?? null, set);
+  const rules = useRules(f, { all: offerMode, legacyPets: !!lease, onChange: set });
 
   useEffect(() => {
     if (!property || lease || offerMode) return;
@@ -440,24 +263,8 @@ export function LeaseForm({
 
   // Кімнати поки не здаємо (ADR 0013): будь-яка незавершена оренда займає об'єкт.
   const blocking = taken[0];
-  // Що вже збережено (лише маски): порожні поля реквізитів — «лишити як є».
-  const stored = lease?.pay ?? offer?.pay ?? null;
-  const storedMask = (m: Method) => stored?.masks?.[m] ?? (stored?.method === m ? stored.masked : null) ?? null;
-  const toggle = (m: Method) =>
-    set({ methods: f.methods.includes(m) ? f.methods.filter((x) => x !== m) : METHODS.filter((x) => x === m || f.methods.includes(x)) });
-
-  const typed = (m: DetailMethod) => f[m];
-  const payMask = (m: DetailMethod) => maskTyped(m, typed(m)) ?? storedMask(m);
-
   const rent = Number(f.rent) || 0;
   const deposit = Number(f.deposit) || 0;
-  const nonCash = f.methods.filter((m) => m !== "cash");
-
-  function payDetails() {
-    if (!nonCash.length) return null;
-    return { card: f.card || null, iban: f.iban || null, fop_iban: f.fop || null, recipient_name: f.recipient || null };
-  }
-
   function body(): LeaseConditions {
     return {
       start_date: f.start,
@@ -466,30 +273,17 @@ export function LeaseForm({
       rent_due_day: f.dueDay,
       deposit_amount: deposit || null,
       pay_methods: f.methods,
-      pay_details: payDetails(),
+      pay_details: payDetails(f),
       terms: f.terms,
     };
   }
 
-  function offerBody(): RentOfferIn {
-    return {
-      min_months: f.minMonths,
-      rent_amount: rent,
-      deposit_amount: deposit || null,
-      available_from: f.start && f.start > today ? f.start : null,
-      pay_methods: f.methods,
-      pay_details: payDetails(),
-      terms: f.terms,
-      ...(rules as Pick<RentOfferIn, "children" | "max_occupants">),
-    };
-  }
-
-  async function submit() {
+  async function submit(publish = false) {
     setBusy(true);
     setError(null);
     try {
       if (offerMode && property) {
-        onOfferSaved?.(await api.saveRentOffer(property.id, offerBody()));
+        await onOfferSaved?.(await api.saveRentOffer(property.id, offerBody(f, today)), publish);
       } else if (lease && propose) {
         onSaved?.(
           await api.proposeChanges(lease.id, {
@@ -519,89 +313,13 @@ export function LeaseForm({
     }
   }
 
-  const rentOk = rent > 0;
-  // Сервер вимагає реквізити кожного обраного способу — нові або вже збережені.
-  const has = (m: Method, typed: boolean) => !f.methods.includes(m) || typed || !!storedMask(m);
-  const payOk =
-    f.methods.length > 0 &&
-    has("card", digitsOnly(f.card).length >= 16) &&
-    has("iban", f.iban.replace(/\s/g, "").length >= 29) &&
-    has("fop", f.fop.replace(/\s/g, "").length >= 29) &&
-    (!nonCash.length || f.recipient.trim().length >= 3 || !!stored?.recipient);
-  const moneyOk = rentOk && (propose || payOk);
+  const moneyOk = rent > 0 && (propose || pay.ok);
   const next = (i: number, disabled = false) => ({ label: t("next"), disabled, onClick: () => go(i + 1) });
 
-  const payLine = f.methods
-    .map((m) => {
-      const mask = m === "cash" ? null : payMask(m);
-      return `${k(`ls_pay_${m}`)}${mask ? ` ${mask}` : ""}`;
-    })
-    .join(", ");
-  const moneyLine = [
-    t("ls_rent_month", { rent: money(rent) }),
-    deposit ? t("ro_deposit", { sum: money(deposit) }) : t("ro_no_deposit"),
-    offerMode ? null : t("ls_due_line", { day: String(f.dueDay ?? startDay(f.start)) }),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  // Правила — рядками «питання — відповідь», як в анкеті: варіанти відкриває шторка.
-  // Тварини й реєстрація — пункти договору; решта (ADR 0033) — лише про квартиру.
-  const living = RULE_FIELDS.filter((r) => offerMode || r.key === "pets" || r.key === "residence_registration");
-  const ruleValues: Values = Object.fromEntries(living.map((r) => [r.key, ruleValue(r.key)]));
-  const ruleName = (key: string) =>
-    k(key === "residence_registration" || key === "max_occupants" ? `pf_digest_${key}` : `pf_${key}`);
-  const contractRules: ContractRule[] = [
-    contractRule({
-      key: "utilities_payer",
-      name: t("ls_utilities"),
-      value: f.terms.utilities_payer,
-      options: ["tenant_direct", "landlord", "included"],
-      label: (v) => k(`ls_util_${v}`),
-      onPick: (v) => term({ utilities_payer: v }),
-    }),
-    contractRule({
-      key: "minor_repairs",
-      name: t("ls_minor"),
-      hint: t("ls_minor_hint"),
-      value: f.terms.minor_repairs,
-      options: ["tenant", "landlord"],
-      label: (v) => k(`ls_side_${v}`),
-      onPick: (v) => term({ minor_repairs: v }),
-    }),
-    contractRule({
-      key: "visits_notice_hours",
-      name: t("ls_visits_short"),
-      title: t("ls_visits"),
-      value: f.terms.visits_notice_hours,
-      options: [12, 24, 48],
-      label: (n) => t("ls_hours_n", { n: String(n) }),
-      text: (label) => t("ls_notice_in", { n: label }),
-      icon: "hours",
-      onPick: (n) => term({ visits_notice_hours: n }),
-    }),
-    contractRule({
-      key: "early_termination_notice_days",
-      name: t("ls_early_short"),
-      title: t("ls_early"),
-      value: f.terms.early_termination_notice_days,
-      options: [14, 30, 60],
-      label: (n) => t("ls_days_n", { n: String(n) }),
-      text: (label) => t("ls_notice_in", { n: label }),
-      icon: "days",
-      onPick: (n) => term({ early_termination_notice_days: n }),
-    }),
-  ];
-  const ruleRow = (key: string): { key: string; name: string; text: string | null } | null => {
-    const spec = living.find((r) => r.key === key);
-    if (spec) return { key, name: ruleName(key), text: summary(spec, ruleValues) };
-    return contractRules.find((r) => r.key === key) ?? null;
-  };
-  const livingEdit = living.find((r) => r.key === editing);
-  const contractEdit = contractRules.find((r) => r.key === editing);
+  const moneyLine = [...priceText(f), t("ls_due_line", { day: String(f.dueDay ?? startDay(f.start)) })].join(" · ");
 
   type LeaseStep = Step & { fields?: string[] };
-  const steps: LeaseStep[] = [
+  const all: LeaseStep[] = [
     offerMode
       ? {
           key: "dates",
@@ -609,18 +327,7 @@ export function LeaseForm({
           fields: ["min_months", "available_from"],
           content: (
             <section className="card">
-              <Field label={t("ro_min_months")}>
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  placeholder={t("ro_min_none")}
-                  value={f.minMonths == null ? "" : String(f.minMonths)}
-                  onChange={(e) => set({ minMonths: monthsInput(e.target.value) })}
-                />
-              </Field>
-              <Field label={t("lst_from")}>
-                <input className="input" type="date" min={today} value={f.start} onChange={(e) => set({ start: e.target.value || today })} />
-              </Field>
+              <OfferTermFields f={f} set={set} today={today} />
             </section>
           ),
           action: next(0),
@@ -680,16 +387,7 @@ export function LeaseForm({
       content: (
         <>
           <section className="card">
-            <Field label={t("ls_rent_monthly")}>
-              <MoneyInput
-                value={f.rent}
-                placeholder="15 000"
-                onChange={(v) => set(f.depositTouched ? { rent: v } : { rent: v, deposit: v })}
-              />
-            </Field>
-            <Field label={t("ls_deposit")}>
-              <MoneyInput value={f.deposit} placeholder={t("ro_no_deposit")} onChange={(v) => set({ deposit: v, depositTouched: true })} />
-            </Field>
+            <PriceFields f={f} set={set} />
             {!offerMode && (
               <>
                 <Field label={t("ls_due_day")}>
@@ -710,15 +408,7 @@ export function LeaseForm({
           {!propose && (
             <section className="card">
               <h2>{t("ls_pay_how")}</h2>
-              <PayMethodRows
-                label={t("ls_pay_how")}
-                options={METHODS}
-                chosen={f.methods}
-                mask={payMask}
-                onOpen={setPaying}
-                onToggle={toggle}
-              />
-              {nonCash.length === 0 && f.methods.length > 0 && <p className="hint small">{t("ls_pay_cash_hint")}</p>}
+              {pay.rows}
             </section>
           )}
         </>
@@ -729,35 +419,17 @@ export function LeaseForm({
       key: "rules",
       title: t("ls_step_rules_title"),
       fields: ["visits_notice_hours", "minor_repairs", "utilities_payer", "pets_allowed", "residence_registration", "max_occupants", "early_termination_notice_days"],
-      content: (
-        <div className="rule-list">
-          {RULE_GROUPS.map((g) => (
-            <section key={g.title}>
-              <h2>{t(g.title)}</h2>
-              <ul>
-                {g.keys.map((key) => {
-                  const r = ruleRow(key);
-                  return (
-                    r && (
-                      <li key={key}>
-                        <button type="button" className="rule-row" onClick={() => setEditing(key)}>
-                          <OptionIcon field="rule" option={key} />
-                          <span className="rule-text">
-                            <span className="rule-name">{r.name}</span>
-                            <span className={`rule-value${r.text === null ? " empty" : ""}`}>{r.text ?? t("pf_set")}</span>
-                          </span>
-                          <Icon name="chevron" size={18} />
-                        </button>
-                      </li>
-                    )
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
-      ),
-      action: next(2),
+      content: rules.list,
+      action: offerMode
+        ? {
+            label: busy ? t("saving") : t(canPublish ? "lst_publish" : "save"),
+            final: true,
+            icon: canPublish ? "send" : "check",
+            disabled: busy || !moneyOk,
+            onClick: () => void submit(canPublish),
+            side: canPublish ? { label: t("save"), onClick: () => void submit() } : undefined,
+          }
+        : next(2),
     },
     {
       key: "confirm",
@@ -766,32 +438,27 @@ export function LeaseForm({
         <section className="card">
           <dl className="summary-list">
             <SummaryRow
-              label={offerMode ? t("ro_sec_term") : t("ls_sec_dates")}
-              value={
-                offerMode
-                  ? t("ro_summary_term", {
-                      n: f.minMonths == null ? t("ro_min_none") : t("ro_min_from", { n: String(f.minMonths) }),
-                      from: f.start > today ? t("ro_from", { date: formatDate(f.start) }) : t("ro_free_now").toLowerCase(),
-                    })
-                  : t("ls_summary_dates", { from: formatDate(f.start), n: String(f.months) })
-              }
+              label={t("ls_sec_dates")}
+              value={t("ls_summary_dates", { from: formatDate(f.start), n: String(f.months) })}
               onEdit={() => go(0)}
             />
             <SummaryRow label={t("ls_sec_money")} value={moneyLine} onEdit={() => go(1)} />
-            {!propose && <SummaryRow label={t("ls_sec_pay")} value={payLine} onEdit={() => go(1)} />}
+            {!propose && <SummaryRow label={t("ls_sec_pay")} value={pay.text} onEdit={() => go(1)} />}
             <SummaryRow label={t("ls_sec_terms")} value={t("ls_summary_terms")} onEdit={() => go(2)} />
           </dl>
         </section>
       ),
       action: {
-        label: busy ? t("saving") : offerMode ? t("ro_save") : lease ? t(propose ? "ls_propose_send" : "ls_save") : t("ls_create"),
+        label: busy ? t("saving") : lease ? t(propose ? "ls_propose_send" : "ls_save") : t("ls_create"),
         final: true,
-        icon: lease || offerMode ? "check" : "send",
+        icon: lease ? "check" : "send",
         disabled: busy || !moneyOk || !!blocking,
         onClick: () => void submit(),
       },
     },
   ];
+  // Умови квартири перевіряти окремим екраном нема потреби: далі вони — звичайна сторінка (RentTerms.tsx).
+  const steps = offerMode ? all.slice(0, 3) : all;
 
   const title = offerMode ? t("ro_title") : propose ? t("ls_propose_title") : lease ? t("ls_edit_title") : t("ls_new_title");
   const where = property ? formatAddress(property) : lease ? leaseAddress(lease) : undefined;
@@ -805,38 +472,11 @@ export function LeaseForm({
         title={title}
         subtitle={where}
         error={error}
-        open={!!lease || (offerMode && !!offer)}
+        open={!!lease}
       />
       {/* Поза слайдером: свайп у шторці не має гортати кроки. */}
-      {paying && (
-        <PaySheet
-          method={paying}
-          value={typed(paying)}
-          recipient={f.recipient}
-          storedMask={storedMask(paying)}
-          storedRecipient={stored?.recipient ?? null}
-          onDone={(value, recipient) =>
-            set({
-              [paying]: value,
-              recipient,
-              methods: METHODS.filter((m) => m === paying || f.methods.includes(m)),
-            })
-          }
-          onClose={() => setPaying(null)}
-        />
-      )}
-      {livingEdit && <EditSheet spec={livingEdit} values={ruleValues} onChange={setRule} onClose={() => setEditing(null)} />}
-      {contractEdit && (
-        <Sheet label={contractEdit.title} onClose={() => setEditing(null)} className="pq-sheet">
-          {(close) => (
-            <>
-              <SheetHead title={contractEdit.title} onClose={close} />
-              {contractEdit.hint && <p className="hint small">{contractEdit.hint}</p>}
-              {contractEdit.options(close)}
-            </>
-          )}
-        </Sheet>
-      )}
+      {pay.sheet}
+      {rules.sheet}
     </>
   );
 }
@@ -851,34 +491,6 @@ function SummaryRow({ label, value, onEdit }: { label: string; value: string; on
       </button>
     </div>
   );
-}
-
-function digitsOnly(raw: string): string {
-  return raw.replace(/\D/g, "");
-}
-
-function leaseError(e: unknown): string {
-  const field = errorField(e);
-  if (errorCode(e) === "conflict" && field === "unit_id") return t("ls_err_unit_busy");
-  return field ? t("prp_bad_field", { field: fieldLabel(field) }) : errorText(e);
-}
-
-function fieldLabel(field: string): string {
-  const map: Record<string, TextKey> = {
-    card: "ls_card",
-    iban: "ls_iban",
-    fop_iban: "ls_fop_iban",
-    recipient_name: "ls_recipient",
-    rent_amount: "ls_rent_monthly",
-    min_months: "ro_min_months",
-    available_from: "lst_from",
-    rent_due_day: "ls_due_day",
-    deposit_amount: "ls_deposit",
-    end_date: "ls_months",
-    months: "ls_months",
-    unit_id: "ls_unit",
-  };
-  return map[field] ? t(map[field]) : field;
 }
 
 /** Власник змінив умови оренди — «Зберегти ці умови для наступних орендарів?» (ADR 0027). */

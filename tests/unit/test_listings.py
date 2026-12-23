@@ -11,7 +11,6 @@ from domovyk.container import Services
 from domovyk.core.clock import FixedClock
 from domovyk.core.errors import (
     Conflict,
-    DeclarationRequired,
     HasLiveListing,
     InvalidInput,
     InvalidTransition,
@@ -32,7 +31,7 @@ from domovyk.domain.listings import (
 )
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.modules.leases.schemas import LeaseCreate, PayDetailsIn
-from domovyk.modules.listings.schemas import ListingIn, PublishIn
+from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.properties.repository import StoredPhoto
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, FakeDb, make_fake_services
@@ -41,7 +40,6 @@ from tests.unit.test_property_profile import FULL
 OWNER, OTHER = 42, 43
 CARD = "4111 1111 1111 1111"  # тестовий номер (Luhn), не справжня картка
 TERMS = ListingIn(price_amount=14000, deposit_amount=14000, min_term_months=6)
-YES = PublishIn(owner_declaration=True)
 
 
 # ------------------------------------------------------------------ домен
@@ -146,25 +144,23 @@ async def test_save_creates_draft_and_updates_it(env: tuple[Services, FakeDb]) -
     assert len(db.listing.listings) == 1
 
 
-async def test_publish_requires_declaration_ownership_and_profile(
+async def test_publish_requires_ownership_and_profile(
     env: tuple[Services, FakeDb],
 ) -> None:
     s, db = env
     pid = await _flat(s, db, ready=False)
     await s.listings.save(OWNER, pid, TERMS)
-    with pytest.raises(DeclarationRequired):
-        await s.listings.publish(OWNER, pid, PublishIn())
     with pytest.raises(OwnershipNotVerified):
-        await s.listings.publish(OWNER, pid, YES)
+        await s.listings.publish(OWNER, pid)
     db.prop.properties[pid].ownership = OwnershipStatus.VERIFIED
     with pytest.raises(ProfileIncomplete):
-        await s.listings.publish(OWNER, pid, YES)
+        await s.listings.publish(OWNER, pid)
     await s.properties.update_profile(OWNER, pid, FULL)
 
-    state = await s.listings.publish(OWNER, pid, YES)
+    state = await s.listings.publish(OWNER, pid)
     assert state.readiness.ready
     assert state.listing is not None and state.listing.status is ListingStatus.ACTIVE
-    assert state.listing.owner_declared and state.listing.published_at is not None
+    assert state.listing.published_at is not None
     assert [e[1] for e in db.events].count("listing_published") == 1
 
 
@@ -172,12 +168,12 @@ async def test_pause_resume_close_and_relist(env: tuple[Services, FakeDb]) -> No
     s, db = env
     pid = await _flat(s, db)
     await s.listings.save(OWNER, pid, TERMS)
-    published = await s.listings.publish(OWNER, pid, YES)
+    published = await s.listings.publish(OWNER, pid)
     assert published.listing is not None
     paused = await s.listings.pause(OWNER, pid)
     assert paused.listing is not None and paused.listing.status is ListingStatus.PAUSED
-    # Галочку вже поставлено — повернення з паузи її не вимагає; дата публікації та сама.
-    resumed = await s.listings.publish(OWNER, pid, PublishIn())
+    # Повернення з паузи — не нова публікація: дата та сама.
+    resumed = await s.listings.publish(OWNER, pid)
     assert resumed.listing is not None and resumed.listing.status is ListingStatus.ACTIVE
     assert resumed.listing.published_at == published.listing.published_at
     assert [e[1] for e in db.events].count("listing_published") == 1
@@ -189,7 +185,7 @@ async def test_pause_resume_close_and_relist(env: tuple[Services, FakeDb]) -> No
     # Нове оголошення — новий запис, зняте лишається історією.
     fresh = await s.listings.save(OWNER, pid, TERMS)
     assert fresh.listing is not None and fresh.listing.status is ListingStatus.DRAFT
-    assert fresh.listing.id != closed.listing.id and not fresh.listing.owner_declared
+    assert fresh.listing.id != closed.listing.id
     assert len(db.listing.listings) == 2
 
 
@@ -208,7 +204,7 @@ async def test_open_lease_hides_listing_and_blocks_publish(env: tuple[Services, 
     s, db = env
     pid = await _flat(s, db)
     await s.listings.save(OWNER, pid, TERMS)
-    await s.listings.publish(OWNER, pid, YES)
+    await s.listings.publish(OWNER, pid)
     await s.leases.create_lease(
         OWNER,
         LeaseCreate(
@@ -229,14 +225,14 @@ async def test_open_lease_hides_listing_and_blocks_publish(env: tuple[Services, 
     assert state.suggested_available_from == lease.end_date + timedelta(days=1)
     await s.listings.save(OWNER, pid, TERMS)
     with pytest.raises(UnitBusy):
-        await s.listings.publish(OWNER, pid, YES)
+        await s.listings.publish(OWNER, pid)
 
 
 async def test_property_delete_blocked_by_published_listing(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     pid = await _flat(s, db)
     await s.listings.save(OWNER, pid, TERMS)
-    await s.listings.publish(OWNER, pid, YES)
+    await s.listings.publish(OWNER, pid)
     with pytest.raises(HasLiveListing):
         await s.properties.delete_property(OWNER, pid)
     await s.listings.close(OWNER, pid)
@@ -267,7 +263,7 @@ async def test_commission_words_alert_moderators(env: tuple[Services, FakeDb]) -
     )
     await s.properties.update_profile(OWNER, pid, FULL.model_copy(update={"description": text}))
     await s.listings.save(OWNER, pid, TERMS)
-    state = await s.listings.publish(OWNER, pid, YES)
+    state = await s.listings.publish(OWNER, pid)
     # Не блокує: оголошення живе, але модератор уже знає.
     assert state.listing is not None and state.listing.status is ListingStatus.ACTIVE
     ((_, signal, details),) = db.risk_signals
@@ -282,7 +278,7 @@ async def test_duplicate_photos_alert(env: tuple[Services, FakeDb]) -> None:
     _photo(db, theirs, 0b1011_0000)
     _photo(db, mine, 0b1011_0011)  # відрізняється на 2 біти — те саме фото
     await s.listings.save(OWNER, mine, TERMS)
-    await s.listings.publish(OWNER, mine, YES)
+    await s.listings.publish(OWNER, mine)
     assert [sig for _, sig, _ in db.risk_signals] == ["duplicate_photos"]
     assert db.risk_signals[0][2]["other_properties"] == [str(theirs)]
 
@@ -292,7 +288,7 @@ async def test_many_addresses_alert(env: tuple[Services, FakeDb]) -> None:
     for house in ("1", "2", "3"):
         pid = await _flat(s, db, house=house)
         await s.listings.save(OWNER, pid, TERMS)
-        await s.listings.publish(OWNER, pid, YES)
+        await s.listings.publish(OWNER, pid)
     assert [sig for _, sig, _ in db.risk_signals] == ["many_addresses"]
     assert _alerts(db) == ["many_addresses"]
 
@@ -303,7 +299,7 @@ async def test_many_addresses_alert(env: tuple[Services, FakeDb]) -> None:
 async def _published(s: Services, db: FakeDb, house: str = "7") -> tuple[uuid.UUID, uuid.UUID]:
     pid = await _flat(s, db, house=house)
     await s.listings.save(OWNER, pid, TERMS)
-    state = await s.listings.publish(OWNER, pid, YES)
+    state = await s.listings.publish(OWNER, pid)
     assert state.listing is not None
     return pid, state.listing.id
 
@@ -345,7 +341,7 @@ async def test_moderator_blocks_one_listing(env: tuple[Services, FakeDb]) -> Non
         await s.listings.blocked(OWNER)
 
     await s.listings.unblock(ADMIN_TG, lid)
-    state = await s.listings.publish(OWNER, pid, PublishIn())
+    state = await s.listings.publish(OWNER, pid)
     assert state.listing is not None and state.listing.status is ListingStatus.ACTIVE
     actions = [a["action"] for a in db.audit]
     assert "listing.block" in actions and "listing.unblock" in actions

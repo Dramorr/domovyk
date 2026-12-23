@@ -24,6 +24,8 @@ export type Step = {
     /** Другорядна дія (напр. «Пропустити»): контурна кнопка. */
     secondary?: boolean;
     icon?: IconName;
+    /** Друга дія в тому ж рядку, ліворуч від головної. */
+    side?: { label: string; onClick: () => void };
   };
 };
 
@@ -126,15 +128,18 @@ export function Stepper({
           <div className="stepper-action">
             <MascotArt key={at} className={`peek ${PEEK[at % PEEK.length]}`} appear={false} />
             {action && (
-              <button
-                className={action.secondary ? "button outline" : "button"}
-                disabled={action.disabled}
-                onClick={action.onClick}
-              >
-                {action.icon && <Icon name={action.icon} size={20} />}
-                {action.label}
-                {!action.final && !action.disabled && <Icon name="chevron" size={20} />}
-              </button>
+              <div className="buttons">
+                {action.side && (
+                  <button className="button secondary" disabled={action.disabled} onClick={action.side.onClick}>
+                    {action.side.label}
+                  </button>
+                )}
+                <button className={action.secondary ? "button outline" : "button"} disabled={action.disabled} onClick={action.onClick}>
+                  {action.icon && <Icon name={action.icon} size={20} />}
+                  {action.label}
+                  {!action.final && !action.disabled && <Icon name="chevron" size={20} />}
+                </button>
+              </div>
             )}
           </div>
         </div>
