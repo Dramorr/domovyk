@@ -360,6 +360,20 @@ async def test_several_pay_methods(env: tuple[Services, FakeDb]) -> None:
     )
     secret = json.loads(db.cipher.decrypt(db.lease.offers[pid].pay_details_enc or ""))
     assert "card" not in secret and out.pay.methods == [PayMethod.IBAN]
+    # Рахунок ФОП — окремий спосіб зі своїм IBAN.
+    with pytest.raises(InvalidInput) as err:
+        await s.leases.save_rent_offer(
+            OWNER, pid, _offer(pay_method=PayMethod.FOP, pay_details=None)
+        )
+    assert err.value.details["field"] == "fop_iban"
+    out = await s.leases.save_rent_offer(
+        OWNER,
+        pid,
+        _offer(pay_method=PayMethod.FOP, pay_details=PayDetailsIn(fop_iban=IBAN)),
+    )
+    secret = json.loads(db.cipher.decrypt(db.lease.offers[pid].pay_details_enc or ""))
+    assert out.pay.masks == {"fop": "UA** **** 6001"}
+    assert secret["fop_iban"] == IBAN and "iban" not in secret
     # Лише готівка — жодних реквізитів.
     out = await s.leases.save_rent_offer(
         OWNER, pid, _offer(pay_method=PayMethod.CASH, pay_details=None)

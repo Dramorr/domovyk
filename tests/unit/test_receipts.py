@@ -260,4 +260,5 @@ def test_recipient_any_of_several_requisites() -> None:
     assert _recipient_ok(details, receipt(card="4111********1111"))
     assert _recipient_ok(details, receipt(to_iban=iban))
     assert not _recipient_ok(details, receipt(to_iban="UA903052992990004149123456789"))
+    assert _recipient_ok({"fop_iban": iban}, receipt(to_iban=iban))
     assert not _recipient_ok({"card": "4111111111111111"}, receipt(to_iban=iban))

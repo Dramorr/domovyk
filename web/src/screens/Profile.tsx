@@ -9,7 +9,7 @@ import { BirthDateInput } from "../birthDate";
 import { t } from "../i18n";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
-import { Avatar, Divider, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
+import { Field, Avatar, Divider, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
 
 const AVATAR_MAX_MB = 15; // як avatar_max_bytes на бекенді
 
@@ -182,8 +182,7 @@ export function Profile({
       {!personal && !error && <div className="skeleton" />}
       {personal && (
         <>
-          <label className="field">
-            {t("prof_legal_name")}
+          <Field label={t("prof_legal_name")}>
             <input
               className="input"
               value={form.legal_name}
@@ -192,7 +191,7 @@ export function Profile({
               placeholder={t("prof_legal_name_placeholder")}
               onChange={(e) => edit({ legal_name: e.target.value })}
             />
-          </label>
+          </Field>
           <p className="hint small">{t("prof_legal_name_hint")}</p>
           <div className="field">
             {t("prof_birth_date")}

@@ -8,7 +8,7 @@ import { Icon } from "../icons";
 import { FORM_SECTIONS, PROFILE_KEYS } from "../profileSpec";
 import { answered, AnswerRow, SectionQuestions, summary, type Values } from "./ProfileQuestions";
 import { numberOrNull, propertyError } from "./Properties";
-import { areaText, errorCode, errorField, errorText, formatAddress, roomsText, Screen, Sheet, SheetHead } from "../ui";
+import { Field, areaText, errorCode, errorField, errorText, formatAddress, roomsText, Screen, Sheet, SheetHead } from "../ui";
 
 function label(key: string): string {
   return t(key as TextKey);
@@ -71,24 +71,20 @@ function FlatSheet({ p, onSaved, onClose }: { p: Property; onSaved: (p: Property
         <>
           <SheetHead title={t("pf_flat_sheet")} onClose={close} />
           <div className="pair">
-            <label className="field">
-              {t("prp_rooms")}
+            <Field label={t("prp_rooms")}>
               <input className="input" type="number" min={0} max={30} value={form.rooms} onChange={(e) => setForm({ ...form, rooms: Number(e.target.value) })} />
-            </label>
-            <label className="field">
-              {t("prp_area")}
+            </Field>
+            <Field label={t("prp_area")}>
               <input className="input" inputMode="decimal" value={form.area} maxLength={7} onChange={(e) => setForm({ ...form, area: e.target.value })} />
-            </label>
+            </Field>
           </div>
           <div className="pair">
-            <label className="field">
-              {t("prp_floor")}
+            <Field label={t("prp_floor")}>
               <input className="input" inputMode="numeric" value={form.floor} maxLength={3} onChange={(e) => setForm({ ...form, floor: e.target.value })} />
-            </label>
-            <label className="field">
-              {t("prp_entrance")}
+            </Field>
+            <Field label={t("prp_entrance")}>
               <input className="input" value={form.entrance} maxLength={10} onChange={(e) => setForm({ ...form, entrance: e.target.value })} />
-            </label>
+            </Field>
           </div>
           {error && <p className="error">{error}</p>}
           <button type="button" className="button" disabled={busy} onClick={() => void save(close)}>

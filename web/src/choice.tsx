@@ -65,18 +65,20 @@ export function ManyOf<T extends Value>({
   values,
   options,
   label,
+  icon,
   onToggle,
 }: {
   name: string;
   values: readonly T[];
   options: readonly T[];
   label: (v: T) => string;
+  icon?: (v: T) => ReactNode;
   onToggle: (v: T) => void;
 }) {
   return (
     <div className="pq-options" role="group" aria-label={name}>
       {options.map((o) => (
-        <Option key={String(o)} kind="many" on={values.includes(o)} onClick={() => onToggle(o)}>
+        <Option key={String(o)} kind="many" on={values.includes(o)} icon={icon?.(o)} onClick={() => onToggle(o)}>
           {label(o)}
         </Option>
       ))}

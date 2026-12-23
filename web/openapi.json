@@ -4395,6 +4395,18 @@
             ],
             "title": "Card"
           },
+          "fop_iban": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fop Iban"
+          },
           "iban": {
             "anyOf": [
               {
@@ -4521,6 +4533,17 @@
             "title": "Charge Id",
             "type": "string"
           },
+          "fop_iban": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fop Iban"
+          },
           "house_number": {
             "title": "House Number",
             "type": "string"
@@ -4603,6 +4626,7 @@
         "enum": [
           "card",
           "iban",
+          "fop",
           "jar",
           "cash"
         ],

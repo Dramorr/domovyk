@@ -519,6 +519,11 @@ class LeasesService:
         given = {
             "card": normalize_card(d.card) if d.card and d.card.strip() else None,
             "iban": normalize_iban(d.iban) if d.iban and d.iban.strip() else None,
+            "fop_iban": (
+                normalize_iban(d.fop_iban, "fop_iban")
+                if d.fop_iban and d.fop_iban.strip()
+                else None
+            ),
             "jar_url": normalize_jar(d.jar_url) if d.jar_url and d.jar_url.strip() else None,
             "recipient_name": " ".join((d.recipient_name or "").split()) or None,
         }
@@ -528,6 +533,7 @@ class LeasesService:
         for method, key, field, mask in (
             (PayMethod.CARD, "card", "card", mask_card),
             (PayMethod.IBAN, "iban", "iban", mask_iban),
+            (PayMethod.FOP, "fop_iban", "fop_iban", mask_iban),
             (PayMethod.JAR, "jar_url", "jar_url", lambda _: "monobank"),
         ):
             if method not in methods:

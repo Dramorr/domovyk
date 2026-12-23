@@ -71,6 +71,7 @@ class PayInfo(BaseModel):
     methods: list[PayMethod] = Field(default_factory=list)
     card: str | None
     iban: str | None
+    fop_iban: str | None = None
     jar_url: str | None
     recipient: str | None
     street: str

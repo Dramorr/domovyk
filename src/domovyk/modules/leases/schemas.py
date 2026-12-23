@@ -136,6 +136,7 @@ class PayDetailsIn(BaseModel):
 
     card: str | None = Field(default=None, max_length=30)
     iban: str | None = Field(default=None, max_length=40)
+    fop_iban: str | None = Field(default=None, max_length=40)
     jar_url: str | None = Field(default=None, max_length=200)
     recipient_name: str | None = Field(default=None, max_length=120)
 

@@ -8,7 +8,7 @@ import { botLink } from "../config";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { downloadFile, openLink, type WebApp, confirm } from "../telegram";
-import { errorCode, errorText, formatDate, Mascot } from "../ui";
+import { Field, errorCode, errorText, formatDate, Mascot } from "../ui";
 
 const FRESH_SIGNED_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -75,8 +75,7 @@ function NameForm({
   const [name, setName] = useState(initial ?? "");
   return (
     <div className="field">
-      <label className="field">
-        {t("ct_name_label")}
+      <Field label={t("ct_name_label")}>
         <input
           className="input"
           value={name}
@@ -85,7 +84,7 @@ function NameForm({
           placeholder={t("ct_name_placeholder")}
           onChange={(e) => setName(e.target.value)}
         />
-      </label>
+      </Field>
       {fromDoc && <p className="hint small">{t("ct_name_hint_doc")}</p>}
       <button className="button secondary" disabled={busy || name.trim().split(/\s+/).length < 2} onClick={() => onSave(name)}>
         {t("ct_name_save")}

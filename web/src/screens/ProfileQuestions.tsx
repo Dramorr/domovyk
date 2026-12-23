@@ -416,7 +416,7 @@ function Summary({
   );
 }
 
-function EditSheet({
+export function EditSheet({
   spec,
   values,
   onChange,

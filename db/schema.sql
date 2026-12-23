@@ -58,7 +58,7 @@ CREATE TYPE contract_source     AS ENUM ('generated', 'uploaded_external');
 CREATE TYPE contract_status     AS ENUM ('draft', 'sent', 'partially_signed', 'signed', 'void');
 CREATE TYPE signature_check     AS ENUM ('not_checked', 'auto_ok', 'mismatch', 'manual_ok', 'invalid');
 
-CREATE TYPE pay_method          AS ENUM ('card', 'iban', 'jar', 'cash');
+CREATE TYPE pay_method          AS ENUM ('card', 'iban', 'fop', 'jar', 'cash');
 CREATE TYPE charge_status       AS ENUM ('upcoming', 'due', 'overdue', 'reported', 'paid', 'disputed', 'waived');
 CREATE TYPE payment_status      AS ENUM (
     'auto_accepted',         -- квитанція збіглась, йде вікно оскарження

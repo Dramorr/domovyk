@@ -6,7 +6,7 @@ import { api, type BlockedListing, type QueueItem, type SignatureCase, type Veri
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { SectionRow, StateLine, type Line } from "../sections";
-import {
+import { Field,
   areaText,
   errorCode,
   errorField,
@@ -184,10 +184,9 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
       {open && !rejecting && (
         <section className="card">
           <p className="hint">{t("mod_check_hint")}</p>
-          <label className="field">
-            {t("mod_owner_name")}
+          <Field label={t("mod_owner_name")}>
             <input className="input" value={ownerName} maxLength={300} onChange={(e) => setOwnerName(e.target.value)} />
-          </label>
+          </Field>
           <button
             className="button"
             disabled={busy || ownerName.trim().length < 3}
@@ -217,8 +216,7 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
               </button>
             ))}
           </div>
-          <label className="field">
-            {t("mod_reason_other")}
+          <Field label={t("mod_reason_other")}>
             <input
               className="input"
               value={otherReason}
@@ -226,7 +224,7 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
               placeholder={t("mod_reason_placeholder")}
               onChange={(e) => setOtherReason(e.target.value)}
             />
-          </label>
+          </Field>
           <button className="button" disabled={busy || otherReason.trim().length < 2} onClick={() => reject(otherReason)}>
             {t("mod_reject")}
           </button>
@@ -442,8 +440,7 @@ export function SignatureReview({ sid, onBack }: { sid: string; onBack: () => vo
               </button>
             ))}
           </div>
-          <label className="field">
-            {t("mod_reason_other")}
+          <Field label={t("mod_reason_other")}>
             <input
               className="input"
               value={otherReason}
@@ -451,7 +448,7 @@ export function SignatureReview({ sid, onBack }: { sid: string; onBack: () => vo
               placeholder={t("mod_reason_placeholder")}
               onChange={(e) => setOtherReason(e.target.value)}
             />
-          </label>
+          </Field>
           <button className="button" disabled={busy || otherReason.trim().length < 2} onClick={() => decide(false, otherReason)}>
             {t("mod_reject")}
           </button>

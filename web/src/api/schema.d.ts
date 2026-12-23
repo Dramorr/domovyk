@@ -3779,6 +3779,8 @@ export interface components {
         PayDetailsIn: {
             /** Card */
             card?: string | null;
+            /** Fop Iban */
+            fop_iban?: string | null;
             /** Iban */
             iban?: string | null;
             /** Jar Url */
@@ -3821,6 +3823,8 @@ export interface components {
              * Format: uuid
              */
             charge_id: string;
+            /** Fop Iban */
+            fop_iban?: string | null;
             /** House Number */
             house_number: string;
             /** Iban */
@@ -3846,7 +3850,7 @@ export interface components {
          * PayMethod
          * @enum {string}
          */
-        PayMethod: "card" | "iban" | "jar" | "cash";
+        PayMethod: "card" | "iban" | "fop" | "jar" | "cash";
         /** PaymentOut */
         PaymentOut: {
             /** Amount */

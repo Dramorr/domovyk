@@ -14,7 +14,7 @@ import { errorText, Screen } from "../ui";
 import { ApplicationRow, applicationState } from "./Applications";
 import type { Camera } from "./CityMap";
 import { PhotoImage } from "./Photos";
-import { addressText, counts, factsLine, FavoriteToggle, filterKey, loadFilter, rentText, ResultCard, SaveSearch } from "./Search";
+import { addressText, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, rentText, ResultCard, SaveSearch } from "./Search";
 
 const CityMap = lazy(() => import("./CityMap"));
 
@@ -32,7 +32,6 @@ export type ExploreNav = {
   onApplications: () => void;
   onFavorites: () => void;
   onSaved: () => void;
-  onFilter: () => void;
   /** Є завершені оренди — чип веде до них. */
   onPast?: () => void;
 };
@@ -45,7 +44,8 @@ let lastScroll = 0;
 let lastView: { key: string; camera: Camera | null; picked: ListingSummary[]; open: boolean } | null = null;
 
 export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreNav; onBack?: () => void }) {
-  const [filter] = useState(loadFilter);
+  const [filter, setFilter] = useState(loadFilter);
+  const [filtering, setFiltering] = useState(false);
   const key = filterKey(filter);
   const restored = lastView?.key === key ? lastView : null;
   const [data, setData] = useState<Session | null>(lastSession?.key === key ? lastSession : null);
@@ -59,6 +59,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
   const [error, setError] = useState<string | null>(null);
   const [peek, setPeek] = useState(170);
   const pickRun = useRef(0);
+  const searchRun = useRef(0);
 
   useEffect(() => {
     lastSession = data;
@@ -71,25 +72,32 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
   useEffect(() => holdVerticalSwipes(webApp), [webApp]);
 
   useEffect(() => {
+    const run = ++searchRun.current;
+    setError(null);
     Promise.all([api.search({ ...filter, offset: 0 }), api.searchMap({ ...filter, offset: 0 })])
-      .then(([page, pins]) =>
+      .then(([page, pins]) => {
+        if (run !== searchRun.current) return; // фільтр уже інший
         // Довантажені сторінки не викидаємо: людина могла повернутись із середини списку.
-        setData((d) => (d && d.items.length > page.items.length && d.page.total === page.total ? { ...d, pins } : { key, page, items: page.items, pins })),
-      )
-      .catch((e: unknown) => setError(errorText(e)));
-    api.myApplications().then(setApps).catch(() => undefined);
+        setData((d) => (d?.key === key && d.items.length > page.items.length && d.page.total === page.total ? { ...d, pins } : { key, page, items: page.items, pins }));
+      })
+      .catch((e: unknown) => run === searchRun.current && setError(errorText(e)));
     api
       .searchOptions(filter.city_code ?? undefined)
       .then(setOptions)
       .catch(() => undefined);
   }, [filter, key]);
+  useEffect(() => {
+    api.myApplications().then(setApps).catch(() => undefined);
+  }, []);
 
   async function more() {
     if (!data) return;
+    const run = searchRun.current;
     setBusy(true);
     setError(null);
     try {
       const page = await api.search({ ...filter, offset: data.items.length });
+      if (run !== searchRun.current) return;
       setData({ ...data, page, items: [...data.items, ...page.items] });
     } catch (e) {
       setError(errorText(e));
@@ -117,6 +125,15 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
     setPicked([]);
   }, []);
 
+  function applyFilter() {
+    setFiltering(false);
+    const next = loadFilter();
+    if (filterKey(next) === key) return;
+    clear();
+    lastScroll = 0;
+    setFilter(next);
+  }
+
   function change(x: ListingSummary) {
     const swap = (xs: ListingSummary[]) => xs.map((y) => (y.id === x.id ? { ...y, is_favorite: x.is_favorite } : y));
     setPicked(swap);
@@ -132,7 +149,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
   const expanded = open || mapFailed;
 
   const filterButton = (className: string) => (
-    <button type="button" className={className} onClick={nav.onFilter}>
+    <button type="button" className={className} onClick={() => setFiltering(true)}>
       <Icon name="filter" size={className === "chip" ? 16 : 20} />
       {t("src_filters")}
       {c.total > 0 && <span className="count">{c.total}</span>}
@@ -208,7 +225,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
           <Suspense fallback={null}>
             <CityMap
               pins={data?.pins ?? NO_PINS}
-              fitKey={key}
+              fitKey={data?.key ?? key}
               center={options?.lon != null && options.lat != null ? [options.lon, options.lat] : null}
               camera={camera}
               picked={picked.map((x) => x.id)}
@@ -224,6 +241,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
           </Suspense>
         )}
         {!expanded && filterButton("map-filter")}
+        {filtering && <FilterSheet onClose={applyFilter} />}
         <BottomSheet open={expanded} fixed={mapFailed} onOpen={setOpen} onDismiss={picked.length ? clear : undefined} onPeek={setPeek} small={small} full={full} />
       </div>
     </Screen>

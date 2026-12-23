@@ -191,6 +191,7 @@ class PaymentsService:
             methods=info.lease.pay.methods,
             card=details.get("card"),
             iban=details.get("iban"),
+            fop_iban=details.get("fop_iban"),
             jar_url=details.get("jar_url"),
             recipient=details.get("recipient_name"),
             street=info.lease.street,
@@ -796,8 +797,9 @@ def _recipient_ok(details: dict[str, str], p: ParsedReceipt) -> bool:
         name_ok = bool(holder and p.recipient_name and name_matches(holder, p.recipient_name))
         if card_matches(details["card"], p.recipient_card, name_ok):
             return True
-    if details.get("iban") and p.recipient_iban:
-        return iban_matches(details["iban"], p.recipient_iban)
+    if p.recipient_iban:
+        accounts = [details[key] for key in ("iban", "fop_iban") if details.get(key)]
+        return any(iban_matches(iban, p.recipient_iban) for iban in accounts)
     return False  # банка monobank: отримувача з квитанції не звірити — вручну
 
 
