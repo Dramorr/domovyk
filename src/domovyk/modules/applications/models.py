@@ -38,6 +38,8 @@ class ApplicationRow(Base):
     )
     showing_tenant_answer: Mapped[str | None] = mapped_column(Text)
     showing_landlord_answer: Mapped[str | None] = mapped_column(Text)
+    # Орендар пропонує свій час показу; власник приймає або відхиляє.
+    proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     contacts_revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Власник відкрив картку заявки; None — «не переглянуто».
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

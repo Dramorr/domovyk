@@ -1,7 +1,7 @@
 // Заявки (M6, BOT_FLOWS §5–6, FR-APP-1..3, 6, 7). До схвалення сторони бачать одна одну
 // (ім'я, вік, з якого часу на Домовику), але не контакти й не точну адресу (правило 9).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiFailure, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
 import { t, type TextKey } from "../i18n";
@@ -11,6 +11,7 @@ import { Field, Avatar, EmptyState, errorCode, errorText, formatDate, formatDate
 import { Facade } from "../facade";
 import { Rows, SectionRow, StateLine, type Line, type Tone } from "../sections";
 import { PhotoImage } from "./Photos";
+import { formatSlot } from "./ShowingDays";
 import { ApplicationShowing } from "./Showings";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
@@ -29,8 +30,9 @@ const TONE: Record<Application["status"], Tone> = {
 
 /** Стан заявки словом. Поки власник не відкрив: орендарю — «Не переглянуто», власнику — «Нова».
  *  «Треба діяти» — лише власнику: орендар чекає. */
-export function applicationState(item: Pick<Application, "status" | "viewed" | "my_role">): Line {
+export function applicationState(item: Pick<Application, "status" | "viewed" | "my_role" | "proposed_at">): Line {
   const tenant = item.my_role === "tenant";
+  if (item.proposed_at && !tenant) return { text: k("ap_proposes", { when: formatSlot(item.proposed_at) }), tone: "action" };
   if (item.status === "pending") {
     const key = item.viewed ? "ap_status_pending" : tenant ? "ap_status_unseen" : "ap_status_new";
     return { text: k(key), tone: tenant ? "quiet" : "action" };
@@ -197,14 +199,23 @@ export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen:
 }
 
 /** Заявки на оголошення квартири (екран «Заявки й покази»). */
-export function IncomingApplications({ propertyId, onOpen }: { propertyId: string; onOpen: (id: string) => void }) {
+export function IncomingApplications({
+  propertyId,
+  version,
+  onOpen,
+}: {
+  propertyId: string;
+  /** Змінилось — перечитати список (відповіли на пропозицію часу в календарі). */
+  version: number;
+  onOpen: (id: string) => void;
+}) {
   const [items, setItems] = useState<Application[] | null>(null);
   useEffect(() => {
     api
       .incomingApplications(propertyId)
       .then(setItems)
       .catch(() => setItems([]));
-  }, [propertyId]);
+  }, [propertyId, version]);
   if (!items) return <div className="skeleton" />;
   if (items.length === 0) return <p className="hint">{t("ap_incoming_empty")}</p>;
   return (
@@ -244,12 +255,13 @@ export function ApplicationScreen({
   const [error, setError] = useState<string | null>(null);
   const [declining, setDeclining] = useState(false);
 
-  useEffect(() => {
+  const reload = useCallback(() => {
     api
       .application(id)
       .then(setCard)
       .catch((e: unknown) => setError(errorText(e)));
   }, [id]);
+  useEffect(reload, [reload]);
 
   async function run(action: () => Promise<ApplicationCard>) {
     setBusy(true);
@@ -270,15 +282,17 @@ export function ApplicationScreen({
 
   const landlord = card.my_role === "landlord";
   // Орендарю після схвалення пояснення не треба: адреса, телефон і час показу — одразу нижче.
+  // Пропозиція часу — з кнопками в блоці «Показ»: зверху її не повторюємо.
+  const offered = landlord && !!card.proposed_at;
   const statusHint =
-    !landlord && card.status === "approved"
+    offered || (!landlord && card.status === "approved")
       ? null
       : k(`ap_hint_${card.my_role}_${card.status}`, {
           date: formatDateTime(card.expires_at),
           reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "",
         });
   const c = card.contacts;
-  const state = applicationState(card);
+  const state = applicationState({ ...card, proposed_at: null });
   const { other, listing } = card;
   const price = k("ls_rent_month", { rent: money(listing.price_amount) });
   const street = shortStreet(listing.street);
@@ -320,7 +334,7 @@ export function ApplicationScreen({
         </div>
       )}
       {card.can_create_lease && (
-        <button className="button" disabled={busy} onClick={() => onCreateLease(card)}>
+        <button className={offered ? "button secondary" : "button"} disabled={busy} onClick={() => onCreateLease(card)}>
           <Icon name="key" size={20} />
           {t("ap_create_lease")}
         </button>
@@ -332,7 +346,7 @@ export function ApplicationScreen({
         </button>
       )}
 
-      <ApplicationShowing card={card} webApp={webApp} onCard={setCard} onShowings={() => onShowings(listing.property_id)} />
+      <ApplicationShowing card={card} webApp={webApp} onCard={setCard} onReload={reload} onShowings={() => onShowings(listing.property_id)} />
 
       <Rows>
         {c?.phone && (

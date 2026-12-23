@@ -11,11 +11,22 @@ from domovyk.container import Services
 from domovyk.core.clock import FixedClock
 from domovyk.core.errors import Conflict, InvalidInput, NotFound, PermissionDenied
 from domovyk.domain.applications import ApplicationStatus
-from domovyk.domain.showings import ShowingAnswer, SlotRules, clean_slot, resolve_showing
+from domovyk.domain.showings import (
+    ShowingAnswer,
+    SlotRules,
+    clean_slot,
+    resolve_showing,
+    showing_hours,
+)
 from domovyk.interfaces.telegram.notifications import make_renderer
-from domovyk.modules.applications.schemas import ApplicationIn, ShowingAnswerIn, ShowingIn
+from domovyk.modules.applications.schemas import (
+    ApplicationIn,
+    ProposalAnswerIn,
+    ShowingAnswerIn,
+    ShowingIn,
+)
 from domovyk.modules.notifications.service import PendingNotification
-from domovyk.modules.showings.schemas import SlotIn
+from domovyk.modules.showings.schemas import GroupIn, SlotIn
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_applications import OTHER, OWNER, TENANT, _listing, _uid
 
@@ -57,12 +68,10 @@ async def _approved(
     return prop_id, apps
 
 
-async def _slot(s: Services, prop_id: uuid.UUID, at: time = time(11, 0), cap: int = 1) -> uuid.UUID:
+async def _slot(s: Services, prop_id: uuid.UUID, at: time = time(11, 0)) -> uuid.UUID:
     board = await s.applications.board(OWNER, prop_id)
     before = {x.id for x in board.slots}
-    await s.showings.create(
-        OWNER, prop_id, SlotIn(day=TOMORROW, start=at, minutes=30, capacity=cap)
-    )
+    await s.showings.create(OWNER, prop_id, SlotIn(day=TOMORROW, start=at))
     after = await s.applications.board(OWNER, prop_id)
     return next(x.id for x in after.slots if x.id not in before)
 
@@ -72,17 +81,21 @@ async def _slot(s: Services, prop_id: uuid.UUID, at: time = time(11, 0), cap: in
 
 def test_clean_slot_is_kyiv_time() -> None:
     now = datetime(2026, 11, 18, 10, tzinfo=UTC)
-    starts, ends, cap = clean_slot(TOMORROW, time(11, 0), 30, 3, now, SlotRules())
+    starts = clean_slot(TOMORROW, time(11, 0), now, SlotRules())
     assert starts == datetime(2026, 11, 19, 9, tzinfo=UTC)  # 11:00 за Києвом взимку = 09:00 UTC
-    assert ends - starts == timedelta(minutes=30) and cap == 3
     with pytest.raises(InvalidInput):  # раніше, ніж за годину
-        clean_slot(date(2026, 11, 18), time(12, 30), 30, 1, now, SlotRules())
+        clean_slot(date(2026, 11, 18), time(12, 30), now, SlotRules())
     with pytest.raises(InvalidInput):  # далі, ніж на 60 днів
-        clean_slot(date(2027, 3, 1), time(11, 0), 30, 1, now, SlotRules())
-    with pytest.raises(InvalidInput):
-        clean_slot(TOMORROW, time(11, 0), 5, 1, now, SlotRules())
-    with pytest.raises(InvalidInput):
-        clean_slot(TOMORROW, time(11, 0), 30, 21, now, SlotRules())
+        clean_slot(date(2027, 3, 1), time(11, 0), now, SlotRules())
+    for odd in (time(11, 15), time(7, 30), time(21, 30)):  # не по пів години або поза днем
+        with pytest.raises(InvalidInput):
+            clean_slot(TOMORROW, odd, now, SlotRules())
+
+
+def test_showing_hours() -> None:
+    hours = showing_hours(SlotRules())
+    assert (hours[0], hours[1], hours[-1]) == (time(8, 0), time(8, 30), time(21, 0))
+    assert len(hours) == 27
 
 
 def test_resolve_showing() -> None:
@@ -105,17 +118,17 @@ async def test_owner_adds_slots(env: tuple[Services, FakeDb]) -> None:
     slot = await _slot(s, prop_id)
     board = await s.applications.board(OWNER, prop_id)
     assert board.can_add and [x.id for x in board.slots] == [slot] and board.slots[0].booked == []
-    with pytest.raises(InvalidInput):  # перетинається з наявним
-        await s.showings.create(
-            OWNER, prop_id, SlotIn(day=TOMORROW, start=time(11, 15), minutes=30)
-        )
+    assert board.hours[0] == "08:00" and board.group is False
+    # Другий тап по тій самій годині нічого не додає.
+    await s.showings.create(OWNER, prop_id, SlotIn(day=TOMORROW, start=time(11, 0)))
+    assert len((await s.applications.board(OWNER, prop_id)).slots) == 1
     with pytest.raises(NotFound):  # чужий об'єкт
         await s.showings.create(TENANT, prop_id, SlotIn(day=TOMORROW, start=time(15, 0)))
     with pytest.raises(NotFound):  # скасувати чужий слот
         await s.showings.cancel(TENANT, slot)
 
 
-async def test_book_needs_approval_and_respects_capacity(
+async def test_book_needs_approval_and_one_person_per_hour(
     env: tuple[Services, FakeDb],
 ) -> None:
     s, db = env
@@ -126,12 +139,12 @@ async def test_book_needs_approval_and_respects_capacity(
 
     with pytest.raises(Conflict):  # до схвалення записатись не можна
         await s.applications.book(TENANT, first.id, ShowingIn(slot_id=slot))
-    assert await s.applications.slots(TENANT, first.id) == []
+    assert (await s.applications.calendar(TENANT, first.id)).slots == []
 
     await s.applications.approve(OWNER, first.id)
     await s.applications.approve(OWNER, second.id)
-    choices = await s.applications.slots(TENANT, first.id)
-    assert [c.id for c in choices] == [slot] and choices[0].free == 1
+    choices = (await s.applications.calendar(TENANT, first.id)).slots
+    assert [c.id for c in choices] == [slot] and choices[0].free
     with pytest.raises(PermissionDenied):  # час обирає орендар
         await s.applications.book(OWNER, first.id, ShowingIn(slot_id=slot))
 
@@ -141,7 +154,9 @@ async def test_book_needs_approval_and_respects_capacity(
     assert card.can_cancel_showing and card.can_book and not card.showing.can_answer
     assert "showing_booked" in _events(db, await _uid(s, OWNER))
 
-    assert await s.applications.slots(OTHER, second.id) == []  # місце одне — зайняте
+    mine = (await s.applications.calendar(TENANT, first.id)).slots[0]
+    theirs = (await s.applications.calendar(OTHER, second.id)).slots[0]
+    assert mine.mine and not theirs.free and not theirs.mine
     with pytest.raises(Conflict):
         await s.applications.book(OTHER, second.id, ShowingIn(slot_id=slot))
 
@@ -152,12 +167,95 @@ async def test_book_needs_approval_and_respects_capacity(
 async def test_group_showing(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     prop_id, apps = await _approved(s, db, tenants=(TENANT, OTHER))
-    slot = await _slot(s, prop_id, cap=2)
+    slot = await _slot(s, prop_id)
     await s.applications.book(TENANT, apps[0], ShowingIn(slot_id=slot))
-    card = await s.applications.book(OTHER, apps[1], ShowingIn(slot_id=slot))
-    assert card.showing is not None and card.showing.group
+    with pytest.raises(Conflict):
+        await s.applications.book(OTHER, apps[1], ShowingIn(slot_id=slot))
+    with pytest.raises(NotFound):  # чужа квартира
+        await s.showings.set_group(TENANT, prop_id, GroupIn(group=True))
+    await s.showings.set_group(OWNER, prop_id, GroupIn(group=True))
+    await s.applications.book(OTHER, apps[1], ShowingIn(slot_id=slot))
+    # Вимкнув — записані лишаються.
+    await s.showings.set_group(OWNER, prop_id, GroupIn(group=False))
     board = await s.applications.board(OWNER, prop_id)
-    assert len(board.slots[0].booked) == 2
+    assert len(board.slots[0].booked) == 2 and not board.group
+
+
+async def test_proposal_accepted(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    prop_id, (app,) = await _approved(s, db)
+    at = datetime(2026, 11, 19, 16, 30, tzinfo=UTC)  # 18:30 за Києвом
+    with pytest.raises(PermissionDenied):  # пропонує орендар
+        await s.applications.propose(OWNER, app, SlotIn(day=TOMORROW, start=time(18, 30)))
+    card = await s.applications.propose(TENANT, app, SlotIn(day=TOMORROW, start=time(18, 30)))
+    assert card.proposed_at == at and card.status is ApplicationStatus.APPROVED
+    assert "showing_proposed" in _events(db, await _uid(s, OWNER))
+    board = await s.applications.board(OWNER, prop_id)
+    assert board.slots == [] and [(p.display_name, p.starts_at) for p in board.proposals] == [
+        ("Андрій", at)
+    ]
+    assert (await s.overview.property(OWNER, prop_id)).showing_proposals == 1
+
+    with pytest.raises(PermissionDenied):  # сам собі не погодиш
+        await s.applications.accept_proposal(TENANT, app, ProposalAnswerIn(starts_at=at))
+    # Орендар передумав, поки власник дивився на старий час.
+    await s.applications.propose(TENANT, app, SlotIn(day=TOMORROW, start=time(19, 0)))
+    with pytest.raises(Conflict):
+        await s.applications.accept_proposal(OWNER, app, ProposalAnswerIn(starts_at=at))
+    later = at + timedelta(minutes=30)
+    done = await s.applications.accept_proposal(OWNER, app, ProposalAnswerIn(starts_at=later))
+    assert done.status is ApplicationStatus.SHOWING_SCHEDULED and done.proposed_at is None
+    assert done.showing is not None and done.showing.starts_at == later
+    assert "proposal_accepted" in _events(db, await _uid(s, TENANT))
+    board = await s.applications.board(OWNER, prop_id)
+    assert [len(x.booked) for x in board.slots] == [1] and board.proposals == []
+
+
+async def test_proposal_declined_withdrawn_and_past(
+    env: tuple[Services, FakeDb], clock: FixedClock
+) -> None:
+    s, db = env
+    prop_id, (app,) = await _approved(s, db)
+    at = datetime(2026, 11, 19, 9, tzinfo=UTC)
+    data = SlotIn(day=TOMORROW, start=time(11, 0))
+    await s.applications.propose(TENANT, app, data)
+    card = await s.applications.decline_proposal(OWNER, app, ProposalAnswerIn(starts_at=at))
+    assert card.proposed_at is None and card.status is ApplicationStatus.APPROVED
+    assert "proposal_declined" in _events(db, await _uid(s, TENANT))
+
+    await s.applications.propose(TENANT, app, data)
+    assert (await s.applications.withdraw_proposal(TENANT, app)).proposed_at is None
+
+    await s.applications.propose(TENANT, app, data)
+    clock.advance(timedelta(days=1))  # час минув, власник не відповів
+    assert (await s.applications.card(TENANT, app)).proposed_at is None
+    assert (await s.applications.board(OWNER, prop_id)).proposals == []
+    with pytest.raises(Conflict):
+        await s.applications.accept_proposal(OWNER, app, ProposalAnswerIn(starts_at=at))
+
+
+async def test_proposal_on_open_and_busy_hour(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    prop_id, apps = await _approved(s, db, tenants=(TENANT, OTHER))
+    await _slot(s, prop_id)
+    data = SlotIn(day=TOMORROW, start=time(11, 0))
+    booked = await s.applications.propose(TENANT, apps[0], data)  # година відкрита — одразу запис
+    assert booked.status is ApplicationStatus.SHOWING_SCHEDULED and booked.proposed_at is None
+    with pytest.raises(Conflict):  # зайнята
+        await s.applications.propose(OTHER, apps[1], data)
+    # Двоє просять одну годину: другого вже не прийняти, його пропозиція лишається.
+    evening = SlotIn(day=TOMORROW, start=time(18, 0))
+    at = datetime(2026, 11, 19, 16, tzinfo=UTC)
+    for tg, app in zip((TENANT, OTHER), apps, strict=True):
+        await s.applications.propose(tg, app, evening)
+    moved = await s.applications.accept_proposal(OWNER, apps[0], ProposalAnswerIn(starts_at=at))
+    assert moved.showing is not None and moved.showing.starts_at == at  # запис переїхав
+    with pytest.raises(Conflict):
+        await s.applications.accept_proposal(OWNER, apps[1], ProposalAnswerIn(starts_at=at))
+    assert (await s.applications.card(OTHER, apps[1])).proposed_at == at
+    # Заявку закрито — пропозиції теж немає.
+    assert (await s.applications.withdraw(OTHER, apps[1])).proposed_at is None
+    assert db.application.apps[apps[1]].proposed_at is None
 
 
 async def test_cancel_and_rebook(env: tuple[Services, FakeDb]) -> None:
@@ -177,7 +275,7 @@ async def test_cancel_and_rebook(env: tuple[Services, FakeDb]) -> None:
 async def test_reminder_check_and_result(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
     s, db = env
     prop_id, (app,) = await _approved(s, db)
-    slot = await _slot(s, prop_id)  # завтра 09:00–09:30 UTC
+    slot = await _slot(s, prop_id)  # завтра 09:00 UTC
     await s.applications.book(TENANT, app, ShowingIn(slot_id=slot))
     tenant, owner = await _uid(s, TENANT), await _uid(s, OWNER)
 
@@ -191,7 +289,9 @@ async def test_reminder_check_and_result(env: tuple[Services, FakeDb], clock: Fi
     with pytest.raises(Conflict):  # показ ще не почався
         await s.applications.answer_showing(TENANT, app, ShowingAnswerIn(answer=ShowingAnswer.DONE))
 
-    clock.advance(timedelta(hours=3))  # кінець + 1 год минув
+    clock.advance(timedelta(hours=3))  # 1,5 год від початку — питати рано
+    assert (await s.applications.showings_tick())["checks"] == 0
+    clock.advance(timedelta(minutes=30))  # минуло 2 год
     assert (await s.applications.showings_tick())["checks"] == 2
     assert "showing_check" in _events(db, tenant) and "showing_check" in _events(db, owner)
 
@@ -229,7 +329,8 @@ async def test_deadline_settles_with_what_we_have(
 ) -> None:
     s, db = env
     prop_id, apps = await _approved(s, db, tenants=(TENANT, OTHER))
-    slot = await _slot(s, prop_id, cap=2)
+    slot = await _slot(s, prop_id)
+    await s.showings.set_group(OWNER, prop_id, GroupIn(group=True))
     for tg, app in zip((TENANT, OTHER), apps, strict=True):
         await s.applications.book(tg, app, ShowingIn(slot_id=slot))
     clock.advance(timedelta(hours=24))

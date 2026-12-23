@@ -22,21 +22,25 @@ export function SectionRow({
   label,
   line,
   mark,
+  call,
   onClick,
 }: {
   icon: IconName | ReactElement;
   label: string;
   line?: Line | null;
   mark?: number | boolean;
+  /** Чекає відповіді людини («3 нові заявки»): рядок залито кольором смуги на всю ширину екрана. */
+  call?: string | null;
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="sec-row" onClick={onClick}>
+    <button type="button" className={`sec-row${call ? " call" : ""}`} onClick={onClick}>
       {typeof icon === "string" ? <Icon name={icon} size={22} /> : icon}
       <span className="sec-body">
         <span className="sec-label">{label}</span>
         {line && <span className={`sec-line tone-${line.tone ?? "quiet"}`}>{line.text}</span>}
       </span>
+      {call && <span className="sec-call">{call}</span>}
       {typeof mark === "number" && mark > 0 ? (
         <span className="sec-count" aria-label={t("sec_new_n", { n: String(mark) })}>
           {mark > 99 ? "99+" : mark}
@@ -73,24 +77,21 @@ export function StateLine({ text, tone = "quiet", children }: { text: string; to
   );
 }
 
-/** Смуга на всю ширину екрана: те, що має строк (оплата, відповідь на заявки). */
+/** Смуга оплати на всю ширину екрана: строк дрібно, сума великим. */
 export function Strip({
   title,
   sub,
-  lead = "title",
   bad = false,
   button,
 }: {
   title: string;
   sub: string;
-  /** Що великим: назва (заявки) чи другий рядок (сума оплати). */
-  lead?: "title" | "sub";
   bad?: boolean;
   /** Немає кнопки — дії від людини зараз не треба (оплата на підтвердженні). */
   button?: { label: string; onClick: () => void };
 }) {
   return (
-    <section className={`strip lead-${lead}${bad ? " bad" : ""}${button ? "" : " calm"}`}>
+    <section className={`strip${bad ? " bad" : ""}${button ? "" : " calm"}`}>
       <div>
         <h2>{title}</h2>
         <p>{sub}</p>

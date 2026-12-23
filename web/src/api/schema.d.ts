@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{application_id}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Showing Calendar */
+        get: operations["showing_calendar_api_v1_applications__application_id__calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/applications/{application_id}/decline": {
         parameters: {
             query?: never;
@@ -135,6 +152,58 @@ export interface paths {
         put?: never;
         /** Post Application Message */
         post: operations["post_application_message_api_v1_applications__application_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose Showing */
+        post: operations["propose_showing_api_v1_applications__application_id__proposal_post"];
+        /** Withdraw Proposal */
+        delete: operations["withdraw_proposal_api_v1_applications__application_id__proposal_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/proposal/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Proposal */
+        post: operations["accept_proposal_api_v1_applications__application_id__proposal_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/proposal/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline Proposal */
+        post: operations["decline_proposal_api_v1_applications__application_id__proposal_decline_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -203,23 +272,6 @@ export interface paths {
         put?: never;
         /** Cancel Showing */
         post: operations["cancel_showing_api_v1_applications__application_id__showing_cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/applications/{application_id}/slots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Application Slots */
-        get: operations["application_slots_api_v1_applications__application_id__slots_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1909,6 +1961,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/properties/{property_id}/showings/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Group Showings */
+        put: operations["set_group_showings_api_v1_properties__property_id__showings_group_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/readings/{reading_id}": {
         parameters: {
             query?: never;
@@ -2291,6 +2360,8 @@ export interface components {
              */
             my_role: "tenant" | "landlord";
             other: components["schemas"]["PartyProfile"];
+            /** Proposed At */
+            proposed_at?: string | null;
             showing?: components["schemas"]["ShowingOut"] | null;
             status: components["schemas"]["ApplicationStatus"];
             /** Unread */
@@ -2337,6 +2408,8 @@ export interface components {
              */
             my_role: "tenant" | "landlord";
             other: components["schemas"]["PartyProfile"];
+            /** Proposed At */
+            proposed_at?: string | null;
             showing?: components["schemas"]["ShowingOut"] | null;
             status: components["schemas"]["ApplicationStatus"];
             /** Unread */
@@ -2412,13 +2485,6 @@ export interface components {
         BoardSlot: {
             /** Booked */
             booked: components["schemas"]["BookingOut"][];
-            /** Capacity */
-            capacity: number;
-            /**
-             * Ends At
-             * Format: date-time
-             */
-            ends_at: string;
             /**
              * Id
              * Format: uuid
@@ -2798,6 +2864,14 @@ export interface components {
          * @enum {string}
          */
         Furnishing: "none" | "partial" | "full";
+        /**
+         * GroupIn
+         * @description Чи приймає власник кількох людей одразу.
+         */
+        GroupIn: {
+            /** Group */
+            group: boolean;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3029,7 +3103,7 @@ export interface components {
              * Format: uuid
              */
             property_id: string;
-            proposal: components["schemas"]["ProposalOut"] | null;
+            proposal: components["schemas"]["domovyk__modules__leases__schemas__ProposalOut"] | null;
             /** Rent Amount */
             rent_amount: number;
             /** Rent Due Day */
@@ -4187,6 +4261,11 @@ export interface components {
              * Format: uuid
              */
             property_id: string;
+            /**
+             * Showing Proposals
+             * @default 0
+             */
+            showing_proposals: number;
             stage: components["schemas"]["Stage"];
         };
         /**
@@ -4202,6 +4281,17 @@ export interface components {
             floor?: number | null;
             /** Rooms */
             rooms: number;
+        };
+        /**
+         * ProposalAnswerIn
+         * @description Відповідь власника на запропонований час: саме той, який він бачив.
+         */
+        ProposalAnswerIn: {
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
         };
         /**
          * ProposalIn
@@ -4222,38 +4312,6 @@ export interface components {
              */
             start_date: string;
             terms?: components["schemas"]["LeaseTerms"];
-        };
-        /** ProposalOut */
-        ProposalOut: {
-            /**
-             * By
-             * @enum {string}
-             */
-            by: "landlord" | "responsible" | "co_tenant";
-            /** Deposit Amount */
-            deposit_amount: number | null;
-            /**
-             * End Date
-             * Format: date
-             */
-            end_date: string;
-            /** Months */
-            months: number;
-            /**
-             * Proposed At
-             * Format: date-time
-             */
-            proposed_at: string;
-            /** Rent Amount */
-            rent_amount: number;
-            /** Rent Due Day */
-            rent_due_day: number;
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-            terms: components["schemas"]["LeaseTerms"];
         };
         /** ProviderOut */
         ProviderOut: {
@@ -4614,6 +4672,20 @@ export interface components {
             answer: components["schemas"]["ShowingAnswer"];
         };
         /**
+         * ShowingCalendar
+         * @description Календар показів очима орендаря.
+         */
+        ShowingCalendar: {
+            /** Horizon Days */
+            horizon_days: number;
+            /** Hours */
+            hours: string[];
+            /** Lead Minutes */
+            lead_minutes: number;
+            /** Slots */
+            slots: components["schemas"]["SlotChoice"][];
+        };
+        /**
          * ShowingIn
          * @description Записатись на слот показу (FR-APP-4).
          */
@@ -4631,13 +4703,6 @@ export interface components {
         ShowingOut: {
             /** Can Answer */
             can_answer: boolean;
-            /**
-             * Ends At
-             * Format: date-time
-             */
-            ends_at: string;
-            /** Group */
-            group: boolean;
             my_answer: components["schemas"]["ShowingAnswer"] | null;
             /**
              * Slot Id
@@ -4652,13 +4717,23 @@ export interface components {
         };
         /**
          * ShowingsBoard
-         * @description Покази оголошення (власнику): майбутні слоти й записані.
+         * @description Календар показів власника: відкриті години, записані й пропозиції.
          */
         ShowingsBoard: {
             /** Can Add */
             can_add: boolean;
+            /** Group */
+            group: boolean;
+            /** Horizon Days */
+            horizon_days: number;
+            /** Hours */
+            hours: string[];
+            /** Lead Minutes */
+            lead_minutes: number;
             /** Listing Id */
             listing_id: string | null;
+            /** Proposals */
+            proposals: components["schemas"]["domovyk__modules__applications__schemas__ProposalOut"][];
             /** Slots */
             slots: components["schemas"]["BoardSlot"][];
         };
@@ -4757,18 +4832,11 @@ export interface components {
         };
         /**
          * SlotChoice
-         * @description Вільний час для запису (орендарю).
+         * @description Відкрита година в календарі орендаря. Зайнята — без імені того, хто записався.
          */
         SlotChoice: {
-            /** Capacity */
-            capacity: number;
-            /**
-             * Ends At
-             * Format: date-time
-             */
-            ends_at: string;
             /** Free */
-            free: number;
+            free: boolean;
             /**
              * Id
              * Format: uuid
@@ -4784,24 +4852,14 @@ export interface components {
         };
         /**
          * SlotIn
-         * @description Новий слот: день і час за Києвом, тривалість у хвилинах, місткість (FR-APP-4).
+         * @description Година показу за Києвом: власник відкриває її, орендар пропонує (FR-APP-4).
          */
         SlotIn: {
-            /**
-             * Capacity
-             * @default 1
-             */
-            capacity: number;
             /**
              * Day
              * Format: date
              */
             day: string;
-            /**
-             * Minutes
-             * @default 30
-             */
-            minutes: number;
             /**
              * Start
              * Format: time
@@ -5095,6 +5153,56 @@ export interface components {
          * @enum {string}
          */
         WindowsView: "yard" | "street" | "both";
+        /**
+         * ProposalOut
+         * @description Орендар пропонує свій час показу.
+         */
+        domovyk__modules__applications__schemas__ProposalOut: {
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /** ProposalOut */
+        domovyk__modules__leases__schemas__ProposalOut: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "landlord" | "responsible" | "co_tenant";
+            /** Deposit Amount */
+            deposit_amount: number | null;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Months */
+            months: number;
+            /**
+             * Proposed At
+             * Format: date-time
+             */
+            proposed_at: string;
+            /** Rent Amount */
+            rent_amount: number;
+            /** Rent Due Day */
+            rent_due_day: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            terms: components["schemas"]["LeaseTerms"];
+        };
     };
     responses: never;
     parameters: never;
@@ -5268,6 +5376,39 @@ export interface operations {
             };
         };
     };
+    showing_calendar_api_v1_applications__application_id__calendar_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowingCalendar"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     decline_application_api_v1_applications__application_id__decline_post: {
         parameters: {
             query?: never;
@@ -5415,6 +5556,150 @@ export interface operations {
             };
         };
     };
+    propose_showing_api_v1_applications__application_id__proposal_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_proposal_api_v1_applications__application_id__proposal_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_proposal_api_v1_applications__application_id__proposal_accept_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_proposal_api_v1_applications__application_id__proposal_decline_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     mark_application_read_api_v1_applications__application_id__read_post: {
         parameters: {
             query?: never;
@@ -5544,39 +5829,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationCard"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    application_slots_api_v1_applications__application_id__slots_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                application_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SlotChoice"][];
                 };
             };
             /** @description Validation Error */
@@ -9601,6 +9853,43 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowingsBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_group_showings_api_v1_properties__property_id__showings_group_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

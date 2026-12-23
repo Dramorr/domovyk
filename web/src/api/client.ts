@@ -64,7 +64,7 @@ export type SavedSearch = S["SavedSearchOut"];
 export type Application = S["ApplicationOut"];
 export type ApplicationCard = S["ApplicationCard"];
 export type ShowingsBoard = S["ShowingsBoard"];
-export type SlotChoice = S["SlotChoice"];
+export type ShowingCalendar = S["ShowingCalendar"];
 export type ShowingAnswer = S["ShowingAnswer"];
 export type DeclineReason = S["DeclineReason"];
 export type NotificationFeed = S["FeedOut"];
@@ -410,7 +410,13 @@ export const api = {
   addSlot: (propertyId: string, body: S["SlotIn"]) =>
     request<ShowingsBoard>("POST", `/api/v1/properties/${encodeURIComponent(propertyId)}/showings`, body),
   cancelSlot: (slotId: string) => request<void>("POST", `/api/v1/showings/${encodeURIComponent(slotId)}/cancel`),
-  applicationSlots: (id: string) => request<SlotChoice[]>("GET", `${a(id)}/slots`),
+  setGroupShowings: (propertyId: string, group: boolean) =>
+    request<ShowingsBoard>("PUT", `/api/v1/properties/${encodeURIComponent(propertyId)}/showings/group`, { group }),
+  showingCalendar: (id: string) => request<ShowingCalendar>("GET", `${a(id)}/calendar`),
+  proposeShowing: (id: string, body: S["SlotIn"]) => request<ApplicationCard>("POST", `${a(id)}/proposal`, body),
+  withdrawProposal: (id: string) => request<ApplicationCard>("DELETE", `${a(id)}/proposal`),
+  answerProposal: (id: string, startsAt: string, accept: boolean) =>
+    request<ApplicationCard>("POST", `${a(id)}/proposal/${accept ? "accept" : "decline"}`, { starts_at: startsAt }),
   bookShowing: (id: string, slotId: string) => request<ApplicationCard>("POST", `${a(id)}/showing`, { slot_id: slotId }),
   cancelShowing: (id: string) => request<ApplicationCard>("POST", `${a(id)}/showing/cancel`),
   answerShowing: (id: string, answer: ShowingAnswer) =>

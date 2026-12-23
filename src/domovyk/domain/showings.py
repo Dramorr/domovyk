@@ -1,7 +1,7 @@
 """Доменні правила показів (FR-APP-4, FR-APP-5). Чиста логіка без I/O.
 
-Власник додає слоти: час і місткість (більше одного — груповий показ). Схвалений орендар
-записується на слот. Після показу обидві сторони кажуть, чи він відбувся.
+Власник відкриває години для показів. Схвалений орендар записується на вільну або пропонує
+свою. Тривалості немає: важить лише початок. Після показу обидві сторони кажуть, чи він відбувся.
 """
 
 from __future__ import annotations
@@ -31,26 +31,28 @@ class ShowingAnswer(StrEnum):
 class SlotRules:
     min_lead_minutes: int = 60  # не раніше, ніж за годину від «зараз»
     horizon_days: int = 60  # не далі, ніж на два місяці вперед
-    min_minutes: int = 15
-    max_minutes: int = 240
-    max_capacity: int = 20  # як CHECK у БД
+    step_minutes: int = 30
+    first: time = time(8, 0)
+    last: time = time(21, 0)
 
 
-def clean_slot(
-    day: date, start: time, minutes: int, capacity: int, now: datetime, rules: SlotRules
-) -> tuple[datetime, datetime, int]:
-    """Слот у часі Києва → (початок, кінець) в UTC і місткість. Помилка — з полем форми."""
-    if not rules.min_minutes <= minutes <= rules.max_minutes:
-        raise InvalidInput("Тривалість показу поза межами", field="minutes")
-    if not 1 <= capacity <= rules.max_capacity:
-        raise InvalidInput("Місткість поза межами", field="capacity")
+def showing_hours(rules: SlotRules) -> list[time]:
+    """Години дня, які показує календар: від першої до останньої з кроком."""
+    first, last = (t.hour * 60 + t.minute for t in (rules.first, rules.last))
+    return [time(m // 60, m % 60) for m in range(first, last + 1, rules.step_minutes)]
+
+
+def clean_slot(day: date, start: time, now: datetime, rules: SlotRules) -> datetime:
+    """День і година за Києвом → початок показу в UTC. Помилка — з полем форми."""
+    if start.replace(tzinfo=None) not in showing_hours(rules):
+        raise InvalidInput("Такої години в календарі немає", field="start", reason="bad_hour")
     starts = datetime.combine(day, start.replace(second=0, microsecond=0), tzinfo=KYIV)
     starts = starts.astimezone(UTC)
     if starts < now + timedelta(minutes=rules.min_lead_minutes):
         raise InvalidInput("Показ має бути пізніше", field="start", reason="too_soon")
     if starts > now + timedelta(days=rules.horizon_days):
         raise InvalidInput("Показ надто далеко", field="day", reason="too_far")
-    return starts, starts + timedelta(minutes=minutes), capacity
+    return starts
 
 
 def resolve_showing(

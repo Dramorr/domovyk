@@ -57,10 +57,11 @@ from domovyk.modules.applications.service import (
     ApplicationIn,
     ApplicationOut,
     DeclineIn,
+    ProposalAnswerIn,
     ShowingAnswerIn,
+    ShowingCalendar,
     ShowingIn,
     ShowingsBoard,
-    SlotChoice,
 )
 from domovyk.modules.contracts.service import (
     ContractState,
@@ -123,7 +124,7 @@ from domovyk.modules.search.service import (
     SearchOptions,
     SearchPage,
 )
-from domovyk.modules.showings.service import SlotIn
+from domovyk.modules.showings.service import GroupIn, SlotIn
 from domovyk.modules.users.service import (
     AppMode,
     ConsentInfo,
@@ -795,14 +796,43 @@ def create_app(
         await svc.showings.create(auth.user.id, property_id, body)
         return await svc.applications.board(auth.user.id, property_id)
 
+    @app.put("/api/v1/properties/{property_id}/showings/group")
+    async def set_group_showings(
+        auth: Auth, property_id: uuid.UUID, body: GroupIn
+    ) -> ShowingsBoard:
+        await svc.showings.set_group(auth.user.id, property_id, body)
+        return await svc.applications.board(auth.user.id, property_id)
+
     @app.post("/api/v1/showings/{slot_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
     async def cancel_showing_slot(auth: Auth, slot_id: uuid.UUID) -> Response:
         await svc.showings.cancel(auth.user.id, slot_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-    @app.get("/api/v1/applications/{application_id}/slots")
-    async def application_slots(auth: Auth, application_id: uuid.UUID) -> list[SlotChoice]:
-        return await svc.applications.slots(auth.user.id, application_id)
+    @app.get("/api/v1/applications/{application_id}/calendar")
+    async def showing_calendar(auth: Auth, application_id: uuid.UUID) -> ShowingCalendar:
+        return await svc.applications.calendar(auth.user.id, application_id)
+
+    @app.post("/api/v1/applications/{application_id}/proposal")
+    async def propose_showing(
+        auth: Auth, application_id: uuid.UUID, body: SlotIn
+    ) -> ApplicationCard:
+        return await svc.applications.propose(auth.user.id, application_id, body)
+
+    @app.delete("/api/v1/applications/{application_id}/proposal")
+    async def withdraw_proposal(auth: Auth, application_id: uuid.UUID) -> ApplicationCard:
+        return await svc.applications.withdraw_proposal(auth.user.id, application_id)
+
+    @app.post("/api/v1/applications/{application_id}/proposal/accept")
+    async def accept_proposal(
+        auth: Auth, application_id: uuid.UUID, body: ProposalAnswerIn
+    ) -> ApplicationCard:
+        return await svc.applications.accept_proposal(auth.user.id, application_id, body)
+
+    @app.post("/api/v1/applications/{application_id}/proposal/decline")
+    async def decline_proposal(
+        auth: Auth, application_id: uuid.UUID, body: ProposalAnswerIn
+    ) -> ApplicationCard:
+        return await svc.applications.decline_proposal(auth.user.id, application_id, body)
 
     @app.post("/api/v1/applications/{application_id}/showing")
     async def book_showing(

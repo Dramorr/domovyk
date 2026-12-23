@@ -444,7 +444,6 @@ export function PaymentsBlock({
           <Strip
             title={next.status === "reported" ? t("pay_reported") : chargeTitle(next)}
             sub={money(next.status === "reported" ? next.amount : next.remaining)}
-            lead="sub"
             bad={next.status === "overdue"}
             button={!landlord && next.status !== "reported" ? { label: t("pay_pay"), onClick: () => setPaying(next) } : undefined}
           />

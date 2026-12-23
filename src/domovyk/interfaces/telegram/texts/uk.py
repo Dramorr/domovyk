@@ -381,6 +381,11 @@ APPLICATION_EVENTS = {
     "message": "💬 {name} у чаті заявки (<b>{place}</b>):\n{preview}",
     # Покази (FR-APP-4, 5)
     "showing_booked": "🗓 Новий запис на показ: {name}, <b>{when}</b> ({place}).",
+    "showing_proposed": "🗓 {name} пропонує час показу: <b>{when}</b> ({place}).",
+    "proposal_accepted": "🗓 Власник погодив час: показ <b>{when}</b> ({place}).",
+    "proposal_declined": (
+        "Власнику не підходить <b>{when}</b> ({place}). Обери або запропонуй інший час у заявці."
+    ),
     "showing_cancelled": (
         "{name} скасовує показ <b>{when}</b> ({place}). Інший час можна обрати в заявці."
     ),

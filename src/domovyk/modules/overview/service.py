@@ -99,6 +99,7 @@ class OverviewService:
         if out.open_applications:
             board = await self._applications.board(telegram_uid, property_id)
             out.next_showing_at = min((s.starts_at for s in board.slots if s.booked), default=None)
+            out.showing_proposals = len(board.proposals)
         return out
 
     async def _property(

@@ -1,4 +1,4 @@
-"""Доступ до showing_slots. Лише всередині модуля showings."""
+"""Доступ до showing_slots і showing_settings. Лише всередині модуля showings."""
 
 from __future__ import annotations
 
@@ -6,11 +6,12 @@ import uuid
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
 from domovyk.domain.showings import SlotStatus
-from domovyk.modules.showings.models import SlotRow
+from domovyk.modules.showings.models import ShowingSettingsRow, SlotRow
 from domovyk.modules.showings.schemas import SlotOut
 
 
@@ -20,57 +21,58 @@ def _out(r: SlotRow) -> SlotOut:
         listing_id=r.listing_id,
         host_user_id=r.host_user_id,
         starts_at=r.starts_at,
-        ends_at=r.ends_at,
-        capacity=r.capacity,
         status=r.status,
     )
 
 
 class ShowingsRepository(Protocol):
-    async def create(
-        self,
-        listing_id: uuid.UUID,
-        host_id: uuid.UUID,
-        starts_at: datetime,
-        ends_at: datetime,
-        capacity: int,
-    ) -> SlotOut: ...
+    async def open(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts_at: datetime) -> SlotOut:
+        """Відкрита година, заблокована до кінця транзакції. Уже відкрита — повертає її ж."""
+        ...
+
     async def get(self, slot_id: uuid.UUID) -> SlotOut | None: ...
     async def lock(self, slot_id: uuid.UUID) -> SlotOut | None:
-        """SELECT … FOR UPDATE: запис на слот не перевищить місткість при одночасних запитах."""
+        """SELECT … FOR UPDATE: двоє не займуть одну годину одночасними запитами."""
         ...
 
     async def by_ids(self, slot_ids: list[uuid.UUID]) -> list[SlotOut]: ...
-    async def by_listing(self, listing_id: uuid.UUID, ends_after: datetime) -> list[SlotOut]:
-        """Слоти, що ще не закінчились, за часом початку."""
+    async def by_listing(self, listing_id: uuid.UUID, after: datetime) -> list[SlotOut]:
+        """Слоти, що ще не почались, за часом початку."""
         ...
 
-    async def count_open(self, listing_id: uuid.UUID, ends_after: datetime) -> int: ...
+    async def count_open(self, listing_id: uuid.UUID, after: datetime) -> int: ...
     async def set_status(self, slot_id: uuid.UUID, status: SlotStatus) -> None: ...
+    async def group(self, property_id: uuid.UUID) -> bool: ...
+    async def set_group(self, property_id: uuid.UUID, value: bool) -> None: ...
 
 
 class SqlShowingsRepository:
     def __init__(self, tx: Tx) -> None:
         self._s = session_of(tx)
 
-    async def create(
-        self,
-        listing_id: uuid.UUID,
-        host_id: uuid.UUID,
-        starts_at: datetime,
-        ends_at: datetime,
-        capacity: int,
-    ) -> SlotOut:
-        row = SlotRow(
-            listing_id=listing_id,
-            host_user_id=host_id,
-            starts_at=starts_at,
-            ends_at=ends_at,
-            capacity=capacity,
-            status=SlotStatus.OPEN,
+    async def open(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts_at: datetime) -> SlotOut:
+        is_open = SlotRow.status == SlotStatus.OPEN
+        await self._s.execute(
+            insert(SlotRow)
+            .values(
+                listing_id=listing_id,
+                host_user_id=host_id,
+                starts_at=starts_at,
+                status=SlotStatus.OPEN,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[SlotRow.listing_id, SlotRow.starts_at],
+                index_where=text("status = 'open'"),
+            )
         )
-        self._s.add(row)
-        await self._s.flush()
+        row = (
+            await self._s.scalars(
+                select(SlotRow)
+                .where(SlotRow.listing_id == listing_id, SlotRow.starts_at == starts_at, is_open)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).one()
         return _out(row)
 
     async def get(self, slot_id: uuid.UUID) -> SlotOut | None:
@@ -92,26 +94,44 @@ class SqlShowingsRepository:
         rows = await self._s.scalars(select(SlotRow).where(SlotRow.id.in_(slot_ids)))
         return [_out(r) for r in rows]
 
-    async def by_listing(self, listing_id: uuid.UUID, ends_after: datetime) -> list[SlotOut]:
+    async def by_listing(self, listing_id: uuid.UUID, after: datetime) -> list[SlotOut]:
         rows = await self._s.scalars(
             select(SlotRow)
-            .where(SlotRow.listing_id == listing_id, SlotRow.ends_at > ends_after)
+            .where(SlotRow.listing_id == listing_id, SlotRow.starts_at > after)
             .order_by(SlotRow.starts_at)
             .execution_options(populate_existing=True)
         )
         return [_out(r) for r in rows]
 
-    async def count_open(self, listing_id: uuid.UUID, ends_after: datetime) -> int:
+    async def count_open(self, listing_id: uuid.UUID, after: datetime) -> int:
         n = await self._s.scalar(
             select(func.count())
             .select_from(SlotRow)
             .where(
                 SlotRow.listing_id == listing_id,
                 SlotRow.status == SlotStatus.OPEN,
-                SlotRow.ends_at > ends_after,
+                SlotRow.starts_at > after,
             )
         )
         return int(n or 0)
 
     async def set_status(self, slot_id: uuid.UUID, status: SlotStatus) -> None:
         await self._s.execute(update(SlotRow).where(SlotRow.id == slot_id).values(status=status))
+
+    async def group(self, property_id: uuid.UUID) -> bool:
+        value = await self._s.scalar(
+            select(ShowingSettingsRow.group_showings).where(
+                ShowingSettingsRow.property_id == property_id
+            )
+        )
+        return bool(value)
+
+    async def set_group(self, property_id: uuid.UUID, value: bool) -> None:
+        await self._s.execute(
+            insert(ShowingSettingsRow)
+            .values(property_id=property_id, group_showings=value)
+            .on_conflict_do_update(
+                index_elements=[ShowingSettingsRow.property_id],
+                set_={"group_showings": value, "updated_at": func.now()},
+            )
+        )
