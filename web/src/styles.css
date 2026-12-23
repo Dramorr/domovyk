@@ -4889,6 +4889,88 @@ p.field + .pq-options,
   color: var(--text-2);
 }
 
+/* Кілька відповідей — рядок на всю ширину: іконка, назва, квадратик із галочкою. */
+.pq-row-option {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.pq-row-option.on {
+  border-color: var(--brand);
+  background: var(--brand-50);
+  color: var(--brand-ink);
+}
+
+.pq-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+.pq-row-option.on .pq-check {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+/* Спосіб оплати: рядок відкриває шторку реквізитів, квадратик праворуч — знімає вибір. */
+.method-row {
+  gap: 0;
+  padding: 0;
+}
+
+.method-row-main,
+.method-row-check {
+  align-self: stretch;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.method-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0 12px 14px;
+  text-align: left;
+}
+
+.method-row-mask {
+  flex: none;
+  color: var(--text-2);
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.method-row-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 50px;
+  padding: 0;
+}
+
+.method-sheet .button {
+  width: 100%;
+  margin-top: 4px;
+}
+
 /* Сума з «₴» усередині поля. */
 .pq-unit {
   position: relative;

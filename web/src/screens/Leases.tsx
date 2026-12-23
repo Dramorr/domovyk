@@ -24,10 +24,10 @@ import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
 import { errorCode, errorField, errorText, Field, formatAddress, formatDate, Screen, Sheet, SheetHead, toast } from "../ui";
 import { MoneyInput } from "../money";
-import { ManyOf, OneOf } from "../choice";
+import { OneOf } from "../choice";
 import { RULE_FIELDS } from "../profileSpec";
 import { AnswerRow, EditSheet, summary, type Values } from "./ProfileQuestions";
-import { OptionIcon } from "../optionIcons";
+import { maskTyped, PayMethodRows, PaySheet, type DetailMethod, type Method } from "./PayMethods";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -171,8 +171,6 @@ export function LeaseRows({
 
 // -------------------------------------------------------- нова оренда / умови
 
-type Method = PayMethod;
-
 // Банку monobank більше не пропонуємо; у старих орендах вона лишається, доки умови не змінять.
 const METHODS: Method[] = ["card", "iban", "fop", "cash"];
 
@@ -233,7 +231,7 @@ function blankForm(start: string, rent = ""): Form {
     dueDay: null,
     deposit: rent,
     depositTouched: false,
-    methods: ["card"],
+    methods: [],
     card: "",
     iban: "",
     fop: "",
@@ -242,9 +240,9 @@ function blankForm(start: string, rent = ""): Form {
   };
 }
 
-function payMethods(pay: { method: Method; methods?: Method[] }): Method[] {
+function payMethods(pay: { method: PayMethod; methods?: PayMethod[] }): Method[] {
   const all = pay.methods && pay.methods.length ? pay.methods : [pay.method];
-  return all.filter((m) => METHODS.includes(m));
+  return METHODS.filter((m) => all.includes(m));
 }
 
 function fromLease(l: Lease): Form {
@@ -338,6 +336,8 @@ export function LeaseForm({
   const [at, setAt] = useState(lease || (offerMode && offer) ? 3 : 0);
   /** Правило, чию шторку відкрито. */
   const [editing, setEditing] = useState<string | null>(null);
+  /** Спосіб оплати, чию шторку реквізитів відкрито. */
+  const [paying, setPaying] = useState<DetailMethod | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Незавершені оренди цього об'єкта: другу на те саме не створити (сервер відповість 409).
@@ -384,6 +384,9 @@ export function LeaseForm({
   const storedMask = (m: Method) => stored?.masks?.[m] ?? (stored?.method === m ? stored.masked : null) ?? null;
   const toggle = (m: Method) =>
     set({ methods: f.methods.includes(m) ? f.methods.filter((x) => x !== m) : METHODS.filter((x) => x === m || f.methods.includes(x)) });
+
+  const typed = (m: DetailMethod) => f[m];
+  const payMask = (m: DetailMethod) => maskTyped(m, typed(m)) ?? storedMask(m);
 
   const rent = Number(f.rent) || 0;
   const deposit = Number(f.deposit) || 0;
@@ -469,8 +472,8 @@ export function LeaseForm({
 
   const payLine = f.methods
     .map((m) => {
-      const mask = m === "cash" ? null : storedMask(m);
-      return `${k(`ls_pay_${m}`)}${mask && !(m === "card" ? f.card : m === "iban" ? f.iban : f.fop) ? ` ${mask}` : ""}`;
+      const mask = m === "cash" ? null : payMask(m);
+      return `${k(`ls_pay_${m}`)}${mask ? ` ${mask}` : ""}`;
     })
     .join(", ");
   const moneyLine = [
@@ -674,34 +677,14 @@ export function LeaseForm({
           {!propose && (
             <section className="card">
               <h2>{t("ls_pay_how")}</h2>
-              <ManyOf<Method>
-                name={t("ls_pay_how")}
-                values={f.methods}
+              <PayMethodRows
+                label={t("ls_pay_how")}
                 options={METHODS}
-                label={(m) => k(`ls_pay_${m}_short`)}
-                icon={(m) => <OptionIcon field="pay" option={m} />}
+                chosen={f.methods}
+                mask={payMask}
+                onOpen={setPaying}
                 onToggle={toggle}
               />
-              {f.methods.includes("card") && (
-                <Field label={t("ls_card")} keep={!!storedMask("card")}>
-                  <input className="input" inputMode="numeric" autoComplete="off" value={f.card} placeholder={storedMask("card") ?? "0000 0000 0000 0000"} onChange={(e) => set({ card: e.target.value })} />
-                </Field>
-              )}
-              {f.methods.includes("iban") && (
-                <Field label={t("ls_iban")} keep={!!storedMask("iban")}>
-                  <input className="input" autoComplete="off" value={f.iban} placeholder={storedMask("iban") ?? "UA…"} onChange={(e) => set({ iban: e.target.value })} />
-                </Field>
-              )}
-              {f.methods.includes("fop") && (
-                <Field label={t("ls_fop_iban")} keep={!!storedMask("fop")}>
-                  <input className="input" autoComplete="off" value={f.fop} placeholder={storedMask("fop") ?? "UA…"} onChange={(e) => set({ fop: e.target.value })} />
-                </Field>
-              )}
-              {nonCash.length > 0 && (
-                <Field label={t("ls_recipient")} keep={!!stored?.recipient}>
-                  <input className="input" value={f.recipient} placeholder={stored?.recipient ?? ""} onChange={(e) => set({ recipient: e.target.value })} />
-                </Field>
-              )}
               {nonCash.length === 0 && f.methods.length > 0 && <p className="hint small">{t("ls_pay_cash_hint")}</p>}
             </section>
           )}
@@ -777,6 +760,23 @@ export function LeaseForm({
         open={!!lease || (offerMode && !!offer)}
       />
       {/* Поза слайдером: свайп у шторці не має гортати кроки. */}
+      {paying && (
+        <PaySheet
+          method={paying}
+          value={typed(paying)}
+          recipient={f.recipient}
+          storedMask={storedMask(paying)}
+          storedRecipient={stored?.recipient ?? null}
+          onDone={(value, recipient) =>
+            set({
+              [paying]: value,
+              recipient,
+              methods: METHODS.filter((m) => m === paying || f.methods.includes(m)),
+            })
+          }
+          onClose={() => setPaying(null)}
+        />
+      )}
       {livingEdit && <EditSheet spec={livingEdit} values={ruleValues} onChange={setRule} onClose={() => setEditing(null)} />}
       {contractEdit && (
         <Sheet label={contractEdit.title} onClose={() => setEditing(null)} className="pq-sheet">
