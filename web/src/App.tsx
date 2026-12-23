@@ -11,7 +11,6 @@ import { Explore, type ExploreNav } from "./screens/Explore";
 import { PastLeases, TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
-import { ListingScreen } from "./screens/Listing";
 import { FavoritesScreen, ListingView, SavedSearches } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { ApplicationScreen, MyApplications } from "./screens/Applications";
@@ -55,7 +54,6 @@ type Route =
   | { name: "lease-notify"; id: string }
   | { name: "notifications" }
   | { name: "meters"; leaseId?: string; propertyId?: string }
-  | { name: "listing"; id: string; fresh?: boolean }
   | { name: "listing-view"; id: string }
   | { name: "favorites" }
   | { name: "applications" }
@@ -420,7 +418,6 @@ export function App() {
           onBack={back}
           nav={{
             onProfile: () => push({ name: "profile-form", id: route.id }),
-            onListing: () => push({ name: "listing", id: route.id }),
             onTerms: () => push({ name: "rent-offer", id: route.id }),
             onApplications: () => push({ name: "property-section", id: route.id, section: "applications" }),
             onMeters: () => push({ name: "meters", propertyId: route.id }),
@@ -447,20 +444,6 @@ export function App() {
     case "lease-section":
       screen = (
         <LeaseSectionScreen key={`${route.id}:${route.section}`} id={route.id} section={route.section} webApp={webApp} nav={leaseNav} onBack={back} />
-      );
-      break;
-    case "listing":
-      screen = (
-        <ListingScreen
-          key={route.id}
-          id={route.id}
-          webApp={webApp}
-          onBack={back}
-          onProfile={() => push({ name: "profile-form", id: route.id })}
-          onTerms={() => push({ name: "rent-offer", id: route.id })}
-          fresh={!!route.fresh}
-          onFresh={(on) => replace({ ...route, fresh: on })}
-        />
       );
       break;
     case "meters":

@@ -9,6 +9,7 @@ import {
   type Lease,
   type LeaseSummary,
   type Listing,
+  type ListingState,
   type Photo,
   type Property,
   type PropertyOverview,
@@ -23,6 +24,7 @@ import {
   type Line,
   markSeen,
   metersLine,
+  ownershipLine,
   paymentsLine,
   Rows,
   Ring, SectionRow,
@@ -33,26 +35,19 @@ import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, form
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseNav } from "./LeaseCard";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
+import { ListingSheet } from "./Listing";
 import { PhotoSheet, PhotoSlider } from "./Photos";
 import { OwnershipSheet } from "./Properties";
 import { ShowingsBlock } from "./Showings";
 
 type Nav = {
   onProfile: () => void;
-  onListing: () => void;
   /** «Умови оренди» квартири (ADR 0027). */
   onTerms: () => void;
   /** Заявки й покази. */
   onApplications: () => void;
   onMeters: () => void;
   onHistory: () => void;
-};
-
-const OWNERSHIP: Record<Property["ownership_status"], Line | null> = {
-  verified: null,
-  pending: { text: t("own_pending_title") },
-  unverified: { text: t("row_own_unverified"), tone: "action" },
-  rejected: { text: t("home_st_rejected"), tone: "bad" },
 };
 
 /** Чого бракує, щоб опублікувати, — по одному, у порядку дій власника. null — можна публікувати. */
@@ -102,12 +97,13 @@ export function PropertyCard({
   const [ov, setOv] = useState<PropertyOverview | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
   const [photos, setPhotos] = useState<Photo[] | null>(null);
-  const [listing, setListing] = useState<Listing | null>(null);
-  const [offer, setOffer] = useState<RentOffer | null>(null);
+  const [listingState, setListingState] = useState<ListingState | null>(null);
+  const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [menu, setMenu] = useState(false);
   const [person, setPerson] = useState(false);
   const [ownership, setOwnership] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -122,7 +118,7 @@ export function PropertyCard({
         setOv(o);
       })
       .catch(fail);
-    api.listing(id).then((s) => setListing(s.listing ?? null)).catch(fail);
+    api.listing(id).then(setListingState).catch(fail);
     api.rentOffer(id).then(setOffer).catch(fail);
   }, [id]);
 
@@ -160,6 +156,7 @@ export function PropertyCard({
   const missing = prop.completeness ? prop.completeness.total - prop.completeness.answered : 0;
   const filled = prop.completeness?.percent ?? 100;
   const tenant = lease?.members.find((m) => m.role === "responsible");
+  const listing = listingState?.listing ?? null;
   const listed = listing && ["active", "paused"].includes(listing.status) ? listing : null;
 
   // «Запросити»: орендаря знайдено поза Домовиком — посилання на квартиру з її умовами (ADR 0027).
@@ -187,7 +184,6 @@ export function PropertyCard({
 
   type Item = { icon: IconName; label: string; danger?: boolean; go: () => void };
   const items: Item[] = [
-    ...(listed?.status === "active" && free ? [{ icon: "clock" as const, label: t("lst_pause"), go: () => void act(() => api.pauseListing(id)) }] : []),
     ...(stage === "renting" ? [{ icon: "userPlus" as const, label: t("row_invite"), go: inviteNeeds ?? (() => void share()) }] : []),
     ...(free && offer?.invite_expires_at
       ? [
@@ -244,7 +240,7 @@ export function PropertyCard({
       )}
       {free && (
         <>
-          <SectionRow icon="tag" label={t("lst_title")} line={listingLine(listing, publishBlocker(prop, !!offer))} onClick={nav.onListing} />
+          <SectionRow icon="tag" label={t("lst_title")} line={listingLine(listing, publishBlocker(prop, !!offer))} onClick={() => setPublishing(true)} />
           <SectionRow icon="wallet" label={t("ro_title")} line={offer ? null : { text: t("row_ro_none"), tone: "action" }} onClick={nav.onTerms} />
         </>
       )}
@@ -255,7 +251,7 @@ export function PropertyCard({
         onClick={nav.onProfile}
       />
       {/* Підтверджено — розділу немає, лишається галочка біля адреси. */}
-      {!verified && <SectionRow icon="shield" label={t("prp_card_ownership")} line={OWNERSHIP[prop.ownership_status]} onClick={openOwnership} />}
+      {!verified && <SectionRow icon="shield" label={t("prp_card_ownership")} line={ownershipLine(prop.ownership_status)} onClick={openOwnership} />}
       {stage === "preparing" && (
         <SectionRow
           icon="userPlus"
@@ -344,6 +340,24 @@ export function PropertyCard({
       )}
 
       {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}
+      {publishing && (
+        <ListingSheet
+          prop={prop}
+          state={listingState}
+          offer={offer}
+          noPhotos={photos?.length === 0}
+          webApp={webApp}
+          onChange={(next) => {
+            setListingState(next);
+            reload();
+          }}
+          onOwnership={openOwnership}
+          onTerms={nav.onTerms}
+          onProfile={nav.onProfile}
+          onPhotos={() => setPhotoSheet(true)}
+          onClose={() => setPublishing(false)}
+        />
+      )}
       {ownership && <OwnershipSheet id={id} onChange={reload} onClose={() => setOwnership(false)} />}
       {person && <TenantSheet leaseId={leaseId} onClose={() => setPerson(false)} />}
       {menu && (
