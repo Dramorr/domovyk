@@ -3,7 +3,7 @@
 
 import type { ReactElement, ReactNode } from "react";
 
-import type { Charge, NowOut, PropertyOverview } from "./api/client";
+import type { Charge, NowOut, Property, PropertyOverview } from "./api/client";
 import { t, tn } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { formatDate } from "./ui";
@@ -167,6 +167,17 @@ export function paymentsLine(life: Life | null | undefined, who: Payer): Line | 
 
 export function metersLine(life: Life | null | undefined): Line | null {
   return life?.meters && life.meters_due ? { text: t("row_mt_due"), tone: "strong" } : null;
+}
+
+const OWNERSHIP: Record<Property["ownership_status"], Line | null> = {
+  verified: null,
+  pending: { text: t("own_pending_title") },
+  unverified: { text: t("row_own_unverified"), tone: "action" },
+  rejected: { text: t("home_st_rejected"), tone: "bad" },
+};
+
+export function ownershipLine(status: Property["ownership_status"]): Line | null {
+  return OWNERSHIP[status];
 }
 
 /** Рядок стану об'єкта на головній власника: найважливіше одне. */

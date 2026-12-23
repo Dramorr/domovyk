@@ -1,18 +1,14 @@
-// Оголошення власника (M6, BOT_FLOWS §6, FR-LST-1..5, ADR 0018, ADR 0027). Ціна й умови — з умов
-// оренди квартири, опис, фото й зручності — з анкети; тут лише публікація.
+// Оголошення власника — шторка на квартирі (LST-EDIT, FR-LST-1..5, ADR 0018, ADR 0027). Ціна й умови —
+// з умов оренди, опис, фото й зручності — з анкети; тут лише публікація. Стан каже рядок «Оголошення».
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
 import { api, ApiFailure, type ListingState, type ListingStatus, type Property, type RentOffer } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { dayMonth, ownershipLine, Ring, Rows, SectionRow, StateLine } from "../sections";
 import { confirm, type WebApp } from "../telegram";
-import { errorCode, errorText, formatAddress, formatDate, Screen } from "../ui";
-import { Rows, SectionRow, StateLine, type Tone } from "../sections";
-import { rentText } from "./Leases";
-import { OwnershipSheet } from "./Properties";
-
-const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
+import { errorCode, errorText, formatDate, Sheet, SheetHead } from "../ui";
 
 const FIELD_ERRORS: Record<string, TextKey> = {
   price_amount: "lst_err_price_amount",
@@ -21,16 +17,8 @@ const FIELD_ERRORS: Record<string, TextKey> = {
   available_from: "lst_err_available_from",
 };
 
-const TONE: Record<ListingStatus, Tone> = {
-  draft: "quiet",
-  active: "good",
-  paused: "action",
-  rented: "good",
-  archived: "quiet",
-  blocked: "bad",
-};
-
-const LIVE: ListingStatus[] = ["draft", "active", "paused"];
+/** Стани, з якими шторка щось робить; решта (чернетка, здане, зняте) — просто «ще не опубліковано». */
+const SHOWN: ListingStatus[] = ["active", "paused", "blocked"];
 
 function listingError(e: unknown): string {
   switch (errorCode(e)) {
@@ -50,178 +38,160 @@ function listingError(e: unknown): string {
   return field ? t(field) : errorText(e);
 }
 
-export function ListingScreen({
-  id,
+export function ListingSheet({
+  prop,
+  state,
+  offer,
+  noPhotos,
   webApp,
-  onBack,
-  onProfile,
+  onChange,
+  onOwnership,
   onTerms,
-  fresh,
-  onFresh,
+  onProfile,
+  onPhotos,
+  onClose,
 }: {
-  id: string;
+  prop: Property;
+  /** null — ще вантажиться. */
+  state: ListingState | null;
+  /** undefined — ще вантажиться, null — умов оренди немає. */
+  offer: RentOffer | null | undefined;
+  noPhotos: boolean;
   webApp: WebApp;
-  onBack: () => void;
-  onProfile: () => void;
-  /** «Умови оренди» квартири — звідти ціна й умови оголошення (ADR 0027). */
+  onChange: (next: ListingState) => void;
+  onOwnership: () => void;
   onTerms: () => void;
-  /** Натиснули «Нове оголошення»: тримаємо в маршруті, щоб пережити похід в умови чи анкету. */
-  fresh: boolean;
-  onFresh: (on: boolean) => void;
+  onProfile: () => void;
+  onPhotos: () => void;
+  onClose: () => void;
 }) {
-  const [prop, setProp] = useState<Property | null>(null);
-  const [state, setState] = useState<ListingState | null>(null);
-  const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
   const [declared, setDeclared] = useState(false);
-  const [ownership, setOwnership] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    api.property(id).then(setProp).catch((e: unknown) => setError(errorText(e)));
-    api.listing(id).then(setState).catch((e: unknown) => setError(errorText(e)));
-    api.rentOffer(id).then(setOffer).catch(() => setOffer(null));
-  }, [id]);
-  useEffect(load, [load]);
+  const listing = state?.listing ?? null;
+  const status = listing && SHOWN.includes(listing.status) ? listing.status : null;
 
-  async function run(action: () => Promise<ListingState>) {
+  // Вдалося — шторка закривається: новий стан каже рядок на квартирі.
+  async function run(action: () => Promise<ListingState>, close: () => void) {
     setBusy(true);
     setError(null);
     try {
-      setState(await action());
-      onFresh(false);
+      onChange(await action());
+      close();
     } catch (e) {
       setError(listingError(e));
-    } finally {
       setBusy(false);
     }
   }
 
-  if (!state || !prop || offer === undefined) {
-    const wait = error ? <p className="error">{error}</p> : <p className="hint">{t("loading")}</p>;
-    return <Screen onBack={onBack}>{wait}</Screen>;
-  }
-
-  const r = state.readiness;
-  // «Здано» — лише поки оренда триває. Вона скінчилась — квартира вільна, оголошення починаємо з чистого.
-  const listing = state.listing?.status === "rented" && !r.unit_busy ? null : (state.listing ?? null);
-  const live = listing !== null && LIVE.includes(listing.status);
-  const editing = live || fresh || listing === null;
-  const status = live ? listing.status : null;
-  const needDeclaration = !(live && listing.owner_declared);
-  const canPublish = r.ready && (!needDeclaration || declared);
-
-  const publish = () =>
-    run(async () => {
-      if (status !== "paused") await api.saveListing(id);
-      return api.publishListing(id, declared);
-    });
-  const close = async () => {
-    const question = status === "draft" ? "lst_delete_confirm" : "lst_close_confirm";
-    if (!(await confirm(webApp, k(question)))) return;
-    await run(() => api.closeListing(id));
+  // Перед публікацією оголошення бере свіжі умови квартири; з паузи повертається те саме.
+  const publish = async () => {
+    if (status !== "paused") await api.saveListing(prop.id);
+    return api.publishListing(prop.id, declared);
   };
 
-  return (
-    <Screen onBack={onBack} title={t("lst_title")} subtitle={formatAddress(prop)}>
-      {listing && !live && !fresh && (
-        <>
-          <StateLine text={k(`lst_status_${listing.status}`)} tone={TONE[listing.status]}>
-            {k(`lst_closed_${listing.status}`, { date: formatDate(listing.closed_at) })}
-          </StateLine>
-          {listing.block_reason && <p>{t("lst_blocked_reason", { reason: listing.block_reason })}</p>}
-          <p className="hint">{t("lst_was_price", { rent: rentText(listing.price_amount) })}</p>
-          {!r.unit_busy && listing.status !== "blocked" && (
-            <div className="home-cta">
-              <button className="button" onClick={() => onFresh(true)}>
-                <Icon name="plus" size={20} />
-                {t("lst_new")}
-              </button>
-            </div>
-          )}
-        </>
-      )}
-
-      {status && (
-        <StateLine
-          text={status === "active" && listing?.published_at ? t("lst_published_at", { date: formatDate(listing.published_at) }) : k(`lst_status_${status}`)}
-          tone={TONE[status]}
-        >
-          {listing?.on_hold ? t("lst_hint_held") : k(`lst_hint_${status}`)}
+  function body(close: () => void) {
+    if (!state || offer === undefined) return <div className="skeleton" />;
+    if (status === "blocked")
+      return (
+        <StateLine text={t("lst_status_blocked")} tone="bad">
+          {listing?.block_reason
+            ? t("lst_blocked_reason", { reason: listing.block_reason })
+            : t("lst_closed_blocked", { date: formatDate(listing?.closed_at) })}
         </StateLine>
-      )}
+      );
 
-      {/* З паузи повертають те, що вже було в пошуку: перелік потрібен, лише коли щось зламалось. */}
-      {editing && status !== "active" && !(status === "paused" && r.ready) && (
-        <section className="card">
-          <h2>{t("lst_ready_title")}</h2>
-          <ul className="checklist">
-            <Check ok={r.ownership_verified} text={t("lst_ready_ownership")} action={r.ownership_verified ? undefined : () => setOwnership(true)} />
-            {!offer && <Check ok={false} text={t("lst_ready_no_terms")} action={onTerms} />}
-            <Check
-              ok={r.profile_ok}
-              text={t("lst_ready_profile", { percent: String(r.completeness_percent), min: String(r.completeness_min) })}
-              action={r.profile_ok ? undefined : onProfile}
-            />
-            <Check ok={r.photos > 0} soft text={r.photos > 0 ? t("lst_ready_photos", { n: String(r.photos) }) : t("lst_ready_no_photos")} action={r.photos > 0 ? undefined : onProfile} />
-            {r.unit_busy && <Check ok={false} text={t("lst_ready_busy")} />}
-          </ul>
-        </section>
-      )}
+    const r = state.readiness;
+    const go = (to: () => void) => () => {
+      close();
+      to();
+    };
+    const noTerms = status === null && !offer;
+    const ready = r.ownership_verified && r.profile_ok && !r.unit_busy && !noTerms;
+    const needDeclaration = status === null && !(listing?.status === "draft" && listing.owner_declared);
 
-      {editing && (
-        <>
-          {/* Ціна й умови живуть в «Умовах оренди», опис і фото — в анкеті: оголошення оновлюється саме,
-              тож окремого «Зберегти» тут немає. */}
-          <Rows>
-            {offer && <SectionRow icon="wallet" label={rentText(offer.rent_amount)} onClick={onTerms} />}
-            <SectionRow icon="list" label={t("pf_title")} onClick={onProfile} />
-          </Rows>
+    return (
+      <>
+        {status === "active" && <StateLine text={t("lst_published_at", { date: dayMonth(listing?.published_at ?? listing?.created_at ?? "") })} tone="good" />}
+        {status === "paused" && <StateLine text={t("lst_status_paused")} />}
 
-          {needDeclaration && (
-            <label className="check">
-              <input type="checkbox" checked={declared} onChange={(e) => setDeclared(e.target.checked)} />
-              {t("lst_declaration")}
-            </label>
+        {status !== "active" && !ready && (
+          <>
+            <Rows>
+              {!r.ownership_verified && (
+                <SectionRow icon="shield" label={t("prp_card_ownership")} line={ownershipLine(prop.ownership_status)} onClick={go(onOwnership)} />
+              )}
+              {!r.profile_ok && (
+                <SectionRow
+                  icon={<Ring percent={r.completeness_percent} />}
+                  label={t("pf_title")}
+                  line={{ text: t("row_lst_profile", { min: String(r.completeness_min) }), tone: "action" }}
+                  onClick={go(onProfile)}
+                />
+              )}
+              {noTerms && <SectionRow icon="wallet" label={t("ro_title")} line={{ text: t("row_ro_none"), tone: "action" }} onClick={go(onTerms)} />}
+            </Rows>
+            {r.unit_busy && <p>{t("lst_ready_busy")}</p>}
+          </>
+        )}
+
+        {status === null && ready && (
+          <>
+            {noPhotos && (
+              <Rows>
+                <SectionRow icon="photo" label={t("hero_photo_add")} onClick={go(onPhotos)} />
+              </Rows>
+            )}
+            {needDeclaration && (
+              <label className="check">
+                <input type="checkbox" checked={declared} onChange={(e) => setDeclared(e.target.checked)} />
+                {t("lst_declaration")}
+              </label>
+            )}
+          </>
+        )}
+
+        {error && <p className="error">{error}</p>}
+
+        {/* Дві дії — в один рядок: прибрати ліворуч, головна праворуч. */}
+        <div className="buttons">
+          {status !== null && (
+            <button
+              className="button danger"
+              disabled={busy}
+              onClick={() =>
+                void confirm(webApp, t("lst_close_confirm")).then((ok) => (ok ? run(() => api.closeListing(prop.id), close) : undefined))
+              }
+            >
+              {t("lst_close")}
+            </button>
           )}
-
-          {error && <p className="error">{error}</p>}
-
           {status === "active" ? (
-            <button className="button secondary" disabled={busy} onClick={() => run(() => api.pauseListing(id))}>
+            <button className="button secondary" disabled={busy} onClick={() => void run(() => api.pauseListing(prop.id), close)}>
               {t("lst_pause")}
             </button>
           ) : (
-            <button className="button" disabled={busy || !canPublish} onClick={publish}>
-              <Icon name="send" size={20} />
-              {status === "paused" ? t("lst_resume") : t("lst_publish")}
-            </button>
+            ready && (
+              <button className="button" disabled={busy || (needDeclaration && !declared)} onClick={() => void run(publish, close)}>
+                {status === null && <Icon name="send" size={20} />}
+                {status === "paused" ? t("lst_resume") : t("lst_publish")}
+              </button>
+            )
           )}
-          {status && (
-            <button className="link danger" disabled={busy} onClick={close}>
-              {status === "draft" ? t("lst_delete") : t("lst_close")}
-            </button>
-          )}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <Sheet label={t("lst_title")} onClose={onClose}>
+      {(close) => (
+        <>
+          <SheetHead title={t("lst_title")} onClose={close} />
+          {body(close)}
         </>
       )}
-
-      {ownership && <OwnershipSheet id={id} onChange={load} onClose={() => setOwnership(false)} />}
-      {!editing && error && <p className="error">{error}</p>}
-    </Screen>
-  );
-}
-
-function Check({ ok, text, soft = false, action }: { ok: boolean; text: string; soft?: boolean; action?: () => void }) {
-  const mark = ok ? "ok" : soft ? "soft" : "no";
-  return (
-    <li className={`checklist-row is-${mark}`}>
-      <span className="checklist-mark">{ok ? "✓" : soft ? "•" : "✕"}</span>
-      <span className="checklist-text">{text}</span>
-      {action && (
-        <button className="link" onClick={action}>
-          {t("lst_ready_fix")}
-        </button>
-      )}
-    </li>
+    </Sheet>
   );
 }

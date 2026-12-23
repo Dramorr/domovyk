@@ -1328,6 +1328,12 @@ p {
   flex: 1;
 }
 
+/* Дві кнопки в рядок у шторці: довгі підписи мають влізти без переносу. */
+.sheet .buttons .button:not(:only-child) {
+  padding-inline: 6px;
+  font-size: 15px;
+}
+
 .link {
   display: inline;
   padding: 0;
@@ -4103,58 +4109,6 @@ button.info-row {
   .mode-peek {
     transition: none;
   }
-}
-
-/* оголошення: що бракує для публікації (M6) */
-
-.checklist {
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.checklist-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.checklist-row:last-child {
-  border-bottom: 0;
-}
-
-.checklist-mark {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.checklist-row.is-ok .checklist-mark {
-  background: var(--brand);
-  color: var(--on-brand);
-}
-
-.checklist-row.is-no .checklist-mark {
-  background: var(--danger-50);
-  color: var(--danger);
-}
-
-.checklist-row.is-soft .checklist-mark {
-  background: var(--line);
-  color: var(--text-2);
-}
-
-.checklist-text {
-  flex: 1;
-  font-size: 15px;
 }
 
 /* пошук: результати й картка оголошення (M6) */
