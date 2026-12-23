@@ -196,12 +196,6 @@ class ChildrenPolicy(StrEnum):
     DISCUSS = "discuss"
 
 
-class SmokingPolicy(StrEnum):
-    NO = "no"
-    BALCONY = "balcony"
-    YES = "yes"
-
-
 # --------------------------------------------------- переліки (множинний вибір)
 
 

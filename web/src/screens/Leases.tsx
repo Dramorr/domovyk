@@ -24,9 +24,10 @@ import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
 import { errorCode, errorField, errorText, Field, formatAddress, formatDate, Screen, Sheet, SheetHead, toast } from "../ui";
 import { MoneyInput } from "../money";
-import { OneOf } from "../choice";
+import { OneOf, Option } from "../choice";
+import { OptionIcon } from "../optionIcons";
 import { RULE_FIELDS } from "../profileSpec";
-import { AnswerRow, EditSheet, summary, type Values } from "./ProfileQuestions";
+import { EditSheet, summary, type Values } from "./ProfileQuestions";
 import { maskTyped, PayMethodRows, PaySheet, type DetailMethod, type Method } from "./PayMethods";
 
 const k = (key: string) => t(key as TextKey);
@@ -278,6 +279,66 @@ function monthsInput(raw: string): number | null {
   return n ? Math.min(35, n) : null;
 }
 
+/** Крок «Правила»: про що йдеться — щоб реєстрація не стояла поруч з тваринами. */
+const RULE_GROUPS: { title: TextKey; keys: string[] }[] = [
+  { title: "ls_rules_people", keys: ["children", "pets", "max_occupants"] },
+  { title: "ls_rules_home", keys: ["utilities_payer", "minor_repairs", "visits_notice_hours"] },
+  { title: "ls_rules_contract", keys: ["residence_registration", "early_termination_notice_days"] },
+];
+
+type ContractRule = {
+  key: string;
+  name: string;
+  title: string;
+  hint?: string;
+  text: string;
+  options: (done: () => void) => ReactNode;
+};
+
+/** Пункт договору: рядок у списку й варіанти для шторки. */
+function contractRule<T extends string | number>(r: {
+  key: string;
+  name: string;
+  title?: string;
+  hint?: string;
+  value: T;
+  options: readonly T[];
+  label: (v: T) => string;
+  /** Відповідь у рядку, якщо інша за підпис варіанта («за 24 год»). */
+  text?: (label: string) => string;
+  /** Одна іконка на всі варіанти; без неї — своя в кожного. */
+  icon?: string;
+  onPick: (v: T) => void;
+}): ContractRule {
+  const title = r.title ?? r.name;
+  const label = r.label(r.value);
+  return {
+    key: r.key,
+    name: r.name,
+    title,
+    hint: r.hint,
+    text: r.text ? r.text(label) : label,
+    options: (done) => (
+      <div className="pq-options" role="radiogroup" aria-label={title}>
+        {r.options.map((v) => (
+          <Option
+            key={v}
+            kind="one"
+            on={v === r.value}
+            icon={<OptionIcon field={r.icon ?? r.key} option={r.icon ? "any" : String(v)} />}
+            onClick={() => {
+              r.onPick(v);
+              done();
+            }}
+          >
+            {r.label(v)}
+          </Option>
+        ))}
+      </div>
+    ),
+  };
+}
+
 /** LSE-NEW / RO-EDIT: слайдер кроків. Той самий для зміни умов і пропозицій орендаря. */
 export function LeaseForm({
   property,
@@ -346,7 +407,7 @@ export function LeaseForm({
   // Правила квартири, яких немає в договорі; тварини й реєстрація живуть у f.terms.
   const [rules, setRules] = useState<Values>(() => {
     const d = (property?.details ?? {}) as Values;
-    return { children: d.children ?? null, smoking: d.smoking ?? null, max_occupants: d.max_occupants ?? null };
+    return { children: d.children ?? null, max_occupants: d.max_occupants ?? null };
   });
   const ruleValue = (key: string): unknown => {
     if (key === "pets") return f.terms.pets ?? (lease ? (f.terms.pets_allowed ? "any" : "no") : null);
@@ -419,7 +480,7 @@ export function LeaseForm({
       pay_methods: f.methods,
       pay_details: payDetails(),
       terms: f.terms,
-      ...(rules as Pick<RentOfferIn, "children" | "smoking" | "max_occupants">),
+      ...(rules as Pick<RentOfferIn, "children" | "max_occupants">),
     };
   }
 
@@ -490,80 +551,52 @@ export function LeaseForm({
   const ruleValues: Values = Object.fromEntries(living.map((r) => [r.key, ruleValue(r.key)]));
   const ruleName = (key: string) =>
     k(key === "residence_registration" || key === "max_occupants" ? `pf_digest_${key}` : `pf_${key}`);
-  const contractRules: { key: string; name: string; title: string; text: string; options: (done: () => void) => ReactNode }[] = [
-    {
+  const contractRules: ContractRule[] = [
+    contractRule({
       key: "utilities_payer",
       name: t("ls_utilities"),
-      title: t("ls_utilities"),
-      text: k(`ls_util_${f.terms.utilities_payer}`),
-      options: (done) => (
-        <OneOf<LeaseTerms["utilities_payer"]>
-          name={t("ls_utilities")}
-          value={f.terms.utilities_payer}
-          options={["tenant_direct", "landlord", "included"]}
-          label={(v) => k(`ls_util_${v}`)}
-          onChange={(v) => {
-            term({ utilities_payer: v });
-            done();
-          }}
-        />
-      ),
-    },
-    {
+      value: f.terms.utilities_payer,
+      options: ["tenant_direct", "landlord", "included"],
+      label: (v) => k(`ls_util_${v}`),
+      onPick: (v) => term({ utilities_payer: v }),
+    }),
+    contractRule({
       key: "minor_repairs",
       name: t("ls_minor"),
-      title: t("ls_minor"),
-      text: k(`ls_side_${f.terms.minor_repairs}`),
-      options: (done) => (
-        <OneOf<LeaseTerms["minor_repairs"]>
-          name={t("ls_minor")}
-          value={f.terms.minor_repairs}
-          options={["tenant", "landlord"]}
-          label={(v) => k(`ls_side_${v}`)}
-          onChange={(v) => {
-            term({ minor_repairs: v });
-            done();
-          }}
-        />
-      ),
-    },
-    {
+      hint: t("ls_minor_hint"),
+      value: f.terms.minor_repairs,
+      options: ["tenant", "landlord"],
+      label: (v) => k(`ls_side_${v}`),
+      onPick: (v) => term({ minor_repairs: v }),
+    }),
+    contractRule({
       key: "visits_notice_hours",
       name: t("ls_visits_short"),
       title: t("ls_visits"),
-      text: t("ls_notice_in", { n: t("ls_hours_n", { n: String(f.terms.visits_notice_hours) }) }),
-      options: (done) => (
-        <OneOf<number>
-          name={t("ls_visits")}
-          value={f.terms.visits_notice_hours}
-          options={[12, 24, 48]}
-          label={(n) => t("ls_hours_n", { n: String(n) })}
-          onChange={(n) => {
-            term({ visits_notice_hours: n });
-            done();
-          }}
-        />
-      ),
-    },
-    {
+      value: f.terms.visits_notice_hours,
+      options: [12, 24, 48],
+      label: (n) => t("ls_hours_n", { n: String(n) }),
+      text: (label) => t("ls_notice_in", { n: label }),
+      icon: "hours",
+      onPick: (n) => term({ visits_notice_hours: n }),
+    }),
+    contractRule({
       key: "early_termination_notice_days",
       name: t("ls_early_short"),
       title: t("ls_early"),
-      text: t("ls_notice_in", { n: t("ls_days_n", { n: String(f.terms.early_termination_notice_days) }) }),
-      options: (done) => (
-        <OneOf<number>
-          name={t("ls_early")}
-          value={f.terms.early_termination_notice_days}
-          options={[14, 30, 60]}
-          label={(n) => t("ls_days_n", { n: String(n) })}
-          onChange={(n) => {
-            term({ early_termination_notice_days: n });
-            done();
-          }}
-        />
-      ),
-    },
+      value: f.terms.early_termination_notice_days,
+      options: [14, 30, 60],
+      label: (n) => t("ls_days_n", { n: String(n) }),
+      text: (label) => t("ls_notice_in", { n: label }),
+      icon: "days",
+      onPick: (n) => term({ early_termination_notice_days: n }),
+    }),
   ];
+  const ruleRow = (key: string): { key: string; name: string; text: string | null } | null => {
+    const spec = living.find((r) => r.key === key);
+    if (spec) return { key, name: ruleName(key), text: summary(spec, ruleValues) };
+    return contractRules.find((r) => r.key === key) ?? null;
+  };
   const livingEdit = living.find((r) => r.key === editing);
   const contractEdit = contractRules.find((r) => r.key === editing);
 
@@ -698,15 +731,30 @@ export function LeaseForm({
       fields: ["visits_notice_hours", "minor_repairs", "utilities_payer", "pets_allowed", "residence_registration", "max_occupants", "early_termination_notice_days"],
       content: (
         <div className="rule-list">
-          <ul className="pq-summary">
-            {living.map((r) => (
-              <AnswerRow key={r.key} name={ruleName(r.key)} text={summary(r, ruleValues)} onClick={() => setEditing(r.key)} />
-            ))}
-            {contractRules.map((r) => (
-              <AnswerRow key={r.key} name={r.name} text={r.text} onClick={() => setEditing(r.key)} />
-            ))}
-          </ul>
-          <p className="hint small">{t("ls_rules_fixed_hint")}</p>
+          {RULE_GROUPS.map((g) => (
+            <section key={g.title}>
+              <h2>{t(g.title)}</h2>
+              <ul>
+                {g.keys.map((key) => {
+                  const r = ruleRow(key);
+                  return (
+                    r && (
+                      <li key={key}>
+                        <button type="button" className="rule-row" onClick={() => setEditing(key)}>
+                          <OptionIcon field="rule" option={key} />
+                          <span className="rule-text">
+                            <span className="rule-name">{r.name}</span>
+                            <span className={`rule-value${r.text === null ? " empty" : ""}`}>{r.text ?? t("pf_set")}</span>
+                          </span>
+                          <Icon name="chevron" size={18} />
+                        </button>
+                      </li>
+                    )
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
         </div>
       ),
       action: next(2),
@@ -783,6 +831,7 @@ export function LeaseForm({
           {(close) => (
             <>
               <SheetHead title={contractEdit.title} onClose={close} />
+              {contractEdit.hint && <p className="hint small">{contractEdit.hint}</p>}
               {contractEdit.options(close)}
             </>
           )}

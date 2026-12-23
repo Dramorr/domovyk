@@ -5373,16 +5373,6 @@
               }
             ]
           },
-          "smoking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SmokingPolicy"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "stove": {
             "anyOf": [
               {
@@ -5718,16 +5708,6 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Shelter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "smoking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SmokingPolicy"
               },
               {
                 "type": "null"
@@ -6682,16 +6662,6 @@
           "rent_amount": {
             "title": "Rent Amount",
             "type": "integer"
-          },
-          "smoking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SmokingPolicy"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "terms": {
             "$ref": "#/components/schemas/LeaseTerms"
@@ -7709,15 +7679,6 @@
         ],
         "title": "SlotIn",
         "type": "object"
-      },
-      "SmokingPolicy": {
-        "enum": [
-          "no",
-          "balcony",
-          "yes"
-        ],
-        "title": "SmokingPolicy",
-        "type": "string"
       },
       "Stage": {
         "description": "Етап життя квартири: від нього залежать вкладки сторінки.",

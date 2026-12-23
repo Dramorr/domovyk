@@ -114,7 +114,6 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
     fields: [
       { key: "pets", kind: "choice", options: ["no", "cats", "small_dogs", "any", "discuss"] },
       { key: "children", kind: "choice", options: ["yes", "no", "discuss"] },
-      { key: "smoking", kind: "choice", options: ["no", "balcony", "yes"] },
       { key: "max_occupants", kind: "int", min: 1, max: 20 },
       { key: "residence_registration", kind: "bool" },
     ],

@@ -390,17 +390,17 @@ async def test_offer_rules_land_on_the_property(env: tuple[Services, FakeDb]) ->
     terms = LeaseTerms(pets="cats", residence_registration=True)  # type: ignore[arg-type]
     assert terms.pets_allowed
     out = await s.leases.save_rent_offer(
-        OWNER, pid, _offer(terms=terms, children="yes", smoking="balcony", max_occupants=3)
+        OWNER, pid, _offer(terms=terms, children="yes", max_occupants=3)
     )
     assert out.terms.pets == "cats"
     d = (await s.properties.get_mine(OWNER, pid)).details
-    assert (d.pets, d.children, d.smoking, d.max_occupants) == ("cats", "yes", "balcony", 3)
+    assert (d.pets, d.children, d.max_occupants) == ("cats", "yes", 3)
     assert d.residence_registration is True
     # Анкета правил не затирає, навіть якщо прийшла зі старими.
     await s.properties.update_profile(OWNER, pid, PropertyDetails(heating="central", pets="no"))  # type: ignore[arg-type]
     d = (await s.properties.get_mine(OWNER, pid)).details
-    assert (d.heating, d.pets, d.smoking) == ("central", "cats", "balcony")
+    assert (d.heating, d.pets, d.max_occupants) == ("central", "cats", 3)
     # Не передали — лишається; передали порожнє — стирається.
-    await s.leases.save_rent_offer(OWNER, pid, _offer(pay_details=None, smoking=None))
+    await s.leases.save_rent_offer(OWNER, pid, _offer(pay_details=None, max_occupants=None))
     d = (await s.properties.get_mine(OWNER, pid)).details
-    assert (d.pets, d.children, d.smoking) == ("cats", "yes", None)
+    assert (d.pets, d.children, d.max_occupants) == ("cats", "yes", None)

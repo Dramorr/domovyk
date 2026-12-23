@@ -768,7 +768,7 @@ class LeasesService:
         available = clean_available_from(data.available_from, today)
         now = self._clock.now()
         rules = data.model_dump(
-            include={"children", "smoking", "max_occupants"}, exclude_unset=True
+            include={"children", "max_occupants"}, exclude_unset=True
         ) | _term_rules(data.terms)
         async with self._tx.begin() as tx:
             repo = self._repo(tx)

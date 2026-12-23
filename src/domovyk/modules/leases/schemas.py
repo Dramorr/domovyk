@@ -16,7 +16,7 @@ from domovyk.domain.leases import (
     default_due_day,
 )
 from domovyk.domain.properties import UnitKind
-from domovyk.domain.property_profile import ChildrenPolicy, PetsPolicy, SmokingPolicy
+from domovyk.domain.property_profile import ChildrenPolicy, PetsPolicy
 from domovyk.modules.properties.service import PropertyOut
 from domovyk.modules.users.schemas import PartyProfile
 
@@ -183,7 +183,6 @@ class RentOfferIn(BaseModel):
     terms: LeaseTerms = Field(default_factory=LeaseTerms)
     # Правила, яких немає в договорі (ADR 0033); тварини й реєстрація — у terms.
     children: ChildrenPolicy | None = None
-    smoking: SmokingPolicy | None = None
     max_occupants: int | None = Field(default=None, ge=1, le=20)
 
     @model_validator(mode="after")
