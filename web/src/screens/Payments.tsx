@@ -9,7 +9,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
 import { chargeTitle, Strip, type Tone } from "../sections";
-import { errorText, formatDate, formatDateTime, Sheet } from "../ui";
+import { Field, errorText, formatDate, formatDateTime, Sheet } from "../ui";
 import { PdfViewer } from "./PdfViewer";
 import { MoneyInput } from "../money";
 
@@ -90,18 +90,15 @@ function UtilitySheet({
               {t("pay_util_month")}
               <OneOf<string> name={t("pay_util_month")} value={period} options={months} label={monthLabel} onChange={setPeriod} />
             </div>
-            <label className="field">
-              {t("pay_util_amount")}
+            <Field label={t("pay_util_amount")}>
               <MoneyInput decimals value={amount} onChange={setAmount} />
-            </label>
-            <label className="field">
-              {t("pay_util_due")}
+            </Field>
+            <Field label={t("pay_util_due")}>
               <input className="input" type="date" min={isoDay(now)} value={due} onChange={(e) => setDue(e.target.value)} />
-            </label>
-            <label className="field">
-              {t("pay_util_note")}
+            </Field>
+            <Field label={t("pay_util_note")}>
               <input className="input" maxLength={300} placeholder={t("pay_util_note_ph")} value={note} onChange={(e) => setNote(e.target.value)} />
-            </label>
+            </Field>
             <button className="button" disabled={busy || !(Number(amount.replace(",", ".")) > 0) || !due} onClick={() => save(close)}>
               {t("pay_util_save")}
             </button>
@@ -235,6 +232,7 @@ export function PaySheet({
             {info.recipient && <CopyRow label={t("pay_recipient")} value={info.recipient} />}
             {info.card && <CopyRow label={t("pay_card")} value={info.card} shown={info.card.replace(/(\d{4})(?=\d)/g, "$1 ")} />}
             {info.iban && <CopyRow label={t("pay_iban")} value={info.iban} />}
+            {info.fop_iban && <CopyRow label={t("ls_fop_iban")} value={info.fop_iban} />}
             {!cashOnly && <CopyRow label={t("pay_purpose_label")} value={purpose} />}
             {info.jar_url && (
               <button className="button secondary" onClick={() => openLink(webApp, info.jar_url ?? "")}>
@@ -246,10 +244,9 @@ export function PaySheet({
         )}
         {info && (
           <section className="card">
-            <label className="field">
-              {t("pay_paid_amount")}
+            <Field label={t("pay_paid_amount")}>
               <MoneyInput decimals value={amount} onChange={setAmount} />
-            </label>
+            </Field>
             {!cashOnly && (
               <label className={`button file-button${busy ? " disabled" : ""}`}>
                 <Icon name="doc" size={20} />

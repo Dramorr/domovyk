@@ -17,7 +17,7 @@ import {
 import { t, type TextKey } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
-import { errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
+import { Field, errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
 import { OneOf } from "../choice";
 import { leaseAddress } from "./Leases";
 
@@ -177,8 +177,7 @@ function ReadingSheet({
                 {photo ? t("mt_retake_photo") : t("mt_take_photo")}
                 <input type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
               </label>
-              <label className="field">
-                {t("mt_value_label")}, {k(`mt_unit_${meter.kind}`)}
+              <Field label={`${t("mt_value_label")}, ${k(`mt_unit_${meter.kind}`)}`}>
                 <input
                   className="input meter-input"
                   inputMode="decimal"
@@ -187,7 +186,7 @@ function ReadingSheet({
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                 />
-              </label>
+              </Field>
               {previous !== undefined && !error && (
                 <p className="hint small">{t("mt_value_hint", { value: num(previous) })}</p>
               )}
@@ -296,14 +295,12 @@ name={t("mt_form_provider")}
               />
               {providerId === null && <span className="hint small">{t("mt_form_no_provider_hint")}</span>}
             </div>
-            <label className="field">
-              {t("mt_form_account")}
+            <Field label={t("mt_form_account")}>
               <input className="input" maxLength={40} value={account} onChange={(e) => setAccount(e.target.value)} />
-            </label>
-            <label className="field">
-              {t("mt_form_label")}
+            </Field>
+            <Field label={t("mt_form_label")}>
               <input className="input" maxLength={40} placeholder={t("mt_form_label_ph")} value={label} onChange={(e) => setLabel(e.target.value)} />
-            </label>
+            </Field>
             <div className="field">
               {t("mt_form_submits")}
               <OneOf<MeterIn["submits"] & string>
@@ -324,17 +321,13 @@ name={t("mt_form_pays")}
                 onChange={setPays}
               />
             </div>
-            <label className="field">
-              {t("mt_form_tariff")}
+            <Field label={t("mt_form_tariff")} hint={t("mt_form_tariff_hint")}>
               <input className="input" inputMode="decimal" value={tariff} onChange={(e) => setTariff(e.target.value)} />
-              <span className="hint small">{t("mt_form_tariff_hint")}</span>
-            </label>
+            </Field>
             {!meter && (
-              <label className="field">
-                {t("mt_form_initial")}, {k(`mt_unit_${kind}`)}
+              <Field label={`${t("mt_form_initial")}, ${k(`mt_unit_${kind}`)}`} hint={t("mt_form_initial_hint")}>
                 <input className="input" inputMode="decimal" value={initial} onChange={(e) => setInitial(e.target.value)} />
-                <span className="hint small">{t("mt_form_initial_hint")}</span>
-              </label>
+              </Field>
             )}
             <button className="button" disabled={busy} onClick={() => run(() => save(body()), close)}>
               {t("mt_form_save")}

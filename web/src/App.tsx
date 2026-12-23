@@ -12,7 +12,7 @@ import { PastLeases, TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
 import { ListingScreen } from "./screens/Listing";
-import { FavoritesScreen, FilterScreen, ListingView, SavedSearches } from "./screens/Search";
+import { FavoritesScreen, ListingView, SavedSearches } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { ApplicationScreen, MyApplications } from "./screens/Applications";
 import { MetersScreen } from "./screens/Meters";
@@ -33,7 +33,6 @@ type State =
 type Route =
   | { name: "home" }
   | { name: "search" }
-  | { name: "filter" }
   | { name: "saved" }
   | { name: "past-leases" }
   | { name: "profile" }
@@ -56,7 +55,7 @@ type Route =
   | { name: "lease-notify"; id: string }
   | { name: "notifications" }
   | { name: "meters"; leaseId?: string; propertyId?: string }
-  | { name: "listing"; id: string }
+  | { name: "listing"; id: string; fresh?: boolean }
   | { name: "listing-view"; id: string }
   | { name: "favorites" }
   | { name: "applications" }
@@ -324,7 +323,6 @@ export function App() {
     onApplications: () => push({ name: "applications" }),
     onFavorites: () => push({ name: "favorites" }),
     onSaved: () => push({ name: "saved" }),
-    onFilter: () => push({ name: "filter" }),
     onPast: () => push({ name: "past-leases" }),
   };
 
@@ -355,9 +353,6 @@ export function App() {
       screen = (
         <Explore webApp={webApp} nav={{ ...exploreNav, onPast: undefined }} onBack={stack.length > 1 ? back : undefined} />
       );
-      break;
-    case "filter":
-      screen = <FilterScreen onDone={back} />;
       break;
     case "saved":
       screen = <SavedSearches onBack={back} onPick={back} />;
@@ -463,6 +458,8 @@ export function App() {
           onBack={back}
           onProfile={() => push({ name: "profile-form", id: route.id })}
           onTerms={() => push({ name: "rent-offer", id: route.id })}
+          fresh={!!route.fresh}
+          onFresh={(on) => replace({ ...route, fresh: on })}
         />
       );
       break;

@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 import type { StyleSpecification } from "maplibre-gl";
 // Воркер — окремим файлом: вбудований у звичайну збірку ламається, коли Vite знижує синтаксис.
-import { AttributionControl, LngLatBounds, Map as MapLibre, Marker, setWorkerUrl } from "maplibre-gl/dist/maplibre-gl-csp";
+import { AttributionControl, type LngLat, LngLatBounds, Map as MapLibre, Marker, setWorkerUrl } from "maplibre-gl/dist/maplibre-gl-csp";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
 import { useEffect, useRef } from "react";
 
@@ -40,6 +40,18 @@ const NEAR_X = 68;
 const NEAR_Y = 32;
 // Далі наближати нема сенсу: це вже один будинок.
 const ZOOM_MAX = 17;
+// Тап по ціні підводить сюди: видно будинок і вулиці довкола.
+const ZOOM_PICK = 16.3;
+const FLY_MS = 900;
+// Об'єм: що ближче, то більше нахил і вищі будинки (від плаского міста до кварталу).
+const TILT_FROM = 14;
+const TILT_TO = 16.3;
+const TILT_MAX = 52;
+// Підпис авторства видно спершу цілком, далі — за кнопкою ⓘ (вимоги OpenStreetMap: 5 с або рух карти).
+const CREDIT_MS = 5000;
+let creditShown = false;
+
+const tilt = (zoom: number) => TILT_MAX * Math.min(1, Math.max(0, (zoom - TILT_FROM) / (TILT_TO - TILT_FROM)));
 
 /** Кольори Домовика на готовому стилі, назви українською, без напису самого міста. */
 async function brandStyle(signal: AbortSignal): Promise<StyleSpecification> {
@@ -54,6 +66,27 @@ async function brandStyle(signal: AbortSignal): Promise<StyleSpecification> {
     else if (layer.type === "symbol" && layer.layout?.["text-field"] && !/shield|ref/.test(layer.id))
       layer.layout["text-field"] = ["coalesce", ["get", "name:uk"], ["get", "name"]];
   }
+  // Плаский план будинку змінює об'ємний, щойно карта нахиляється.
+  const flat = style.layers.find((l) => l.id === "building");
+  if (flat?.type === "fill") {
+    flat.maxzoom = TILT_FROM;
+    style.layers.splice(style.layers.findIndex((l) => l.type === "symbol"), 0, {
+      id: "building-3d",
+      type: "fill-extrusion",
+      source: flat.source,
+      "source-layer": "building",
+      minzoom: TILT_FROM,
+      paint: {
+        "fill-extrusion-color": "#e3e8de",
+        "fill-extrusion-opacity": 0.9,
+        "fill-extrusion-vertical-gradient": true,
+        "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], TILT_FROM, 0, TILT_TO - 0.8, ["coalesce", ["get", "render_min_height"], 0]],
+        "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], TILT_FROM, 0, TILT_TO - 0.8, ["coalesce", ["get", "render_height"], 6]],
+      },
+    });
+  }
+  // М'яке світло: стіни трохи темніші за дахи, а не чорні.
+  style.light = { anchor: "viewport", color: "#ffffff", intensity: 0.18, position: [1.2, 210, 30] };
   return style;
 }
 
@@ -78,9 +111,26 @@ export default function CityMap(props: Props) {
   const map = useRef<MapLibre | null>(null);
   const markers = useRef(new Map<string, Marker>());
   const fitted = useRef<string | null>(null);
+  // Куди летимо: шторка міняє висоту вже під час польоту, і його треба продовжити з новим відступом.
+  const flight = useRef<{ center: LngLat; zoom: number; until: number } | null>(null);
   // Обробники карти живуть довше за рендер — читають свіжі props звідси.
   const latest = useRef(props);
   latest.current = props;
+
+  function fly() {
+    const m = map.current;
+    const f = flight.current;
+    if (!m || !f) return;
+    const left = Math.max(0, f.until - performance.now());
+    m.easeTo({ center: f.center, zoom: f.zoom, padding: { top: 0, left: 0, right: 0, bottom: latest.current.inset }, duration: calm() ? 0 : left });
+  }
+
+  function flyTo(center: LngLat) {
+    const m = map.current;
+    if (!m) return;
+    flight.current = { center, zoom: Math.max(m.getZoom(), ZOOM_PICK), until: performance.now() + FLY_MS };
+    fly();
+  }
 
   function draw() {
     const m = map.current;
@@ -98,7 +148,10 @@ export default function CityMap(props: Props) {
           e.stopPropagation();
           const b = boundsOf(g.pins);
           const oneSpot = b.getNorthEast().distanceTo(b.getSouthWest()) < 15;
-          if (g.pins.length === 1 || oneSpot || m.getZoom() >= ZOOM_MAX - 0.1) latest.current.onPick(g.ids);
+          if (g.pins.length === 1 || oneSpot || m.getZoom() >= ZOOM_MAX - 0.1) {
+            latest.current.onPick(g.ids);
+            flyTo(b.getCenter());
+          }
           else m.fitBounds(b, { padding: 70, maxZoom: ZOOM_MAX, animate: !calm() });
         });
         const c = boundsOf(g.pins).getCenter();
@@ -136,6 +189,7 @@ export default function CityMap(props: Props) {
           style,
           center: camera?.center ?? center ?? [31, 49],
           zoom: camera?.zoom ?? (center ? 11.5 : 5),
+          pitch: tilt(camera?.zoom ?? 0),
           minZoom: 5,
           maxZoom: 18,
           attributionControl: false,
@@ -143,9 +197,20 @@ export default function CityMap(props: Props) {
           pitchWithRotate: false,
           touchPitch: false,
         });
+        // Нахил — наслідок масштабу: окремого жесту немає, і карта не лишається перекошеною.
+        m.transformCameraUpdate = ({ zoom }) => ({ pitch: tilt(zoom) });
         m.touchZoomRotate.disableRotation();
         m.setPadding({ top: 0, left: 0, right: 0, bottom: inset });
-        m.addControl(new AttributionControl({ compact: false }), "bottom-left");
+        m.addControl(new AttributionControl({ compact: true }), "bottom-left");
+        const foldCredit = () => {
+          const credit = m.getContainer().querySelector(".maplibregl-ctrl-attrib");
+          credit?.classList.remove("maplibregl-compact-show");
+          credit?.removeAttribute("open");
+          creditShown = true;
+        };
+        // Один раз показали — повертаючись з оголошення, починаємо зі згорнутого.
+        if (creditShown) m.once("load", foldCredit);
+        else m.once("load", () => window.setTimeout(foldCredit, CREDIT_MS));
         m.on("click", () => latest.current.onClear());
         m.on("moveend", () => {
           const c = m.getCenter();
@@ -171,16 +236,17 @@ export default function CityMap(props: Props) {
       map.current = null;
     };
     // Карта створюється один раз; далі її ведуть ефекти нижче.
-     
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     fit();
     draw();
-     
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.pins, props.fitKey, props.picked]);
 
   useEffect(() => {
+    if (flight.current && performance.now() < flight.current.until) return fly();
     map.current?.setPadding({ top: 0, left: 0, right: 0, bottom: props.inset });
   }, [props.inset]);
 

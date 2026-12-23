@@ -10,7 +10,7 @@ import { api, ApiFailure, type Amenity, type Application, type ListingCard, type
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
-import { areaText, EmptyState, errorText, Fold, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { Field, areaText, EmptyState, errorText, Fold, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { Facade } from "../facade";
 import { Rows, SectionRow } from "../sections";
 import { applicationState, ApplySheet } from "./Applications";
@@ -115,7 +115,8 @@ export function counts(f: Filter, floor: number) {
 
 // ------------------------------------------------------------- SRC-FILTER
 
-export function FilterScreen({ onDone }: { onDone: () => void }) {
+/** Фільтри шторкою над картою; сховали — застосовано. */
+export function FilterSheet({ onClose }: { onClose: () => void }) {
   const [options, setOptions] = useState<SearchOptions | null>(null);
   const [filter, setFilter] = useState<Filter>(loadFilter);
   const [error, setError] = useState<string | null>(null);
@@ -136,129 +137,129 @@ export function FilterScreen({ onDone }: { onDone: () => void }) {
   const c = counts(filter, floor);
 
   return (
-    <Screen onBack={onDone}>
-      <div className="title-row">
-        <h1 className="page-title">{t("src_filter_title")}</h1>
-        <button type="button" className="pill-button" disabled={c.total === 0} onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
-          <Icon name="close" size={18} />
-          {t("src_reset")}
-        </button>
-      </div>
-      <p className="page-lead filter-lead">{t("src_filter_intro")}</p>
-
-      <Fold id="search:place" icon="home" title={t("src_fold_place")} aside={<Picked n={c.place} />} defaultOpen>
-        <div className="field">
-          {t("src_kind")}
-          <div className="chips">
-            {(["apartment", "house"] as const).map((kind) => {
-              const on = filter.kinds?.includes(kind) ?? false;
-              return (
-                <button key={kind} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ kinds: toggle(filter.kinds ?? [], kind) })}>
-                  {k(`src_kind_${kind}`)}
-                </button>
-              );
-            })}
+    <Sheet label={t("src_filter_title")} onClose={onClose} className="filter-sheet">
+      {(close) => (
+        <>
+          <div className="sheet-head">
+            <h2>{t("src_filter_title")}</h2>
+            <button type="button" className="pill-button" disabled={c.total === 0} onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
+              <Icon name="close" size={18} />
+              {t("src_reset")}
+            </button>
           </div>
-        </div>
-        <div className="field">
-          {t("src_rooms")}
-          <div className="chips">
-            {ROOMS.map((r) => {
-              const on = filter.rooms?.includes(r) ?? false;
-              return (
-                <button key={r} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ rooms: toggle(filter.rooms ?? [], r) })}>
-                  {roomsLabel(r)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <label className="field">
-          {t("src_area_min")}
-          <input className="input" inputMode="decimal" maxLength={6} value={filter.area_min ?? ""} onChange={(e) => patch({ area_min: numOrNull(e.target.value) })} />
-        </label>
-      </Fold>
+          <p className="hint left small">{t("src_filter_intro")}</p>
 
-      <Fold id="search:price" icon="key" title={t("src_fold_price")} aside={<Picked n={c.price} />} defaultOpen>
-        <div className="pair">
-          <label className="field">
-            {t("src_price_min")}
-            <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
-          </label>
-          <label className="field">
-            {t("src_price_max")}
-            <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
-          </label>
-        </div>
-      </Fold>
+          <Fold id="search:place" icon="home" title={t("src_fold_place")} aside={<Picked n={c.place} />} defaultOpen>
+            <div className="field">
+              {t("src_kind")}
+              <div className="chips">
+                {(["apartment", "house"] as const).map((kind) => {
+                  const on = filter.kinds?.includes(kind) ?? false;
+                  return (
+                    <button key={kind} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ kinds: toggle(filter.kinds ?? [], kind) })}>
+                      {k(`src_kind_${kind}`)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="field">
+              {t("src_rooms")}
+              <div className="chips">
+                {ROOMS.map((r) => {
+                  const on = filter.rooms?.includes(r) ?? false;
+                  return (
+                    <button key={r} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ rooms: toggle(filter.rooms ?? [], r) })}>
+                      {roomsLabel(r)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <Field label={t("src_area_min")}>
+              <input className="input" inputMode="decimal" maxLength={6} value={filter.area_min ?? ""} onChange={(e) => patch({ area_min: numOrNull(e.target.value) })} />
+            </Field>
+          </Fold>
 
-      {options && options.districts.length > 0 && (
-        <Fold id="search:districts" icon="building" title={t("src_districts")} aside={<Picked n={c.districts} />}>
-          <div className="chips">
-            {options.districts.map((d) => {
-              const on = filter.district_ids?.includes(d.id) ?? false;
-              return (
-                <button key={d.id} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ district_ids: toggle(filter.district_ids ?? [], d.id) })}>
-                  {d.name.replace(/ район$/, "")}
-                </button>
-              );
-            })}
+          <Fold id="search:price" icon="key" title={t("src_fold_price")} aside={<Picked n={c.price} />} defaultOpen>
+            <div className="pair">
+              <Field label={t("src_price_min")}>
+                <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
+              </Field>
+              <Field label={t("src_price_max")}>
+                <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
+              </Field>
+            </div>
+          </Fold>
+
+          {options && options.districts.length > 0 && (
+            <Fold id="search:districts" icon="building" title={t("src_districts")} aside={<Picked n={c.districts} />}>
+              <div className="chips">
+                {options.districts.map((d) => {
+                  const on = filter.district_ids?.includes(d.id) ?? false;
+                  return (
+                    <button key={d.id} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ district_ids: toggle(filter.district_ids ?? [], d.id) })}>
+                      {d.name.replace(/ район$/, "")}
+                    </button>
+                  );
+                })}
+              </div>
+            </Fold>
+          )}
+
+          <Fold id="search:living" icon="user" title={t("src_living")} aside={<Picked n={c.living} />}>
+            <div className="chips">
+              {LIVING.map((key) => {
+                const on = Boolean(filter[key]);
+                return (
+                  <button key={key} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ [key]: !on })}>
+                    {k(`src_${key}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </Fold>
+
+          <Fold id="search:amenities" icon="check" title={t("src_amenities")} aside={<Picked n={c.amenities} />}>
+            <div className="chips">
+              {(options?.amenities ?? []).map((a: Amenity) => {
+                const on = filter.amenities?.includes(a) ?? false;
+                return (
+                  <button key={a} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ amenities: toggle(filter.amenities ?? [], a) })}>
+                    {k(`src_amenity_${a}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </Fold>
+
+          <Fold id="search:completeness" icon="doc" title={t("src_fold_profile")} aside={<Picked n={c.profile} />}>
+            <label className="field">
+              {completeness <= floor ? t("src_completeness_any") : k("src_completeness_from", { n: String(completeness) })}
+              <input
+                className="range"
+                type="range"
+                min={floor}
+                max={100}
+                step={5}
+                value={completeness}
+                onChange={(e) => patch({ completeness_min: Number(e.target.value) })}
+              />
+            </label>
+            <p className="hint small">{t("src_completeness_hint")}</p>
+          </Fold>
+
+          {error && <p className="error">{error}</p>}
+          <div className="filter-done">
+            <button className="button" onClick={close}>
+              <Icon name="check" size={20} />
+              {t("src_go")}
+              {c.total > 0 && <span className="count">{c.total}</span>}
+            </button>
           </div>
-        </Fold>
+        </>
       )}
-
-      <Fold id="search:living" icon="user" title={t("src_living")} aside={<Picked n={c.living} />}>
-        <div className="chips">
-          {LIVING.map((key) => {
-            const on = Boolean(filter[key]);
-            return (
-              <button key={key} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ [key]: !on })}>
-                {k(`src_${key}`)}
-              </button>
-            );
-          })}
-        </div>
-      </Fold>
-
-      <Fold id="search:amenities" icon="check" title={t("src_amenities")} aside={<Picked n={c.amenities} />}>
-        <div className="chips">
-          {(options?.amenities ?? []).map((a: Amenity) => {
-            const on = filter.amenities?.includes(a) ?? false;
-            return (
-              <button key={a} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ amenities: toggle(filter.amenities ?? [], a) })}>
-                {k(`src_amenity_${a}`)}
-              </button>
-            );
-          })}
-        </div>
-      </Fold>
-
-      <Fold id="search:completeness" icon="doc" title={t("src_fold_profile")} aside={<Picked n={c.profile} />}>
-        <label className="field">
-          {completeness <= floor ? t("src_completeness_any") : k("src_completeness_from", { n: String(completeness) })}
-          <input
-            className="range"
-            type="range"
-            min={floor}
-            max={100}
-            step={5}
-            value={completeness}
-            onChange={(e) => patch({ completeness_min: Number(e.target.value) })}
-          />
-        </label>
-        <p className="hint small">{t("src_completeness_hint")}</p>
-      </Fold>
-
-      {error && <p className="error">{error}</p>}
-      <div className="sticky-spacer" />
-      <div className="sticky-action">
-        <button className="button" onClick={onDone}>
-          <Icon name="check" size={20} />
-          {t("src_go")}
-          {c.total > 0 && <span className="count">{c.total}</span>}
-        </button>
-      </div>
-    </Screen>
+    </Sheet>
   );
 }
 
@@ -365,10 +366,9 @@ export function SaveSearch({ filter, options, empty }: { filter: Filter; options
     <section className="card">
       <h2>{t("src_save_title")}</h2>
       <p className="hint small">{t(empty ? "src_save_hint_empty" : "src_save_hint")}</p>
-      <label className="field">
-        {t("src_save_name")}
+      <Field label={t("src_save_name")}>
         <input className="input" maxLength={60} value={name ?? summary} onChange={(e) => setName(e.target.value)} />
-      </label>
+      </Field>
       {error && <p className="error">{error}</p>}
       <button className="button" disabled={busy} onClick={save}>
         {t("src_save")}
@@ -619,10 +619,9 @@ function BlockListing({ id, onDone }: { id: string; onDone: () => void }) {
                   {t(key)}
                 </button>
               ))}
-              <label className="field">
-                {t("mod_reason_other")}
+              <Field label={t("mod_reason_other")}>
                 <input className="input" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
-              </label>
+              </Field>
               {error && <p className="error">{error}</p>}
               <button className="button" disabled={busy || reason.trim().length < 2} onClick={() => block(reason)}>
                 {t("mod_block_do")}

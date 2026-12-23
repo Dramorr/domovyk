@@ -16,7 +16,7 @@ import { DIIA_URL } from "../config";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { StateLine } from "../sections";
-import { errorCode, errorField, errorText, NavContext, Sheet, SheetHead, toast } from "../ui";
+import { Field, errorCode, errorField, errorText, NavContext, Sheet, SheetHead, toast } from "../ui";
 import { Stepper, type Step } from "./Stepper";
 import { PdfPreview } from "./PdfPreview";
 
@@ -127,19 +127,18 @@ function StreetInput({ value, city, onChange }: { value: string; city?: string; 
   const open = !!found && found.length > 0;
   return (
     <>
-      <label className="field" htmlFor="prp-street">
-        {t("prp_street")}
-      </label>
       <div className={`search-field street${open ? " open" : ""}`}>
-        <input
-          id="prp-street"
-          className="input"
-          autoComplete="off"
-          value={value}
-          maxLength={100}
-          placeholder={t("prp_street_placeholder")}
-          onChange={(e) => onChange(e.target.value)}
-        />
+        <Field label={t("prp_street")}>
+          <input
+            id="prp-street"
+            className="input"
+            autoComplete="off"
+            value={value}
+            maxLength={100}
+            placeholder={t("prp_street_placeholder")}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </Field>
         {open && (
           <div className="suggest" role="listbox" aria-label={t("prp_street")}>
             {found.map((street) => (
@@ -311,8 +310,7 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
           )}
           <StreetInput value={draft.street} city={city} onChange={(street) => set({ street, address: null })} />
           <div className={draft.kind === "apartment" ? "pair" : undefined}>
-            <label className="field">
-              {t("prp_house")}
+            <Field label={t("prp_house")}>
               <input
                 className="input"
                 value={draft.house}
@@ -320,12 +318,11 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
                 placeholder="12"
                 onChange={(e) => set({ house: e.target.value, address: null })}
               />
-            </label>
+            </Field>
             {draft.kind === "apartment" && (
-              <label className="field">
-                {t("prp_apartment")}
+              <Field label={t("prp_apartment")}>
                 <input className="input" value={draft.apartment} maxLength={10} onChange={(e) => set({ apartment: e.target.value })} />
-              </label>
+              </Field>
             )}
           </div>
           <p className="field">{t("prp_rooms")}</p>
@@ -338,18 +335,15 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
           />
           <p className="hint small">{t("prp_more_optional")}</p>
           <div className="pair three">
-            <label className="field">
-              {t("prp_entrance")}
+            <Field label={t("prp_entrance")}>
               <input className="input" value={draft.entrance} maxLength={10} onChange={(e) => set({ entrance: e.target.value })} />
-            </label>
-            <label className="field">
-              {t("prp_floor")}
+            </Field>
+            <Field label={t("prp_floor")}>
               <input className="input" inputMode="numeric" value={draft.floor} maxLength={3} onChange={(e) => set({ floor: e.target.value })} />
-            </label>
-            <label className="field">
-              {t("prp_area")}
+            </Field>
+            <Field label={t("prp_area")}>
               <input className="input" inputMode="decimal" value={draft.area} maxLength={7} onChange={(e) => set({ area: e.target.value })} />
-            </label>
+            </Field>
           </div>
         </>
       ),

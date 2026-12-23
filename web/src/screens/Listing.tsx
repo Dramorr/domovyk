@@ -56,6 +56,8 @@ export function ListingScreen({
   onBack,
   onProfile,
   onTerms,
+  fresh,
+  onFresh,
 }: {
   id: string;
   webApp: WebApp;
@@ -63,13 +65,14 @@ export function ListingScreen({
   onProfile: () => void;
   /** «Умови оренди» квартири — звідти ціна й умови оголошення (ADR 0027). */
   onTerms: () => void;
+  /** Натиснули «Нове оголошення»: тримаємо в маршруті, щоб пережити похід в умови чи анкету. */
+  fresh: boolean;
+  onFresh: (on: boolean) => void;
 }) {
   const [prop, setProp] = useState<Property | null>(null);
   const [state, setState] = useState<ListingState | null>(null);
   const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
   const [declared, setDeclared] = useState(false);
-  // Оголошення здано чи знято: показуємо підсумок, а форма — лише після «Нове оголошення».
-  const [fresh, setFresh] = useState(false);
   const [ownership, setOwnership] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +89,7 @@ export function ListingScreen({
     setError(null);
     try {
       setState(await action());
-      setFresh(false);
+      onFresh(false);
     } catch (e) {
       setError(listingError(e));
     } finally {
@@ -99,8 +102,9 @@ export function ListingScreen({
     return <Screen onBack={onBack}>{wait}</Screen>;
   }
 
-  const listing = state.listing;
   const r = state.readiness;
+  // «Здано» — лише поки оренда триває. Вона скінчилась — квартира вільна, оголошення починаємо з чистого.
+  const listing = state.listing?.status === "rented" && !r.unit_busy ? null : (state.listing ?? null);
   const live = listing !== null && LIVE.includes(listing.status);
   const editing = live || fresh || listing === null;
   const status = live ? listing.status : null;
@@ -128,10 +132,12 @@ export function ListingScreen({
           {listing.block_reason && <p>{t("lst_blocked_reason", { reason: listing.block_reason })}</p>}
           <p className="hint">{t("lst_was_price", { rent: rentText(listing.price_amount) })}</p>
           {!r.unit_busy && listing.status !== "blocked" && (
-            <button className="button" onClick={() => setFresh(true)}>
-              <Icon name="plus" size={20} />
-              {t("lst_new")}
-            </button>
+            <div className="home-cta">
+              <button className="button" onClick={() => onFresh(true)}>
+                <Icon name="plus" size={20} />
+                {t("lst_new")}
+              </button>
+            </div>
           )}
         </>
       )}

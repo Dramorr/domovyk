@@ -7,7 +7,7 @@ import { api, ApiFailure, type Application, type ApplicationCard, type DeclineRe
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
-import { Avatar, EmptyState, errorCode, errorText, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, shortStreet } from "../ui";
+import { Field, Avatar, EmptyState, errorCode, errorText, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, shortStreet } from "../ui";
 import { Facade } from "../facade";
 import { Rows, SectionRow, StateLine, type Line, type Tone } from "../sections";
 import { PhotoImage } from "./Photos";
@@ -95,8 +95,7 @@ export function ApplySheet({
         <>
           <SheetHead title={t("ap_new_title")} onClose={close} />
       <p className="hint small">{t("ap_new_hint")}</p>
-      <label className="field">
-        {t("ap_new_message")}
+      <Field label={t("ap_new_message")}>
         <textarea
           className="input"
           rows={4}
@@ -105,7 +104,7 @@ export function ApplySheet({
           placeholder={t("ap_new_placeholder")}
           onChange={(e) => setText(e.target.value)}
         />
-      </label>
+      </Field>
       {error && <p className="error">{error}</p>}
       <button className="button" disabled={busy} onClick={send}>
         <Icon name="send" size={20} />

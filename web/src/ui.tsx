@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { cloneElement, createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { api, ApiFailure } from "./api/client";
@@ -340,6 +340,47 @@ function Hero({ onBack, body, onMenu }: { onBack?: () => void; body: ReactNode; 
         </button>
       )}
     </header>
+  );
+}
+
+// ------------------------------------------------------------- поле форми
+
+/** Куди розлітається літера підпису: завжди однаково для того самого місця, але без видимого ладу. */
+function scatter(i: number): CSSProperties {
+  const x = ((i * 37) % 23) - 11;
+  const y = -8 - ((i * 53) % 17);
+  const turn = ((i * 71) % 61) - 30;
+  return { "--x": `${x}px`, "--y": `${y}px`, "--turn": `${turn}deg`, "--wait": `${(i * 29) % 110}ms` } as CSSProperties;
+}
+
+/** Поле з назвою всередині: у фокусі літери розсіюються, а назва лишається дрібно вгорі.
+ *  Приклад (placeholder) видно лише у фокусі; `keep` — коли порожнє поле теж щось каже
+ *  (збережена маска картки): тоді назва вгорі завжди. */
+export function Field({
+  label,
+  keep = false,
+  hint,
+  children,
+}: {
+  label: string;
+  keep?: boolean;
+  hint?: string;
+  children: ReactElement<{ placeholder?: string }>;
+}) {
+  return (
+    <label className={`fl${keep ? " keep" : ""}`}>
+      {/* Непорожній placeholder: за ним CSS (:placeholder-shown) знає, що поле порожнє. */}
+      {cloneElement(children, { placeholder: children.props.placeholder || " " })}
+      <span className="fl-top">{label}</span>
+      <span className="fl-name" aria-hidden="true">
+        {[...label].map((ch, i) => (
+          <span key={i} style={scatter(i)}>
+            {ch}
+          </span>
+        ))}
+      </span>
+      {hint && <span className="hint small">{hint}</span>}
+    </label>
   );
 }
 

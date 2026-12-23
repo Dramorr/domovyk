@@ -8,7 +8,7 @@ import { t, type TextKey } from "../i18n";
 import { openLink, requestContact, type WebApp } from "../telegram";
 import { Icon, type IconName } from "../icons";
 import { MascotArt } from "../mascot";
-import { errorText, Mascot, Screen } from "../ui";
+import { Field, errorText, Mascot, Screen } from "../ui";
 
 const NAME_RE = /^\p{L}[\p{L} '’ʼ-]*$/u;
 
@@ -97,8 +97,7 @@ export function ConsentAndName({
   return (
     <Screen onBack={() => setStep("intro")}>
       <h1 className="page-title">{t("onb_name_title")}</h1>
-      <label className="field">
-        {t("onb_name_label")}
+      <Field label={t("onb_name_label")}>
         <input
           className="input"
           value={name}
@@ -107,7 +106,7 @@ export function ConsentAndName({
           placeholder={t("onb_name_placeholder")}
           onChange={(e) => setName(e.target.value)}
         />
-      </label>
+      </Field>
       <div className="field">
         {t("prof_birth_date")}
         <BirthDateInput value={birth} onChange={setBirth} />

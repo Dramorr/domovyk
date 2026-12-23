@@ -1,6 +1,6 @@
 // Оренда (BOT_FLOWS §7, §9): список, нова оренда, запрошення, умови, сповіщення. Картка — LeaseCard.tsx.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import {
   api,
@@ -22,11 +22,12 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
-import { errorCode, errorField, errorText, formatAddress, formatDate, Screen, toast } from "../ui";
+import { errorCode, errorField, errorText, Field, formatAddress, formatDate, Screen, Sheet, SheetHead, toast } from "../ui";
 import { MoneyInput } from "../money";
 import { ManyOf, OneOf } from "../choice";
 import { RULE_FIELDS } from "../profileSpec";
-import { Answer, type Values } from "./ProfileQuestions";
+import { AnswerRow, EditSheet, summary, type Values } from "./ProfileQuestions";
+import { OptionIcon } from "../optionIcons";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -172,7 +173,8 @@ export function LeaseRows({
 
 type Method = PayMethod;
 
-const METHODS: Method[] = ["card", "iban", "jar", "cash"];
+// Банку monobank більше не пропонуємо; у старих орендах вона лишається, доки умови не змінять.
+const METHODS: Method[] = ["card", "iban", "fop", "cash"];
 
 type Form = {
   unitId: string | null;
@@ -189,7 +191,7 @@ type Form = {
   methods: Method[];
   card: string;
   iban: string;
-  jar: string;
+  fop: string;
   recipient: string;
   terms: LeaseTerms;
 };
@@ -234,14 +236,15 @@ function blankForm(start: string, rent = ""): Form {
     methods: ["card"],
     card: "",
     iban: "",
-    jar: "",
+    fop: "",
     recipient: "",
     terms: DEFAULT_TERMS,
   };
 }
 
 function payMethods(pay: { method: Method; methods?: Method[] }): Method[] {
-  return pay.methods && pay.methods.length ? pay.methods : [pay.method];
+  const all = pay.methods && pay.methods.length ? pay.methods : [pay.method];
+  return all.filter((m) => METHODS.includes(m));
 }
 
 function fromLease(l: Lease): Form {
@@ -333,6 +336,8 @@ export function LeaseForm({
   });
   // Зміна наявного відкривається з підсумку: олівцем — у потрібний розділ.
   const [at, setAt] = useState(lease || (offerMode && offer) ? 3 : 0);
+  /** Правило, чию шторку відкрито. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Незавершені оренди цього об'єкта: другу на те саме не створити (сервер відповість 409).
@@ -386,7 +391,7 @@ export function LeaseForm({
 
   function payDetails() {
     if (!nonCash.length) return null;
-    return { card: f.card || null, iban: f.iban || null, jar_url: f.jar || null, recipient_name: f.recipient || null };
+    return { card: f.card || null, iban: f.iban || null, fop_iban: f.fop || null, recipient_name: f.recipient || null };
   }
 
   function body(): LeaseConditions {
@@ -457,7 +462,7 @@ export function LeaseForm({
     f.methods.length > 0 &&
     has("card", digitsOnly(f.card).length >= 16) &&
     has("iban", f.iban.replace(/\s/g, "").length >= 29) &&
-    has("jar", f.jar.trim().length > 10) &&
+    has("fop", f.fop.replace(/\s/g, "").length >= 29) &&
     (!nonCash.length || f.recipient.trim().length >= 3 || !!stored?.recipient);
   const moneyOk = rentOk && (propose || payOk);
   const next = (i: number, disabled = false) => ({ label: t("next"), disabled, onClick: () => go(i + 1) });
@@ -465,7 +470,7 @@ export function LeaseForm({
   const payLine = f.methods
     .map((m) => {
       const mask = m === "cash" ? null : storedMask(m);
-      return `${k(`ls_pay_${m}`)}${mask && !(m === "card" ? f.card : m === "iban" ? f.iban : f.jar) ? ` ${mask}` : ""}`;
+      return `${k(`ls_pay_${m}`)}${mask && !(m === "card" ? f.card : m === "iban" ? f.iban : f.fop) ? ` ${mask}` : ""}`;
     })
     .join(", ");
   const moneyLine = [
@@ -476,18 +481,99 @@ export function LeaseForm({
     .filter(Boolean)
     .join(" · ");
 
+  // Правила — рядками «питання — відповідь», як в анкеті: варіанти відкриває шторка.
+  // Тварини й реєстрація — пункти договору; решта (ADR 0033) — лише про квартиру.
+  const living = RULE_FIELDS.filter((r) => offerMode || r.key === "pets" || r.key === "residence_registration");
+  const ruleValues: Values = Object.fromEntries(living.map((r) => [r.key, ruleValue(r.key)]));
+  const ruleName = (key: string) =>
+    k(key === "residence_registration" || key === "max_occupants" ? `pf_digest_${key}` : `pf_${key}`);
+  const contractRules: { key: string; name: string; title: string; text: string; options: (done: () => void) => ReactNode }[] = [
+    {
+      key: "utilities_payer",
+      name: t("ls_utilities"),
+      title: t("ls_utilities"),
+      text: k(`ls_util_${f.terms.utilities_payer}`),
+      options: (done) => (
+        <OneOf<LeaseTerms["utilities_payer"]>
+          name={t("ls_utilities")}
+          value={f.terms.utilities_payer}
+          options={["tenant_direct", "landlord", "included"]}
+          label={(v) => k(`ls_util_${v}`)}
+          onChange={(v) => {
+            term({ utilities_payer: v });
+            done();
+          }}
+        />
+      ),
+    },
+    {
+      key: "minor_repairs",
+      name: t("ls_minor"),
+      title: t("ls_minor"),
+      text: k(`ls_side_${f.terms.minor_repairs}`),
+      options: (done) => (
+        <OneOf<LeaseTerms["minor_repairs"]>
+          name={t("ls_minor")}
+          value={f.terms.minor_repairs}
+          options={["tenant", "landlord"]}
+          label={(v) => k(`ls_side_${v}`)}
+          onChange={(v) => {
+            term({ minor_repairs: v });
+            done();
+          }}
+        />
+      ),
+    },
+    {
+      key: "visits_notice_hours",
+      name: t("ls_visits_short"),
+      title: t("ls_visits"),
+      text: t("ls_notice_in", { n: t("ls_hours_n", { n: String(f.terms.visits_notice_hours) }) }),
+      options: (done) => (
+        <OneOf<number>
+          name={t("ls_visits")}
+          value={f.terms.visits_notice_hours}
+          options={[12, 24, 48]}
+          label={(n) => t("ls_hours_n", { n: String(n) })}
+          onChange={(n) => {
+            term({ visits_notice_hours: n });
+            done();
+          }}
+        />
+      ),
+    },
+    {
+      key: "early_termination_notice_days",
+      name: t("ls_early_short"),
+      title: t("ls_early"),
+      text: t("ls_notice_in", { n: t("ls_days_n", { n: String(f.terms.early_termination_notice_days) }) }),
+      options: (done) => (
+        <OneOf<number>
+          name={t("ls_early")}
+          value={f.terms.early_termination_notice_days}
+          options={[14, 30, 60]}
+          label={(n) => t("ls_days_n", { n: String(n) })}
+          onChange={(n) => {
+            term({ early_termination_notice_days: n });
+            done();
+          }}
+        />
+      ),
+    },
+  ];
+  const livingEdit = living.find((r) => r.key === editing);
+  const contractEdit = contractRules.find((r) => r.key === editing);
+
   type LeaseStep = Step & { fields?: string[] };
   const steps: LeaseStep[] = [
     offerMode
       ? {
           key: "dates",
           title: t("ro_step_term_title"),
-          text: offer ? undefined : t("ro_hint"),
           fields: ["min_months", "available_from"],
           content: (
             <section className="card">
-              <label className="field">
-                {t("ro_min_months")}
+              <Field label={t("ro_min_months")}>
                 <input
                   className="input"
                   inputMode="numeric"
@@ -495,12 +581,10 @@ export function LeaseForm({
                   value={f.minMonths == null ? "" : String(f.minMonths)}
                   onChange={(e) => set({ minMonths: monthsInput(e.target.value) })}
                 />
-              </label>
-              <p className="hint small">{t("ro_min_hint")}</p>
-              <label className="field">
-                {t("lst_from")}
+              </Field>
+              <Field label={t("lst_from")}>
                 <input className="input" type="date" min={today} value={f.start} onChange={(e) => set({ start: e.target.value || today })} />
-              </label>
+              </Field>
             </section>
           ),
           action: next(0),
@@ -526,10 +610,9 @@ export function LeaseForm({
               {/* Зайнятий об'єкт — заповнювати нічого. */}
               {!blocking && (
                 <section className="card">
-                  <label className="field">
-                    {t("ls_start")}
+                  <Field label={t("ls_start")}>
                     <input className="input" type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
-                  </label>
+                  </Field>
                   <div className="chips">
                     <button type="button" className={`chip${f.start === firstOfNextMonth() ? " active" : ""}`} onClick={() => set({ start: firstOfNextMonth() })}>
                       {t("ls_start_next_month")}
@@ -541,10 +624,9 @@ export function LeaseForm({
                   <p className="field">{t("ls_months")}</p>
                   <OneOf<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
                   {!MONTHS.includes(f.months) && <p className="hint small">{t("ls_months_custom", { n: String(f.months) })}</p>}
-                  <label className="field">
-                    {t("ls_months_other")}
+                  <Field label={t("ls_months_other")}>
                     <input className="input" inputMode="numeric" value={String(f.months)} onChange={(e) => set({ months: monthsInput(e.target.value) ?? 1 })} />
-                  </label>
+                  </Field>
                   {f.minMonths != null && f.months < f.minMonths && (
                     <p className="hint small">{t("ls_months_below_min", { n: String(f.minMonths) })}</p>
                   )}
@@ -558,27 +640,23 @@ export function LeaseForm({
     {
       key: "money",
       title: t("ls_step_pay_title"),
-      fields: ["rent_amount", "rent_due_day", "deposit_amount", "card", "iban", "jar_url", "recipient_name", "pay_details", "pay_methods"],
+      fields: ["rent_amount", "rent_due_day", "deposit_amount", "card", "iban", "fop_iban", "recipient_name", "pay_details", "pay_methods"],
       content: (
         <>
           <section className="card">
-            <label className="field">
-              {t("ls_rent_monthly")}
+            <Field label={t("ls_rent_monthly")}>
               <MoneyInput
                 value={f.rent}
                 placeholder="15 000"
                 onChange={(v) => set(f.depositTouched ? { rent: v } : { rent: v, deposit: v })}
               />
-            </label>
-            <label className="field">
-              {t("ls_deposit")}
+            </Field>
+            <Field label={t("ls_deposit")}>
               <MoneyInput value={f.deposit} placeholder={t("ro_no_deposit")} onChange={(v) => set({ deposit: v, depositTouched: true })} />
-            </label>
-            {!f.depositTouched && <p className="hint small">{t("ls_deposit_copy_hint")}</p>}
+            </Field>
             {!offerMode && (
               <>
-                <label className="field">
-                  {t("ls_due_day")}
+                <Field label={t("ls_due_day")}>
                   <input
                     className="input"
                     inputMode="numeric"
@@ -588,47 +666,42 @@ export function LeaseForm({
                       set({ dueDay: n ? Math.min(28, n) : null });
                     }}
                   />
-                </label>
+                </Field>
                 <p className="hint small">{t("ls_due_day_hint")}</p>
               </>
             )}
           </section>
           {!propose && (
             <section className="card">
-              <p className="field">{t("ls_pay_how")}</p>
+              <h2>{t("ls_pay_how")}</h2>
               <ManyOf<Method>
                 name={t("ls_pay_how")}
                 values={f.methods}
                 options={METHODS}
                 label={(m) => k(`ls_pay_${m}_short`)}
+                icon={(m) => <OptionIcon field="pay" option={m} />}
                 onToggle={toggle}
               />
-              <p className="hint small">{t("ls_pay_several_hint")}</p>
               {f.methods.includes("card") && (
-                <label className="field">
-                  {t("ls_card")}
+                <Field label={t("ls_card")} keep={!!storedMask("card")}>
                   <input className="input" inputMode="numeric" autoComplete="off" value={f.card} placeholder={storedMask("card") ?? "0000 0000 0000 0000"} onChange={(e) => set({ card: e.target.value })} />
-                </label>
+                </Field>
               )}
               {f.methods.includes("iban") && (
-                <label className="field">
-                  {t("ls_iban")}
+                <Field label={t("ls_iban")} keep={!!storedMask("iban")}>
                   <input className="input" autoComplete="off" value={f.iban} placeholder={storedMask("iban") ?? "UA…"} onChange={(e) => set({ iban: e.target.value })} />
-                </label>
+                </Field>
               )}
-              {f.methods.includes("jar") && (
-                <label className="field">
-                  {t("ls_jar")}
-                  <input className="input" value={f.jar} placeholder={storedMask("jar") ?? "https://send.monobank.ua/jar/…"} onChange={(e) => set({ jar: e.target.value })} />
-                </label>
+              {f.methods.includes("fop") && (
+                <Field label={t("ls_fop_iban")} keep={!!storedMask("fop")}>
+                  <input className="input" autoComplete="off" value={f.fop} placeholder={storedMask("fop") ?? "UA…"} onChange={(e) => set({ fop: e.target.value })} />
+                </Field>
               )}
               {nonCash.length > 0 && (
-                <label className="field">
-                  {t("ls_recipient")}
+                <Field label={t("ls_recipient")} keep={!!stored?.recipient}>
                   <input className="input" value={f.recipient} placeholder={stored?.recipient ?? ""} onChange={(e) => set({ recipient: e.target.value })} />
-                </label>
+                </Field>
               )}
-              {nonCash.some((m) => storedMask(m)) && <p className="hint small">{t("ls_pay_stored_hint")}</p>}
               {nonCash.length === 0 && f.methods.length > 0 && <p className="hint small">{t("ls_pay_cash_hint")}</p>}
             </section>
           )}
@@ -641,50 +714,17 @@ export function LeaseForm({
       title: t("ls_step_rules_title"),
       fields: ["visits_notice_hours", "minor_repairs", "utilities_payer", "pets_allowed", "residence_registration", "max_occupants", "early_termination_notice_days"],
       content: (
-        <section className="card">
-          <p className="field">{t("ls_visits")}</p>
-          <OneOf<number>
-            name={t("ls_visits")}
-            value={f.terms.visits_notice_hours}
-            options={[12, 24, 48]}
-            label={(n) => t("ls_hours_n", { n: String(n) })}
-            onChange={(n) => term({ visits_notice_hours: n })}
-          />
-          <p className="field">{t("ls_minor")}</p>
-          <OneOf<LeaseTerms["minor_repairs"]>
-            name={t("ls_minor")}
-            value={f.terms.minor_repairs}
-            options={["tenant", "landlord"]}
-            label={(v) => k(`ls_side_${v}`)}
-            onChange={(v) => term({ minor_repairs: v })}
-          />
-          <div className="field">
-            {t("ls_utilities")}
-            <OneOf<LeaseTerms["utilities_payer"]>
-name={t("ls_utilities")}
-              value={f.terms.utilities_payer}
-              options={["tenant_direct", "landlord", "included"]}
-              label={(v) => k(`ls_util_${v}`)}
-              onChange={(v) => term({ utilities_payer: v })}
-            />
-          </div>
-          {/* Тварини й реєстрація — пункти договору; решта правил (ADR 0033) — лише про квартиру. */}
-          {RULE_FIELDS.filter((r) => offerMode || r.key === "pets" || r.key === "residence_registration").map((r) => (
-            <div key={r.key} className="rule-field">
-              <p className="field">{k(`pf_${r.key}`)}</p>
-              <Answer spec={r} value={ruleValue(r.key)} onChange={(v) => setRule(r.key, v)} />
-            </div>
-          ))}
-          <p className="field">{t("ls_early")}</p>
-          <OneOf<number>
-            name={t("ls_early")}
-            value={f.terms.early_termination_notice_days}
-            options={[14, 30, 60]}
-            label={(n) => t("ls_days_n", { n: String(n) })}
-            onChange={(n) => term({ early_termination_notice_days: n })}
-          />
+        <div className="rule-list">
+          <ul className="pq-summary">
+            {living.map((r) => (
+              <AnswerRow key={r.key} name={ruleName(r.key)} text={summary(r, ruleValues)} onClick={() => setEditing(r.key)} />
+            ))}
+            {contractRules.map((r) => (
+              <AnswerRow key={r.key} name={r.name} text={r.text} onClick={() => setEditing(r.key)} />
+            ))}
+          </ul>
           <p className="hint small">{t("ls_rules_fixed_hint")}</p>
-        </section>
+        </div>
       ),
       action: next(2),
     },
@@ -725,16 +765,30 @@ name={t("ls_utilities")}
   const title = offerMode ? t("ro_title") : propose ? t("ls_propose_title") : lease ? t("ls_edit_title") : t("ls_new_title");
   const where = property ? formatAddress(property) : lease ? leaseAddress(lease) : undefined;
   return (
-    <Stepper
-      steps={steps}
-      at={at}
-      onGo={go}
-      onExit={onBack}
-      title={title}
-      subtitle={where}
-      error={error}
-      open={!!lease || (offerMode && !!offer)}
-    />
+    <>
+      <Stepper
+        steps={steps}
+        at={at}
+        onGo={go}
+        onExit={onBack}
+        title={title}
+        subtitle={where}
+        error={error}
+        open={!!lease || (offerMode && !!offer)}
+      />
+      {/* Поза слайдером: свайп у шторці не має гортати кроки. */}
+      {livingEdit && <EditSheet spec={livingEdit} values={ruleValues} onChange={setRule} onClose={() => setEditing(null)} />}
+      {contractEdit && (
+        <Sheet label={contractEdit.title} onClose={() => setEditing(null)} className="pq-sheet">
+          {(close) => (
+            <>
+              <SheetHead title={contractEdit.title} onClose={close} />
+              {contractEdit.options(close)}
+            </>
+          )}
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -764,7 +818,7 @@ function fieldLabel(field: string): string {
   const map: Record<string, TextKey> = {
     card: "ls_card",
     iban: "ls_iban",
-    jar_url: "ls_jar",
+    fop_iban: "ls_fop_iban",
     recipient_name: "ls_recipient",
     rent_amount: "ls_rent_monthly",
     min_months: "ro_min_months",
@@ -1001,8 +1055,7 @@ export function TerminationBlock({
   return (
     <section className="card">
       <h2>{t("ls_term_title")}</h2>
-      <label className="field">
-        {t("ls_term_date")}
+      <Field label={t("ls_term_date")}>
         <input
           className="input"
           type="date"
@@ -1011,7 +1064,7 @@ export function TerminationBlock({
           max={l.end_date}
           onChange={(e) => setDate(e.target.value)}
         />
-      </label>
+      </Field>
       <p className="hint small">
         {t("ls_term_date_hint", { n: String(l.terms.early_termination_notice_days), date: formatDate(l.termination_earliest ?? l.end_date) })}
       </p>
@@ -1081,37 +1134,32 @@ export function LeaseNotifications({ id, onBack }: { id: string; onBack: () => v
         <div className="field">
           {t("nt_chat")}
           <OneOf<boolean> name={t("nt_chat")} value={p.chat_message ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ chat_message: b })} />
-name={t("nt_chat")}
         </div>
         <div className="field">
           {t("nt_lease")}
           <OneOf<boolean> name={t("nt_lease")} value={p.lease_update ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ lease_update: b })} />
-name={t("nt_lease")}
         </div>
         <div className="field">
           {t("nt_meters")}
           <OneOf<boolean> name={t("nt_meters")} value={p.meter_reminder ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ meter_reminder: b })} />
-name={t("nt_meters")}
         </div>
         <div className="field">
           {t("nt_quiet")}
           <div className="pair">
-            <label className="field">
-              {t("nt_from")}
+            <Field label={t("nt_from")}>
               <select className="input" value={p.quiet_from ?? 22} onChange={(e) => patch({ quiet_from: Number(e.target.value) })}>
                 {hours.map((h) => (
                   <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
                 ))}
               </select>
-            </label>
-            <label className="field">
-              {t("nt_to")}
+            </Field>
+            <Field label={t("nt_to")}>
               <select className="input" value={p.quiet_to ?? 8} onChange={(e) => patch({ quiet_to: Number(e.target.value) })}>
                 {hours.map((h) => (
                   <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
                 ))}
               </select>
-            </label>
+            </Field>
           </div>
         </div>
       </section>

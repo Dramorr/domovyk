@@ -8,7 +8,7 @@ import { api, type ApplicationCard, type ShowingAnswer, type ShowingsBoard, type
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { confirm, type WebApp } from "../telegram";
-import { errorReason, errorText, Sheet, SheetHead } from "../ui";
+import { Field, errorReason, errorText, Sheet, SheetHead } from "../ui";
 import { OneOf } from "../choice";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
@@ -156,14 +156,12 @@ function AddSlotSheet({
         <>
           <SheetHead title={t("sh_add_title")} onClose={close} />
           <div className="pair">
-            <label className="field">
-              {t("sh_day")}
+            <Field label={t("sh_day")}>
               <input className="input" type="date" value={day} min={kyivDate(0)} max={kyivDate(60)} onChange={(e) => setDay(e.target.value)} />
-            </label>
-            <label className="field">
-              {t("sh_start")}
+            </Field>
+            <Field label={t("sh_start")}>
               <input className="input" type="time" value={start} step={300} onChange={(e) => setStart(e.target.value)} />
-            </label>
+            </Field>
           </div>
           <div className="field">
             {t("sh_minutes")}

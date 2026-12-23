@@ -7,7 +7,7 @@ import { api, type City, type LeaseSummary, type Personal, type User } from "../
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Rows, SectionRow } from "../sections";
-import { errorField, errorText, Screen, toast } from "../ui";
+import { Field, errorField, errorText, Screen, toast } from "../ui";
 import { isOpenLease, leaseAddress } from "./Leases";
 import { isValidName } from "./Onboarding";
 
@@ -82,8 +82,7 @@ export function Settings({
 
   return (
     <Screen onBack={onBack} title={t("set_title")}>
-      <label className="field">
-        {t("prof_name")}
+      <Field label={t("prof_name")}>
         <input
           className="input"
           value={name}
@@ -97,7 +96,7 @@ export function Settings({
           onBlur={() => void saveName()}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
-      </label>
+      </Field>
       {nameError ? (
         <p className="error" role="alert">
           {nameError}

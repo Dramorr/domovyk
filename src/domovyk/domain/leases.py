@@ -44,7 +44,8 @@ class MemberRole(StrEnum):
 class PayMethod(StrEnum):
     CARD = "card"
     IBAN = "iban"
-    JAR = "jar"  # банка monobank
+    FOP = "fop"  # рахунок ФОП власника (теж IBAN)
+    JAR = "jar"  # банка monobank: у формі більше не пропонуємо, живе в старих орендах
     CASH = "cash"
 
 
@@ -194,10 +195,10 @@ def iban_ok(iban: str) -> bool:
     return int(numeric) % 97 == 1
 
 
-def normalize_iban(raw: str) -> str:
+def normalize_iban(raw: str, field: str = "iban") -> str:
     iban = re.sub(r"\s+", "", raw).upper()
     if not _IBAN_RE.fullmatch(iban) or not iban_ok(iban):
-        raise InvalidInput("Перевір IBAN: UA і 27 цифр", field="iban")
+        raise InvalidInput("Перевір IBAN: UA і 27 цифр", field=field)
     return iban
 
 
