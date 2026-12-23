@@ -4,18 +4,20 @@
 // Адреса — вулиця й будинок; квартира, під'їзд і поверх — після схвалення заявки
 // (FR-LST-4, ADR 0021).
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
-import { Field, areaText, EmptyState, errorText, Fold, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { Field, areaText, Avatar, EmptyState, errorText, Fold, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { Facade } from "../facade";
-import { Rows, SectionRow } from "../sections";
+import { dayMonth, Rows, SectionRow } from "../sections";
 import { applicationState, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
-import { ProfileDigest } from "./ProfileDigest";
+import { answerText, digestSections, ProfileDigest } from "./ProfileDigest";
+import { OptionIcon } from "../optionIcons";
+import { RULE_FIELDS } from "../profileSpec";
 import { MoneyInput } from "../money";
 
 const OPEN_APP: Application["status"][] = ["pending", "approved", "showing_scheduled"];
@@ -482,17 +484,26 @@ export function ListingView({
   }, [id]);
 
   if (!card) {
-    return <Screen onBack={onBack}>{error ? <p className="error">{error}</p> : <p className="hint">{t("loading")}</p>}</Screen>;
+    return <Screen onBack={onBack}>{error ? <p className="error">{error}</p> : <div className="skeleton" style={{ height: 268 }} />}</Screen>;
   }
 
   const details = card.details as Record<string, unknown>;
-
-  const terms = [
-    card.utilities_included ? t("src_utilities_in_full") : t("src_utilities_out"),
-    card.deposit_amount != null ? k("src_deposit", { amount: money(card.deposit_amount) }) : t("src_no_deposit"),
-    card.min_term_months != null ? k("src_min_term", { n: String(card.min_term_months) }) : null,
-    card.available_from ? k("src_available_from", { date: formatDate(card.available_from) }) : t("src_available_now"),
-  ].filter(Boolean);
+  const about = typeof details.description === "string" ? details.description.trim() : "";
+  // Дата заїзду вже минула — квартира вільна.
+  const later = card.available_from && new Date(card.available_from) > new Date() ? card.available_from : null;
+  const terms: Term[] = [
+    { key: "utilities_payer", name: t("ls_utilities"), text: t(card.utilities_included ? "src_utilities_in_full" : "src_utilities_out") },
+    { key: "deposit", name: t("ls_deposit"), text: card.deposit_amount != null ? `${money(card.deposit_amount)} ₴` : t("src_no_deposit") },
+    { key: "available_from", name: t("src_available"), text: later ? k("src_available_from", { date: dayMonth(later) }) : t("src_available_now") },
+    ...(card.min_term_months != null
+      ? [{ key: "min_months", name: t("src_min_term_name"), text: k("src_min_term", { n: String(card.min_term_months) }) }]
+      : []),
+    ...RULE_FIELDS.flatMap((spec) => {
+      const text = answerText(spec, details[spec.key], details);
+      return text ? [{ key: spec.key, name: k(`src_rule_${spec.key}`), text }] : [];
+    }),
+  ];
+  const hasProfile = digestSections(details).length > 0;
   const state = mine ? applicationState(mine) : null;
 
   return (
@@ -504,7 +515,9 @@ export function ListingView({
             {card.photos.length > 0 ? (
               <PhotoSlider photos={card.photos} source={{ kind: "listing", id: card.id }} />
             ) : (
-              <span className="hero-empty" aria-hidden="true" />
+              <span className="hero-empty">
+                <Facade id={card.id} house={card.kind === "house"} />
+              </span>
             )}
             {!card.is_mine && <FavoriteToggle item={card} onChange={(x) => setCard({ ...card, is_favorite: x.is_favorite })} />}
           </>
@@ -512,49 +525,60 @@ export function ListingView({
       }}
     >
       <h1 className="page-title">{addressText(card)}</h1>
-      <p className="page-lead">{[card.district, card.city].filter(Boolean).join(" · ")}</p>
-      <p className="page-price">
-        {k("ls_rent_month", { rent: money(card.price_amount) })}
-        <span>
-          {roomsText(card.rooms)}
-          {card.area && ` · ${areaText(card.area)}`}
-        </span>
-      </p>
+      <p className="page-lead">{[card.district, card.city].filter(Boolean).join(", ")}</p>
+      <p className="page-lead">{[roomsText(card.rooms), card.area ? areaText(card.area) : null].filter(Boolean).join(", ")}</p>
+      <p className="page-price">{rentText(card.price_amount)}</p>
       {!card.actual && <p className="hint">{t("fav_stale_hint")}</p>}
       {error && <p className="error">{error}</p>}
+      {mine && state && (
+        <Rows>
+          <SectionRow icon="send" label={t("ap_open_application")} line={state} onClick={() => onApplication(mine.id)} />
+        </Rows>
+      )}
+
+      {about && <About text={about} />}
 
       <section className="card">
         <h2>{t("src_terms")}</h2>
-        <ul className="lines">
+        <ul className="term-grid">
           {terms.map((x) => (
-            <li key={x}>{x}</li>
+            <li key={x.key}>
+              <OptionIcon field="rule" option={x.key} />
+              <span className="rule-text">
+                <span className="rule-name">{x.name}</span>
+                <span className="rule-value">{x.text}</span>
+              </span>
+            </li>
           ))}
         </ul>
-        <p className="hint small">{t("src_address_hidden")}</p>
       </section>
 
-      <section className="card">
-        <h2>{t("src_profile")}</h2>
-        <ProfileDigest details={details} />
-      </section>
+      {hasProfile && (
+        <section className="card">
+          <h2>{t("src_profile")}</h2>
+          <ProfileDigest details={details} />
+        </section>
+      )}
 
       <section className="card">
         <h2>{t("src_owner")}</h2>
-        <p className="row-title">{card.owner.display_name}</p>
-        <p className="hint small">
-          {k("src_owner_since", { date: formatDate(card.owner.member_since) })}. {t("src_owner_verified")}
-        </p>
+        <div className="person">
+          <Avatar userId={card.owner.user_id} version={card.owner.avatar_version} name={card.owner.display_name} size={48} />
+          <div>
+            <p className="row-title">{card.owner.display_name}</p>
+            <p className="hint small">
+              {k("src_owner_since", { date: formatDate(card.owner.member_since) })}. {t("src_owner_verified")}
+            </p>
+          </div>
+        </div>
       </section>
 
       {!card.is_mine && card.actual && (
         <>
           <p className="hint">{t("src_no_money")}</p>
-          {mine && state ? (
-            <Rows>
-              <SectionRow icon="send" label={t("ap_open_application")} line={state} onClick={() => onApplication(mine.id)} />
-            </Rows>
-          ) : (
+          {!mine && (
             <>
+              <p className="hint">{t("src_address_hidden")}</p>
               <div className="sticky-spacer" />
               <div className="sticky-action">
                 <button className="button" disabled={mine === undefined} onClick={() => setApplying(true)}>
@@ -578,6 +602,31 @@ export function ListingView({
       )}
       {staff && !card.is_mine && card.actual && <BlockListing id={card.id} onDone={onBack} />}
     </Screen>
+  );
+}
+
+type Term = { key: string; name: string; text: string };
+
+/** Опис власника: перші рядки, решта — за дотиком. */
+function About({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [text]);
+  return (
+    <section className="card">
+      <p ref={ref} className={`about${open ? " open" : ""}`}>
+        {text}
+      </p>
+      {long && !open && (
+        <button type="button" className="link about-more" onClick={() => setOpen(true)}>
+          {t("src_about_more")}
+        </button>
+      )}
+    </section>
   );
 }
 

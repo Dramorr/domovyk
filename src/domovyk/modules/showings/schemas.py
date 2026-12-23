@@ -11,12 +11,24 @@ from domovyk.domain.showings import SlotStatus
 
 
 class SlotIn(BaseModel):
-    """Новий слот: день і час за Києвом, тривалість у хвилинах, місткість (FR-APP-4)."""
+    """Година показу за Києвом: власник відкриває її, орендар пропонує (FR-APP-4)."""
 
     day: date
     start: time
-    minutes: int = 30
-    capacity: int = 1
+
+
+class GroupIn(BaseModel):
+    """Чи приймає власник кількох людей одразу."""
+
+    group: bool
+
+
+class CalendarHours(BaseModel):
+    """Що показує календар: години дня й найближчий та найдальший час показу."""
+
+    hours: list[str]  # «08:00»
+    lead_minutes: int
+    horizon_days: int
 
 
 class SlotOut(BaseModel):
@@ -24,6 +36,4 @@ class SlotOut(BaseModel):
     listing_id: uuid.UUID
     host_user_id: uuid.UUID
     starts_at: datetime
-    ends_at: datetime
-    capacity: int
     status: SlotStatus

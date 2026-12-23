@@ -1,5 +1,5 @@
-// Анкета об'єкта коротко: як її бачать орендарі. Один і той самий блок у картці оголошення
-// (LST-VIEW) і на сторінці квартири у власника — щоб власник бачив рівно те, що бачать люди.
+// Анкета об'єкта коротко, як її бачать орендарі в оголошенні (SRC-CARD). Опис і правила
+// проживання сторінка показує окремо, вище.
 //
 // Розділ — підпис і рядки без чипів (ADR 0036). Самопояснювальне (техніка, зручності, так/ні) —
 // перелік з іконками у дві колонки; решта — рядок «назва … відповідь»; група чисел — один рядок.
@@ -7,7 +7,7 @@
 import { t, type TextKey } from "../i18n";
 import uk from "../locales/uk.json";
 import { OptionIcon } from "../optionIcons";
-import { GROUP_TITLE, PROFILE_SECTIONS, unitOf, type FieldSpec } from "../profileSpec";
+import { FORM_SECTIONS, GROUP_TITLE, unitOf, type FieldSpec } from "../profileSpec";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
@@ -95,15 +95,13 @@ function sectionTags(fields: FieldSpec[], d: Record<string, unknown>): Tag[] {
 
 /** Скільки розділів анкети мають що показати (0 — анкета порожня). */
 export function digestSections(details: Record<string, unknown>) {
-  return PROFILE_SECTIONS.map((s) => ({ key: s.key, tags: sectionTags(s.fields, details) })).filter((s) => s.tags.length > 0);
+  return FORM_SECTIONS.map((s) => ({ key: s.key, tags: sectionTags(s.fields, details) })).filter((s) => s.tags.length > 0);
 }
 
 export function ProfileDigest({ details }: { details: Record<string, unknown> }) {
   const sections = digestSections(details);
-  const description = typeof details.description === "string" ? details.description.trim() : "";
   return (
     <div className="pd">
-      {description && <p className="pd-about">{description}</p>}
       {sections.map((s) => {
         const named = s.tags.filter((x) => x.label);
         const plain = s.tags.filter((x) => !x.label);

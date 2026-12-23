@@ -5,8 +5,9 @@
 Після схвалення відкриваються телефон, адреса й чат заявки, а власник одним кроком
 оформлює оренду. Власник мовчить 72 год — заявка закривається (FR-APP-3).
 
-Покази (M6.5): власник додає слоти (модуль showings), орендар записується, за 2 год —
-нагадування обом, після показу — «як пройшло», і за 48 год заявка отримує підсумок.
+Покази (M6.5, ADR 0040): власник відкриває години (модуль showings), орендар займає вільну або
+пропонує свою. За 2 год — нагадування обом, після показу — «як пройшло», і за 48 год заявка
+отримує підсумок.
 """
 
 from __future__ import annotations
@@ -43,7 +44,10 @@ from domovyk.modules.applications.schemas import (
     ContactsOut,
     DeclineIn,
     ListingBrief,
+    ProposalAnswerIn,
+    ProposalOut,
     ShowingAnswerIn,
+    ShowingCalendar,
     ShowingIn,
     ShowingOut,
     ShowingsBoard,
@@ -54,7 +58,7 @@ from domovyk.modules.leases.service import LeaseConditions, LeaseCreate, LeaseOu
 from domovyk.modules.listings.service import ListingOut, ListingsService
 from domovyk.modules.notifications.service import NotificationsService, NotificationType
 from domovyk.modules.properties.service import PropertiesService, PropertyOut
-from domovyk.modules.showings.service import ShowingsService, SlotOut
+from domovyk.modules.showings.service import ShowingsService, SlotIn, SlotOut
 from domovyk.modules.users.service import UserOut, UsersService
 
 __all__ = [
@@ -64,15 +68,24 @@ __all__ = [
     "ApplicationsConfig",
     "ApplicationsService",
     "DeclineIn",
+    "ProposalAnswerIn",
     "ShowingAnswerIn",
+    "ShowingCalendar",
     "ShowingIn",
     "ShowingsBoard",
-    "SlotChoice",
 ]
 
 log = logging.getLogger(__name__)
 
 CHAT_NOTIFY_BUCKET_MIN = 10  # як у чаті оренди: не частіше разу на 10 хв
+# Доки заявка в цих станах, орендар може пропонувати час (як CHECK у БД).
+PROPOSING = frozenset(
+    {
+        ApplicationStatus.APPROVED,
+        ApplicationStatus.SHOWING_SCHEDULED,
+        ApplicationStatus.SHOWING_DONE,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -80,7 +93,7 @@ class ApplicationsConfig:
     expire_hours: int = 72  # FR-APP-3
     max_open_per_tenant: int = 10  # одночасно відкритих заявок (захист від розсилки «всім»)
     reminder_before_minutes: int = 120  # нагадування про показ (FR-APP-4)
-    check_after_minutes: int = 60  # «як пройшов показ?» після кінця слоту (FR-APP-5)
+    check_after_minutes: int = 120  # «як пройшов показ?» після початку (FR-APP-5)
     answer_window_hours: int = 48  # далі підсумок — з тих відповідей, що є
 
 
@@ -357,31 +370,43 @@ class ApplicationsService:
     # ------------------------------------------------------- покази (M6.5)
 
     async def board(self, telegram_uid: int, property_id: uuid.UUID) -> ShowingsBoard:
-        """Покази оголошення власника: майбутні слоти й хто записався (FR-APP-4)."""
+        """Календар показів власника: відкриті години, хто записався й хто пропонує свій час."""
         await self._users.require_active(telegram_uid)
         state = await self._listings.state(telegram_uid, property_id)  # чужий об'єкт — NotFound
         listing = state.listing
         if listing is None or listing.status not in (ListingStatus.ACTIVE, ListingStatus.PAUSED):
-            return ShowingsBoard(listing_id=None, can_add=False, slots=[])
+            return ShowingsBoard(
+                listing_id=None,
+                can_add=False,
+                group=False,
+                slots=[],
+                proposals=[],
+                **self._showings.hours().model_dump(),
+            )
         slots = [
             s for s in await self._showings.upcoming(listing.id) if s.status is SlotStatus.OPEN
         ]
         async with self._tx.begin() as tx:
-            booked = await self._repo(tx).booked_on([s.id for s in slots])
+            repo = self._repo(tx)
+            booked = await repo.booked_on([s.id for s in slots])
+            offers = [
+                (a, at)
+                for a in await repo.open_on_listings([listing.id])
+                if (at := self._proposal(a)) is not None
+            ]
         names: dict[uuid.UUID, str] = {}
-        for app in booked:
+        for app in [*booked, *(a for a, _ in offers)]:
             if app.tenant_user_id not in names:
                 profile = await self._users.party_profile(app.tenant_user_id)
                 names[app.tenant_user_id] = profile.display_name if profile else "—"
         return ShowingsBoard(
             listing_id=listing.id,
             can_add=True,
+            group=await self._showings.group(property_id),
             slots=[
                 BoardSlot(
                     id=s.id,
                     starts_at=s.starts_at,
-                    ends_at=s.ends_at,
-                    capacity=s.capacity,
                     booked=[
                         BookingOut(application_id=a.id, display_name=names[a.tenant_user_id])
                         for a in booked
@@ -390,39 +415,40 @@ class ApplicationsService:
                 )
                 for s in slots
             ],
+            proposals=[
+                ProposalOut(application_id=a.id, display_name=names[a.tenant_user_id], starts_at=at)
+                for a, at in sorted(offers, key=lambda x: x[1])
+            ],
+            **self._showings.hours().model_dump(),
         )
 
-    async def slots(self, telegram_uid: int, application_id: uuid.UUID) -> list[SlotChoice]:
-        """Вільний час для запису: майбутні слоти, де ще є місця (і мій поточний)."""
+    async def calendar(self, telegram_uid: int, application_id: uuid.UUID) -> ShowingCalendar:
+        """Календар орендаря: відкриті години, серед них зайняті й моя."""
         user = await self._users.require_active(telegram_uid)
         ctx = await self._ctx(user, application_id)
+        hours = self._showings.hours().model_dump()
         if ctx.role != "tenant" or not self._can_book(ctx.app, None):
-            return []
-        now = self._clock.now()
+            return ShowingCalendar(slots=[], **hours)
         slots = [
-            s
-            for s in await self._showings.upcoming(ctx.listing.id)
-            if s.status is SlotStatus.OPEN and s.starts_at > now
+            s for s in await self._showings.upcoming(ctx.listing.id) if s.status is SlotStatus.OPEN
         ]
+        group = await self._showings.group(ctx.prop.id)
         async with self._tx.begin() as tx:
             booked = await self._repo(tx).booked_on([s.id for s in slots])
-        out: list[SlotChoice] = []
-        for s in slots:
-            taken = sum(1 for a in booked if a.slot_id == s.id)
-            mine = ctx.app.slot_id == s.id and ctx.app.status is ApplicationStatus.SHOWING_SCHEDULED
-            free = max(s.capacity - taken, 0)
-            if free > 0 or mine:
-                out.append(
-                    SlotChoice(
-                        id=s.id,
-                        starts_at=s.starts_at,
-                        ends_at=s.ends_at,
-                        capacity=s.capacity,
-                        free=free,
-                        mine=mine,
-                    )
+        taken = {a.slot_id for a in booked if a.id != ctx.app.id}
+        mine = {a.slot_id for a in booked if a.id == ctx.app.id}
+        return ShowingCalendar(
+            slots=[
+                SlotChoice(
+                    id=s.id,
+                    starts_at=s.starts_at,
+                    free=group or s.id not in taken,
+                    mine=s.id in mine,
                 )
-        return out
+                for s in slots
+            ],
+            **hours,
+        )
 
     async def book(
         self, telegram_uid: int, application_id: uuid.UUID, data: ShowingIn
@@ -452,20 +478,7 @@ class ApplicationsService:
                 raise Conflict("Цей показ уже почався", reason="past")
             if fresh.slot_id == slot.id and fresh.status is ApplicationStatus.SHOWING_SCHEDULED:
                 return await self.card(telegram_uid, application_id)
-            taken = [a for a in await repo.booked_on([slot.id]) if a.id != ctx.app.id]
-            if len(taken) >= slot.capacity:
-                raise Conflict("На цей час місць уже немає", reason="full")
-            target = ApplicationStatus.SHOWING_SCHEDULED
-            if ctx.app.status is not target:
-                APPLICATION.transition(ctx.app.status, target)
-                await repo.add_history(ctx.app.id, ctx.app.status, target, user.id, now)
-            await repo.update(
-                ctx.app.id,
-                status=target,
-                slot_id=slot.id,
-                showing_tenant_answer=None,
-                showing_landlord_answer=None,
-            )
+            await self._seat(tx, ctx, slot, user.id)
             await self._notify(
                 tx,
                 ctx.prop.owner_user_id,
@@ -477,6 +490,129 @@ class ApplicationsService:
                 dedupe=f"application:{ctx.app.id}:showing_booked:{slot.id}",
             )
         return await self.card(telegram_uid, application_id)
+
+    async def propose(
+        self, telegram_uid: int, application_id: uuid.UUID, data: SlotIn
+    ) -> ApplicationCard:
+        """Орендар пропонує свій час. Нова пропозиція замінює стару, чинний запис лишається."""
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._ctx(user, application_id)
+        if ctx.role != "tenant":
+            raise PermissionDenied("Час показу пропонує орендар")
+        if not self._can_book(ctx.app, await self._slot_of(ctx.app)):
+            raise Conflict("Записатись на показ зараз не можна", field="status")
+        starts = self._showings.moment(data)
+        for slot in await self._showings.upcoming(ctx.listing.id):
+            if slot.status is SlotStatus.OPEN and slot.starts_at == starts:
+                # Власник уже відкрив цю годину: питати нема про що.
+                return await self.book(telegram_uid, application_id, ShowingIn(slot_id=slot.id))
+        bucket = int(self._clock.now().timestamp() // (CHAT_NOTIFY_BUCKET_MIN * 60))
+        async with self._tx.begin() as tx:
+            await self._fresh(tx, ctx)
+            await self._repo(tx).update(ctx.app.id, proposed_at=starts)
+            await self._notify(
+                tx,
+                ctx.prop.owner_user_id,
+                "showing_proposed",
+                ctx.app.id,
+                ctx.prop,
+                ctx.listing,
+                {"name": user.display_name, "starts_at": starts.isoformat()},
+                dedupe=f"application:{ctx.app.id}:showing_proposed:{starts.isoformat()}:{bucket}",
+            )
+        return await self.card(telegram_uid, application_id)
+
+    async def withdraw_proposal(
+        self, telegram_uid: int, application_id: uuid.UUID
+    ) -> ApplicationCard:
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._ctx(user, application_id)
+        if ctx.role != "tenant":
+            raise PermissionDenied("Прибрати пропозицію може лише орендар")
+        async with self._tx.begin() as tx:
+            await self._repo(tx).update(ctx.app.id, proposed_at=None)
+        return await self.card(telegram_uid, application_id)
+
+    async def accept_proposal(
+        self, telegram_uid: int, application_id: uuid.UUID, data: ProposalAnswerIn
+    ) -> ApplicationCard:
+        """Власник приймає час: година відкривається, орендаря записано."""
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._landlord_ctx(user, application_id)
+        starts = self._require_proposal(ctx.app, data)
+        async with self._tx.begin() as tx:
+            await self._fresh(tx, ctx)
+            slot = await self._showings.claim(tx, ctx.listing.id, user.id, starts)
+            await self._seat(tx, ctx, slot, user.id)
+            await self._answer_proposal(tx, ctx, "proposal_accepted", starts)
+        return await self.card(telegram_uid, application_id)
+
+    async def decline_proposal(
+        self, telegram_uid: int, application_id: uuid.UUID, data: ProposalAnswerIn
+    ) -> ApplicationCard:
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._landlord_ctx(user, application_id)
+        starts = self._require_proposal(ctx.app, data)
+        async with self._tx.begin() as tx:
+            await self._fresh(tx, ctx)
+            await self._repo(tx).update(ctx.app.id, proposed_at=None)
+            await self._answer_proposal(tx, ctx, "proposal_declined", starts)
+        return await self.card(telegram_uid, application_id)
+
+    async def _answer_proposal(self, tx: Tx, ctx: _Ctx, event: str, starts: datetime) -> None:
+        bucket = int(self._clock.now().timestamp() // (CHAT_NOTIFY_BUCKET_MIN * 60))
+        await self._notify(
+            tx,
+            ctx.app.tenant_user_id,
+            event,
+            ctx.app.id,
+            ctx.prop,
+            ctx.listing,
+            {"starts_at": starts.isoformat()},
+            dedupe=f"application:{ctx.app.id}:{event}:{starts.isoformat()}:{bucket}",
+        )
+
+    def _proposal(self, app: ApplicationRecord) -> datetime | None:
+        """Жива пропозиція: час ще попереду. Минулу ніхто не прибирає — її просто не видно."""
+        if app.proposed_at is None or app.status not in PROPOSING:
+            return None
+        return app.proposed_at if app.proposed_at > self._clock.now() else None
+
+    def _require_proposal(self, app: ApplicationRecord, data: ProposalAnswerIn) -> datetime:
+        starts = self._proposal(app)
+        if starts is None or starts != data.starts_at:
+            raise Conflict("Пропозицію вже змінено", reason="proposal_changed")
+        return starts
+
+    async def _fresh(self, tx: Tx, ctx: _Ctx) -> None:
+        """Заявка й пропозиція ті самі, що їх бачила людина."""
+        fresh = await self._repo(tx).get(ctx.app.id)
+        if (
+            fresh is None
+            or fresh.status is not ctx.app.status
+            or fresh.proposed_at != ctx.app.proposed_at
+        ):
+            raise Conflict("Заявку щойно змінено", field="status")
+
+    async def _seat(self, tx: Tx, ctx: _Ctx, slot: SlotOut, actor: uuid.UUID) -> None:
+        """Записати заявку на заблокований слот. Година зайнята й показ не груповий — Conflict."""
+        repo = self._repo(tx)
+        others = [a for a in await repo.booked_on([slot.id]) if a.id != ctx.app.id]
+        if others and not await self._showings.group(ctx.prop.id, tx):
+            raise Conflict("Цей час уже зайнято", reason="full")
+        target = ApplicationStatus.SHOWING_SCHEDULED
+        if ctx.app.status is not target:
+            APPLICATION.transition(ctx.app.status, target)
+            now = self._clock.now()
+            await repo.add_history(ctx.app.id, ctx.app.status, target, actor, now)
+        await repo.update(
+            ctx.app.id,
+            status=target,
+            slot_id=slot.id,
+            proposed_at=None,
+            showing_tenant_answer=None,
+            showing_landlord_answer=None,
+        )
 
     async def cancel_showing(self, telegram_uid: int, application_id: uuid.UUID) -> ApplicationCard:
         """«Не зможу прийти»: будь-яка сторона до початку показу; заявка знову обирає час."""
@@ -527,7 +663,7 @@ class ApplicationsService:
         return await self.card(telegram_uid, application_id)
 
     async def showings_tick(self) -> dict[str, int]:
-        """Воркер: нагадування за 2 год, опитування через 1 год після показу, підсумок за 48 год.
+        """Воркер: нагадування за 2 год, опитування через 2 год після початку, підсумок за 48 год.
 
         Дублі відсікає dedupe_key, тож запускати можна як завгодно часто.
         """
@@ -541,7 +677,7 @@ class ApplicationsService:
             slot = slots.get(app.slot_id) if app.slot_id else None
             if slot is None:
                 continue
-            check_at = slot.ends_at + timedelta(minutes=cfg.check_after_minutes)
+            check_at = slot.starts_at + timedelta(minutes=cfg.check_after_minutes)
             if check_at + timedelta(hours=cfg.answer_window_hours) <= now:
                 if await self._settle(app.id, deadline_passed=True, actor=None):
                     stats["settled"] += 1
@@ -765,6 +901,8 @@ class ApplicationsService:
     ) -> None:
         APPLICATION.transition(ctx.app.status, target)
         now = self._clock.now()
+        if target not in PROPOSING:
+            values["proposed_at"] = None
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             fresh = await repo.get(ctx.app.id)
@@ -856,8 +994,6 @@ class ApplicationsService:
             showing = ShowingOut(
                 slot_id=slot.id,
                 starts_at=slot.starts_at,
-                ends_at=slot.ends_at,
-                group=slot.capacity > 1,
                 my_answer=ShowingAnswer(mine) if mine else None,
                 can_answer=ctx.app.status is ApplicationStatus.SHOWING_SCHEDULED
                 and mine is None
@@ -891,6 +1027,7 @@ class ApplicationsService:
             unread=unread,
             lease_id=ctx.app.lease_id,
             showing=showing,
+            proposed_at=self._proposal(ctx.app),
         )
 
     async def _notify(

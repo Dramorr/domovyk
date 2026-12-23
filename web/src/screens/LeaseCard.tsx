@@ -498,7 +498,6 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
         <Strip
           title={chargeTitle(charge)}
           sub={money(charge.remaining)}
-          lead="sub"
           bad={charge.status === "overdue"}
           button={{ label: t("pay_pay"), onClick: () => setPaying(charge) }}
         />

@@ -1,4 +1,4 @@
-// Об'єкт власника (PRP-CARD, ADR 0036): фото, адреса, ціна, смуга зі строком і рядки-розділи.
+// Об'єкт власника (PRP-CARD, ADR 0036): фото, адреса, ціна й рядки-розділи.
 // Нижніх вкладок немає: кожен розділ — рядок зі станом, «Назад» повертає сюди. Рідкісне — у «⋯».
 
 import { useCallback, useEffect, useState } from "react";
@@ -27,7 +27,6 @@ import {
   paymentsLine,
   Rows,
   Ring, SectionRow,
-  Strip,
 } from "../sections";
 import { confirm, type WebApp } from "../telegram";
 import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
@@ -63,7 +62,10 @@ function termsLine(listing: Listing | null, offer: RentOffer | null | undefined,
   return offer ? { text: t("row_lst_none"), tone: canPublish ? "action" : "quiet" } : { text: t("row_ro_none"), tone: "action" };
 }
 
+/** Є нові заявки — рядок каже строк відповіді; скільки їх, написано праворуч. */
 function applicationsLine(ov: PropertyOverview): Line | null {
+  if (ov.new_applications > 0 && ov.answer_until) return { text: t("row_app_answer", { date: dayMonth(ov.answer_until) }) };
+  if (ov.showing_proposals > 0) return { text: t("row_app_proposal"), tone: "action" };
   if (ov.next_showing_at) return { text: t("row_app_showing", { when: formatDateTime(ov.next_showing_at) }) };
   return ov.open_applications ? { text: tn("apps_open", ov.open_applications) } : null;
 }
@@ -224,7 +226,7 @@ export function PropertyCard({
         />
       )}
       {!live && (listed || ov.open_applications > 0) && (
-        <SectionRow icon="users" label={t("prp_tab_applications")} line={applicationsLine(ov)} mark={signing ? ov.new_applications : 0} onClick={nav.onApplications} />
+        <SectionRow icon="users" label={t("prp_tab_applications")} line={applicationsLine(ov)} call={ov.new_applications > 0 ? tn("apps_new", ov.new_applications) : null} onClick={nav.onApplications} />
       )}
       {free && (
         <SectionRow
@@ -304,13 +306,6 @@ export function PropertyCard({
       {!(signing && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
       {error && <p className="error">{error}</p>}
 
-      {stage === "renting" && ov.new_applications > 0 && (
-        <Strip
-          title={tn("apps_new", ov.new_applications)}
-          sub={ov.answer_until ? t("strip_answer", { date: dayMonth(ov.answer_until) }) : ""}
-          button={{ label: t("strip_open"), onClick: nav.onApplications }}
-        />
-      )}
       {signing && lease ? (
         <LeaseBody
           key={lease.id}
@@ -420,6 +415,7 @@ export function PropertySectionScreen({
 }) {
   const [prop, setProp] = useState<Property | null>(null);
   const [past, setPast] = useState<LeaseSummary[] | null>(null);
+  const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api.property(id).then(setProp).catch((e: unknown) => setError(errorText(e)));
@@ -435,8 +431,9 @@ export function PropertySectionScreen({
       {error && <p className="error">{error}</p>}
       {section === "applications" ? (
         <>
-          <IncomingApplications propertyId={id} onOpen={onApplication} />
-          <ShowingsBlock propertyId={id} webApp={webApp} />
+          <ShowingsBlock propertyId={id} webApp={webApp} onApplication={onApplication} onChange={() => setVersion((v) => v + 1)} />
+          <h2 className="section-title">{t("ap_incoming_title")}</h2>
+          <IncomingApplications propertyId={id} version={version} onOpen={onApplication} />
         </>
       ) : past ? (
         <LeaseRows items={past} webApp={webApp} showAddress={false} onOpen={onOpenLease} onHidden={(x) => setPast((xs) => xs?.filter((l) => l.id !== x) ?? null)} />

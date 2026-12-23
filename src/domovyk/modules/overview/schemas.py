@@ -58,6 +58,7 @@ class PropertyOverview(BaseModel):
     open_applications: int = 0
     answer_until: datetime | None = None  # найближчий строк відповіді на нову заявку
     next_showing_at: datetime | None = None  # найближчий показ, на який хтось записався
+    showing_proposals: int = 0  # орендарі пропонують свій час показу
     life: LifeOut | None = None  # лише для активної оренди й завершення
 
 

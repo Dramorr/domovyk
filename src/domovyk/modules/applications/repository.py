@@ -31,6 +31,7 @@ class ApplicationRecord:
     showing_tenant_answer: str | None = None
     showing_landlord_answer: str | None = None
     viewed_at: datetime | None = None
+    proposed_at: datetime | None = None
 
 
 def _record(r: ApplicationRow) -> ApplicationRecord:
@@ -50,6 +51,7 @@ def _record(r: ApplicationRow) -> ApplicationRecord:
         showing_tenant_answer=r.showing_tenant_answer,
         showing_landlord_answer=r.showing_landlord_answer,
         viewed_at=r.viewed_at,
+        proposed_at=r.proposed_at,
     )
 
 
@@ -87,7 +89,7 @@ class ApplicationsRepository(Protocol):
     async def by_lease(self, lease_id: uuid.UUID) -> ApplicationRecord | None: ...
     async def expired_pending(self, now: datetime) -> list[ApplicationRecord]: ...
     async def booked_on(self, slot_ids: list[uuid.UUID]) -> list[ApplicationRecord]:
-        """Записані на слоти (showing_scheduled) — для місткості й списку власника."""
+        """Записані на слоти (showing_scheduled) — чи година вільна і хто прийде."""
         ...
 
     async def scheduled(self) -> list[ApplicationRecord]:

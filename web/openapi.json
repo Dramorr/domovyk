@@ -371,6 +371,18 @@
           "other": {
             "$ref": "#/components/schemas/PartyProfile"
           },
+          "proposed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed At"
+          },
           "showing": {
             "anyOf": [
               {
@@ -511,6 +523,18 @@
           },
           "other": {
             "$ref": "#/components/schemas/PartyProfile"
+          },
+          "proposed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed At"
           },
           "showing": {
             "anyOf": [
@@ -704,15 +728,6 @@
             "title": "Booked",
             "type": "array"
           },
-          "capacity": {
-            "title": "Capacity",
-            "type": "integer"
-          },
-          "ends_at": {
-            "format": "date-time",
-            "title": "Ends At",
-            "type": "string"
-          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -727,8 +742,6 @@
         "required": [
           "id",
           "starts_at",
-          "ends_at",
-          "capacity",
           "booked"
         ],
         "title": "BoardSlot",
@@ -1696,6 +1709,20 @@
         "title": "Furnishing",
         "type": "string"
       },
+      "GroupIn": {
+        "description": "Чи приймає власник кількох людей одразу.",
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "title": "GroupIn",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2317,7 +2344,7 @@
           "proposal": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ProposalOut"
+                "$ref": "#/components/schemas/domovyk__modules__leases__schemas__ProposalOut"
               },
               {
                 "type": "null"
@@ -6077,6 +6104,11 @@
             "title": "Property Id",
             "type": "string"
           },
+          "showing_proposals": {
+            "default": 0,
+            "title": "Showing Proposals",
+            "type": "integer"
+          },
           "stage": {
             "$ref": "#/components/schemas/Stage"
           }
@@ -6147,6 +6179,21 @@
         "title": "PropertyUpdate",
         "type": "object"
       },
+      "ProposalAnswerIn": {
+        "description": "Відповідь власника на запропонований час: саме той, який він бачив.",
+        "properties": {
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at"
+        ],
+        "title": "ProposalAnswerIn",
+        "type": "object"
+      },
       "ProposalIn": {
         "description": "Орендар пропонує зміни умов. Реквізити оплати задає лише власник.",
         "properties": {
@@ -6197,73 +6244,6 @@
           "rent_amount"
         ],
         "title": "ProposalIn",
-        "type": "object"
-      },
-      "ProposalOut": {
-        "properties": {
-          "by": {
-            "enum": [
-              "landlord",
-              "responsible",
-              "co_tenant"
-            ],
-            "title": "By",
-            "type": "string"
-          },
-          "deposit_amount": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deposit Amount"
-          },
-          "end_date": {
-            "format": "date",
-            "title": "End Date",
-            "type": "string"
-          },
-          "months": {
-            "title": "Months",
-            "type": "integer"
-          },
-          "proposed_at": {
-            "format": "date-time",
-            "title": "Proposed At",
-            "type": "string"
-          },
-          "rent_amount": {
-            "title": "Rent Amount",
-            "type": "integer"
-          },
-          "rent_due_day": {
-            "title": "Rent Due Day",
-            "type": "integer"
-          },
-          "start_date": {
-            "format": "date",
-            "title": "Start Date",
-            "type": "string"
-          },
-          "terms": {
-            "$ref": "#/components/schemas/LeaseTerms"
-          }
-        },
-        "required": [
-          "by",
-          "start_date",
-          "end_date",
-          "months",
-          "rent_amount",
-          "rent_due_day",
-          "deposit_amount",
-          "terms",
-          "proposed_at"
-        ],
-        "title": "ProposalOut",
         "type": "object"
       },
       "ProviderOut": {
@@ -7236,6 +7216,41 @@
         "title": "ShowingAnswerIn",
         "type": "object"
       },
+      "ShowingCalendar": {
+        "description": "Календар показів очима орендаря.",
+        "properties": {
+          "horizon_days": {
+            "title": "Horizon Days",
+            "type": "integer"
+          },
+          "hours": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hours",
+            "type": "array"
+          },
+          "lead_minutes": {
+            "title": "Lead Minutes",
+            "type": "integer"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotChoice"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hours",
+          "lead_minutes",
+          "horizon_days",
+          "slots"
+        ],
+        "title": "ShowingCalendar",
+        "type": "object"
+      },
       "ShowingIn": {
         "description": "Записатись на слот показу (FR-APP-4).",
         "properties": {
@@ -7256,15 +7271,6 @@
         "properties": {
           "can_answer": {
             "title": "Can Answer",
-            "type": "boolean"
-          },
-          "ends_at": {
-            "format": "date-time",
-            "title": "Ends At",
-            "type": "string"
-          },
-          "group": {
-            "title": "Group",
             "type": "boolean"
           },
           "my_answer": {
@@ -7291,8 +7297,6 @@
         "required": [
           "slot_id",
           "starts_at",
-          "ends_at",
-          "group",
           "my_answer",
           "can_answer"
         ],
@@ -7300,11 +7304,30 @@
         "type": "object"
       },
       "ShowingsBoard": {
-        "description": "Покази оголошення (власнику): майбутні слоти й записані.",
+        "description": "Календар показів власника: відкриті години, записані й пропозиції.",
         "properties": {
           "can_add": {
             "title": "Can Add",
             "type": "boolean"
+          },
+          "group": {
+            "title": "Group",
+            "type": "boolean"
+          },
+          "horizon_days": {
+            "title": "Horizon Days",
+            "type": "integer"
+          },
+          "hours": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hours",
+            "type": "array"
+          },
+          "lead_minutes": {
+            "title": "Lead Minutes",
+            "type": "integer"
           },
           "listing_id": {
             "anyOf": [
@@ -7318,6 +7341,13 @@
             ],
             "title": "Listing Id"
           },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/domovyk__modules__applications__schemas__ProposalOut"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/BoardSlot"
@@ -7327,9 +7357,14 @@
           }
         },
         "required": [
+          "hours",
+          "lead_minutes",
+          "horizon_days",
           "listing_id",
           "can_add",
-          "slots"
+          "group",
+          "slots",
+          "proposals"
         ],
         "title": "ShowingsBoard",
         "type": "object"
@@ -7591,20 +7626,11 @@
         "type": "object"
       },
       "SlotChoice": {
-        "description": "Вільний час для запису (орендарю).",
+        "description": "Відкрита година в календарі орендаря. Зайнята — без імені того, хто записався.",
         "properties": {
-          "capacity": {
-            "title": "Capacity",
-            "type": "integer"
-          },
-          "ends_at": {
-            "format": "date-time",
-            "title": "Ends At",
-            "type": "string"
-          },
           "free": {
             "title": "Free",
-            "type": "integer"
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -7624,8 +7650,6 @@
         "required": [
           "id",
           "starts_at",
-          "ends_at",
-          "capacity",
           "free",
           "mine"
         ],
@@ -7633,22 +7657,12 @@
         "type": "object"
       },
       "SlotIn": {
-        "description": "Новий слот: день і час за Києвом, тривалість у хвилинах, місткість (FR-APP-4).",
+        "description": "Година показу за Києвом: власник відкриває її, орендар пропонує (FR-APP-4).",
         "properties": {
-          "capacity": {
-            "default": 1,
-            "title": "Capacity",
-            "type": "integer"
-          },
           "day": {
             "format": "date",
             "title": "Day",
             "type": "string"
-          },
-          "minutes": {
-            "default": 30,
-            "title": "Minutes",
-            "type": "integer"
           },
           "start": {
             "format": "time",
@@ -8397,6 +8411,99 @@
         ],
         "title": "WindowsView",
         "type": "string"
+      },
+      "domovyk__modules__applications__schemas__ProposalOut": {
+        "description": "Орендар пропонує свій час показу.",
+        "properties": {
+          "application_id": {
+            "format": "uuid",
+            "title": "Application Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application_id",
+          "display_name",
+          "starts_at"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
+      },
+      "domovyk__modules__leases__schemas__ProposalOut": {
+        "properties": {
+          "by": {
+            "enum": [
+              "landlord",
+              "responsible",
+              "co_tenant"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "deposit_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Amount"
+          },
+          "end_date": {
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "proposed_at": {
+            "format": "date-time",
+            "title": "Proposed At",
+            "type": "string"
+          },
+          "rent_amount": {
+            "title": "Rent Amount",
+            "type": "integer"
+          },
+          "rent_due_day": {
+            "title": "Rent Due Day",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/LeaseTerms"
+          }
+        },
+        "required": [
+          "by",
+          "start_date",
+          "end_date",
+          "months",
+          "rent_amount",
+          "rent_due_day",
+          "deposit_amount",
+          "terms",
+          "proposed_at"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
       }
     }
   },
@@ -8712,6 +8819,62 @@
         "summary": "Approve Application"
       }
     },
+    "/api/v1/applications/{application_id}/calendar": {
+      "get": {
+        "operationId": "showing_calendar_api_v1_applications__application_id__calendar_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowingCalendar"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Showing Calendar"
+      }
+    },
     "/api/v1/applications/{application_id}/decline": {
       "post": {
         "operationId": "decline_application_api_v1_applications__application_id__decline_post",
@@ -8992,6 +9155,258 @@
         "summary": "Post Application Message"
       }
     },
+    "/api/v1/applications/{application_id}/proposal": {
+      "delete": {
+        "operationId": "withdraw_proposal_api_v1_applications__application_id__proposal_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Proposal"
+      },
+      "post": {
+        "operationId": "propose_showing_api_v1_applications__application_id__proposal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Showing"
+      }
+    },
+    "/api/v1/applications/{application_id}/proposal/accept": {
+      "post": {
+        "operationId": "accept_proposal_api_v1_applications__application_id__proposal_accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Proposal"
+      }
+    },
+    "/api/v1/applications/{application_id}/proposal/decline": {
+      "post": {
+        "operationId": "decline_proposal_api_v1_applications__application_id__proposal_decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Proposal"
+      }
+    },
     "/api/v1/applications/{application_id}/read": {
       "post": {
         "operationId": "mark_application_read_api_v1_applications__application_id__read_post",
@@ -9237,66 +9652,6 @@
           }
         },
         "summary": "Cancel Showing"
-      }
-    },
-    "/api/v1/applications/{application_id}/slots": {
-      "get": {
-        "operationId": "application_slots_api_v1_applications__application_id__slots_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "application_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Application Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SlotChoice"
-                  },
-                  "title": "Response Application Slots Api V1 Applications  Application Id  Slots Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Application Slots"
       }
     },
     "/api/v1/applications/{application_id}/withdraw": {
@@ -16135,6 +16490,72 @@
           }
         },
         "summary": "Add Showing Slot"
+      }
+    },
+    "/api/v1/properties/{property_id}/showings/group": {
+      "put": {
+        "operationId": "set_group_showings_api_v1_properties__property_id__showings_group_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowingsBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Group Showings"
       }
     },
     "/api/v1/readings/{reading_id}": {

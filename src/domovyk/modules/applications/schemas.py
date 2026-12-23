@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from domovyk.domain.applications import ApplicationStatus, DeclineReason
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.showings import ShowingAnswer
+from domovyk.modules.showings.schemas import CalendarHours
 from domovyk.modules.users.schemas import PartyProfile
 
 
@@ -38,6 +39,12 @@ class ShowingIn(BaseModel):
     slot_id: uuid.UUID
 
 
+class ProposalAnswerIn(BaseModel):
+    """Відповідь власника на запропонований час: саме той, який він бачив."""
+
+    starts_at: datetime
+
+
 class ShowingAnswerIn(BaseModel):
     """Як пройшов показ (FR-APP-5)."""
 
@@ -49,21 +56,23 @@ class ShowingOut(BaseModel):
 
     slot_id: uuid.UUID
     starts_at: datetime
-    ends_at: datetime
-    group: bool  # груповий показ (місткість більше одного)
     my_answer: ShowingAnswer | None
     can_answer: bool  # показ почався, а я ще не відповів
 
 
 class SlotChoice(BaseModel):
-    """Вільний час для запису (орендарю)."""
+    """Відкрита година в календарі орендаря. Зайнята — без імені того, хто записався."""
 
     id: uuid.UUID
     starts_at: datetime
-    ends_at: datetime
-    capacity: int
-    free: int
+    free: bool
     mine: bool
+
+
+class ShowingCalendar(CalendarHours):
+    """Календар показів очима орендаря."""
+
+    slots: list[SlotChoice]
 
 
 class BookingOut(BaseModel):
@@ -76,17 +85,23 @@ class BoardSlot(BaseModel):
 
     id: uuid.UUID
     starts_at: datetime
-    ends_at: datetime
-    capacity: int
     booked: list[BookingOut]
 
 
-class ShowingsBoard(BaseModel):
-    """Покази оголошення (власнику): майбутні слоти й записані."""
+class ProposalOut(BookingOut):
+    """Орендар пропонує свій час показу."""
+
+    starts_at: datetime
+
+
+class ShowingsBoard(CalendarHours):
+    """Календар показів власника: відкриті години, записані й пропозиції."""
 
     listing_id: uuid.UUID | None
     can_add: bool
+    group: bool
     slots: list[BoardSlot]
+    proposals: list[ProposalOut]
 
 
 class ListingBrief(BaseModel):
@@ -129,6 +144,7 @@ class ApplicationOut(BaseModel):
     unread: int
     lease_id: uuid.UUID | None
     showing: ShowingOut | None = None
+    proposed_at: datetime | None = None  # час, який пропонує орендар; минулий не показуємо
 
 
 class ApplicationCard(ApplicationOut):

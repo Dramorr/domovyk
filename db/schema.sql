@@ -367,18 +367,25 @@ CREATE TABLE risk_words (
 -- =====================================================================
 --  4. ПОШУК, ЗАЯВКИ, ПОКАЗИ
 -- =====================================================================
+-- Година, на яку власник відкрив запис. Тривалості немає: важить лише початок (ADR 0040).
 CREATE TABLE showing_slots (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     listing_id      uuid NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
     host_user_id    uuid NOT NULL REFERENCES users(id),
     starts_at       timestamptz NOT NULL,
-    ends_at         timestamptz NOT NULL,
-    capacity        smallint NOT NULL DEFAULT 1 CHECK (capacity BETWEEN 1 AND 20),
     status          slot_status NOT NULL DEFAULT 'open',
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    CHECK (ends_at > starts_at)
+    created_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_slots_listing_time ON showing_slots(listing_id, starts_at);
+CREATE UNIQUE INDEX uq_open_slot_time ON showing_slots(listing_id, starts_at)
+    WHERE status = 'open';
+
+-- Покази квартири: одна година на одного чи для кількох одразу. Немає рядка — на одного.
+CREATE TABLE showing_settings (
+    property_id     uuid PRIMARY KEY REFERENCES properties(id) ON DELETE CASCADE,
+    group_showings  boolean NOT NULL DEFAULT false,
+    updated_at      timestamptz NOT NULL DEFAULT now()
+);
 
 -- Заявка (FR-APP-1..7, M6.4–6.5). slot_id — запис на показ, відповіді сторін — після нього.
 CREATE TABLE applications (
@@ -393,6 +400,7 @@ CREATE TABLE applications (
     slot_id                 uuid REFERENCES showing_slots(id) ON DELETE SET NULL,
     showing_tenant_answer   text CHECK (showing_tenant_answer IN ('done', 'no_show', 'moved')),
     showing_landlord_answer text CHECK (showing_landlord_answer IN ('done', 'no_show', 'moved')),
+    proposed_at             timestamptz,            -- час показу, який пропонує орендар
     contacts_revealed_at    timestamptz,
     viewed_at               timestamptz,            -- власник відкрив картку; NULL — «не переглянуто»
     decided_at              timestamptz,
@@ -400,7 +408,9 @@ CREATE TABLE applications (
     created_at              timestamptz NOT NULL DEFAULT now(),
     updated_at              timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT applications_slot_status
-        CHECK (slot_id IS NULL OR status NOT IN ('pending', 'approved'))
+        CHECK (slot_id IS NULL OR status NOT IN ('pending', 'approved')),
+    CONSTRAINT applications_proposal_status
+        CHECK (proposed_at IS NULL OR status IN ('approved', 'showing_scheduled', 'showing_done'))
 );
 CREATE UNIQUE INDEX uq_one_open_application
     ON applications(listing_id, tenant_user_id)

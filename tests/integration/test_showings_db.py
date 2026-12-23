@@ -1,4 +1,4 @@
-"""Модуль showings на справжньому Postgres: обмеження, місткість при одночасному записі."""
+"""Модуль showings на справжньому Postgres: обмеження, одночасний запис, пропозиції."""
 
 from __future__ import annotations
 
@@ -15,9 +15,14 @@ from domovyk.core.clock import FixedClock
 from domovyk.core.errors import Conflict
 from domovyk.domain.applications import ApplicationStatus
 from domovyk.domain.showings import ShowingAnswer
-from domovyk.modules.applications.schemas import ApplicationIn, ShowingAnswerIn, ShowingIn
+from domovyk.modules.applications.schemas import (
+    ApplicationIn,
+    ProposalAnswerIn,
+    ShowingAnswerIn,
+    ShowingIn,
+)
 from domovyk.modules.listings.schemas import ListingIn
-from domovyk.modules.showings.schemas import SlotIn
+from domovyk.modules.showings.schemas import GroupIn, SlotIn
 from tests.integration.test_leases_db import OWNER, ROOMMATE, TENANT, _setup
 from tests.unit.test_property_profile import FULL
 
@@ -43,7 +48,10 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
 
     board = await s.applications.board(OWNER, pid)
     assert board.can_add and board.slots == []
-    await s.showings.create(OWNER, pid, SlotIn(day=DAY, start=time(11, 0), minutes=30))
+    # Подвійний тап: година відкривається один раз (uq_open_slot_time).
+    hour = SlotIn(day=DAY, start=time(11, 0))
+    await asyncio.gather(*(s.showings.create(OWNER, pid, hour) for _ in range(3)))
+    assert len((await s.applications.board(OWNER, pid)).slots) == 1
     slot = (await s.applications.board(OWNER, pid)).slots[0].id
 
     # Одне місце, двоє записуються одночасно: FOR UPDATE пропускає лише одного.
@@ -59,9 +67,13 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     tenant_tg = TENANT if winner == apps[0] else ROOMMATE
 
     async with engine.connect() as conn:
-        with pytest.raises(IntegrityError):  # місткість 1..20
+        with pytest.raises(IntegrityError):  # пропозиція часу — лише в живої погодженої заявки
             await conn.execute(
-                text("UPDATE showing_slots SET capacity = 0 WHERE id = :i"), {"i": slot}
+                text(
+                    "UPDATE applications SET status = 'declined', slot_id = NULL, "
+                    "proposed_at = now() WHERE id = :i"
+                ),
+                {"i": winner},
             )
         await conn.rollback()
         with pytest.raises(IntegrityError):  # погоджена заявка без запису не тримає слот
@@ -69,6 +81,26 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
                 text("UPDATE applications SET status = 'approved' WHERE id = :i"), {"i": winner}
             )
         await conn.rollback()
+
+    # Другий пропонує свій час, власник приймає; далі той самий час знову вільний.
+    loser, loser_tg = (apps[1], ROOMMATE) if winner == apps[0] else (apps[0], TENANT)
+    offered = await s.applications.propose(loser_tg, loser, SlotIn(day=DAY, start=time(18, 0)))
+    assert offered.proposed_at is not None
+    assert len((await s.applications.board(OWNER, pid)).proposals) == 1
+    taken = await s.applications.accept_proposal(
+        OWNER, loser, ProposalAnswerIn(starts_at=offered.proposed_at)
+    )
+    assert taken.status is ApplicationStatus.SHOWING_SCHEDULED and taken.showing is not None
+    await s.showings.cancel(OWNER, taken.showing.slot_id)
+    await s.showings.create(OWNER, pid, SlotIn(day=DAY, start=time(18, 0)))
+
+    # Кілька людей одразу: на зайняту годину записується й другий.
+    await s.showings.set_group(OWNER, pid, GroupIn(group=True))
+    await s.showings.set_group(OWNER, pid, GroupIn(group=True))
+    await s.applications.book(loser_tg, loser, ShowingIn(slot_id=slot))
+    booked = next(x for x in (await s.applications.board(OWNER, pid)).slots if x.id == slot).booked
+    assert len(booked) == 2
+    await s.applications.cancel_showing(loser_tg, loser)
 
     it_clock.advance(timedelta(hours=20))  # 6.11 08:00 UTC — показ о 09:00 UTC
     stats = await s.applications.showings_tick()
