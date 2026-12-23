@@ -3,7 +3,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import type { StyleSpecification } from "maplibre-gl";
+import type { GeoJSONSource, StyleSpecification } from "maplibre-gl";
 // Воркер — окремим файлом: вбудований у звичайну збірку ламається, коли Vite знижує синтаксис.
 import { AttributionControl, type LngLat, LngLatBounds, Map as MapLibre, Marker, setWorkerUrl } from "maplibre-gl/dist/maplibre-gl-csp";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
@@ -12,6 +12,7 @@ import { useEffect, useRef } from "react";
 import type { MapPin } from "../api/client";
 import { MAP_STYLE_URL } from "../config";
 import { t } from "../i18n";
+import { footprint } from "./footprint";
 
 setWorkerUrl(workerUrl);
 
@@ -47,6 +48,10 @@ const FLY_MS = 900;
 const TILT_FROM = 14;
 const TILT_TO = 16.3;
 const TILT_MAX = 52;
+// Будинок вибраного оголошення: свій шар кольором теми поверх звичайних будинків.
+const PICKED = "building-picked";
+// Вибраний цінник стоїть над дахом: малий будинок інакше ховається під ним.
+const PIN_LIFT = -36;
 // Підпис авторства видно спершу цілком, далі — за кнопкою ⓘ (вимоги OpenStreetMap: 5 с або рух карти).
 const CREDIT_MS = 5000;
 let creditShown = false;
@@ -84,6 +89,20 @@ async function brandStyle(signal: AbortSignal): Promise<StyleSpecification> {
         "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], TILT_FROM, 0, TILT_TO - 0.8, ["coalesce", ["get", "render_height"], 6]],
       },
     });
+    style.sources[PICKED] = { type: "geojson", data: { type: "FeatureCollection", features: [] } };
+    style.layers.splice(style.layers.findIndex((l) => l.id === "building-3d") + 1, 0, {
+      id: PICKED,
+      type: "fill-extrusion",
+      source: PICKED,
+      minzoom: TILT_FROM,
+      paint: {
+        "fill-extrusion-color": getComputedStyle(document.documentElement).getPropertyValue("--brand-500").trim(),
+        "fill-extrusion-vertical-gradient": true,
+        "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], TILT_FROM, 0, TILT_TO - 0.8, ["get", "base"]],
+        // На пів метра вище за сам будинок, щоб дахи не мерехтіли.
+        "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], TILT_FROM, 0.5, TILT_TO - 0.8, ["+", ["get", "height"], 0.5]],
+      },
+    });
   }
   // М'яке світло: стіни трохи темніші за дахи, а не чорні.
   style.light = { anchor: "viewport", color: "#ffffff", intensity: 0.18, position: [1.2, 210, 30] };
@@ -113,6 +132,8 @@ export default function CityMap(props: Props) {
   const fitted = useRef<string | null>(null);
   // Куди летимо: шторка міняє висоту вже під час польоту, і його треба продовжити з новим відступом.
   const flight = useRef<{ center: LngLat; zoom: number; until: number } | null>(null);
+  // Для яких оголошень будинок уже підсвічено.
+  const lit = useRef("");
   // Обробники карти живуть довше за рендер — читають свіжі props звідси.
   const latest = useRef(props);
   latest.current = props;
@@ -163,10 +184,28 @@ export default function CityMap(props: Props) {
       el.classList.toggle("many", g.pins.length > 1);
       el.classList.toggle("on", on);
       el.setAttribute("aria-pressed", String(on));
+      marker.setOffset([0, on ? PIN_LIFT : 0]);
       next.set(key, marker);
     }
     for (const [key, marker] of markers.current) if (!next.has(key)) marker.remove();
     markers.current = next;
+  }
+
+  // Контур є лише в завантажених тайлах, тож під час польоту до будинку чекаємо на «idle».
+  function highlight() {
+    const m = map.current;
+    const source = m?.getSource<GeoJSONSource>(PICKED);
+    if (!m || !source) return;
+    const { pins, picked } = latest.current;
+    const key = [...picked].sort().join();
+    if (lit.current === key) return;
+    if (lit.current) source.setData({ type: "FeatureCollection", features: [] });
+    lit.current = "";
+    if (!key || m.getZoom() < TILT_FROM || !m.areTilesLoaded()) return;
+    const spots = new Map(pins.filter((p) => picked.includes(p.id)).map((p) => [`${p.lon},${p.lat}`, p]));
+    const buildings = m.querySourceFeatures("openmaptiles", { sourceLayer: "building" });
+    source.setData({ type: "FeatureCollection", features: [...spots.values()].flatMap((p) => footprint(buildings, [p.lon, p.lat])) });
+    lit.current = key;
   }
 
   function fit() {
@@ -217,6 +256,7 @@ export default function CityMap(props: Props) {
           latest.current.onCamera({ center: [c.lng, c.lat], zoom: m.getZoom() }, latest.current.fitKey);
         });
         m.on("zoomend", draw);
+        m.on("idle", highlight);
         map.current = m;
         if (camera) fitted.current = fitKey;
         fit();
@@ -242,6 +282,7 @@ export default function CityMap(props: Props) {
   useEffect(() => {
     fit();
     draw();
+    highlight();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.pins, props.fitKey, props.picked]);
 
