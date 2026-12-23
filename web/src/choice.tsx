@@ -1,12 +1,15 @@
 // Поля вибору в анкетах і формах — один вигляд на весь застосунок:
-// пігулки, обрана — залита кольором режиму (ADR 0036).
+// одна відповідь — пігулки, обрана залита кольором режиму (ADR 0036);
+// кілька відповідей — рядки на всю ширину: іконка, назва, квадратик із галочкою.
 // Чипи (.chip) лишаються тільки фільтрам пошуку й швидким підстановкам.
 
 import type { ReactNode } from "react";
 
+import { Icon } from "./icons";
+
 type Value = string | number | boolean;
 
-/** Одна пігулка. */
+/** Один варіант: пігулка («one») або рядок із галочкою («many»). */
 export function Option({
   kind,
   on,
@@ -27,11 +30,16 @@ export function Option({
       type="button"
       role={kind === "one" ? "radio" : "checkbox"}
       aria-checked={on}
-      className={`pq-option${on ? " on" : ""}${className ? ` ${className}` : ""}`}
+      className={`${kind === "many" ? "pq-option pq-row-option" : "pq-option"}${on ? " on" : ""}${className ? ` ${className}` : ""}`}
       onClick={onClick}
     >
       {icon}
       <span className="pq-option-text">{children}</span>
+      {kind === "many" && (
+        <span className="pq-check" aria-hidden>
+          {on && <Icon name="check" size={16} />}
+        </span>
+      )}
     </button>
   );
 }
@@ -53,32 +61,6 @@ export function OneOf<T extends Value>({
     <div className="pq-options" role="radiogroup" aria-label={name}>
       {options.map((o) => (
         <Option key={String(o)} kind="one" on={value === o} onClick={() => onChange(o)}>
-          {label(o)}
-        </Option>
-      ))}
-    </div>
-  );
-}
-
-export function ManyOf<T extends Value>({
-  name,
-  values,
-  options,
-  label,
-  icon,
-  onToggle,
-}: {
-  name: string;
-  values: readonly T[];
-  options: readonly T[];
-  label: (v: T) => string;
-  icon?: (v: T) => ReactNode;
-  onToggle: (v: T) => void;
-}) {
-  return (
-    <div className="pq-options" role="group" aria-label={name}>
-      {options.map((o) => (
-        <Option key={String(o)} kind="many" on={values.includes(o)} icon={icon?.(o)} onClick={() => onToggle(o)}>
           {label(o)}
         </Option>
       ))}
