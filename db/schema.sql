@@ -582,7 +582,7 @@ CREATE TABLE contracts (
     lease_id            uuid NOT NULL REFERENCES leases(id) ON DELETE CASCADE,
     kind                text NOT NULL DEFAULT 'lease',   -- 'lease', 'acceptance_act', 'termination', 'addendum'
     source              contract_source NOT NULL DEFAULT 'generated',
-    template_code       text,                  -- 'lease_v1'
+    template_code       text,                  -- 'lease_v2'
     version             smallint NOT NULL DEFAULT 1,
     pdf_storage_key     text NOT NULL,         -- PDF у сховищі зашифрований
     pdf_sha256          text NOT NULL,         -- фіксує, що підписували саме цей файл
