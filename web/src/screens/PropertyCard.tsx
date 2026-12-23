@@ -9,7 +9,6 @@ import {
   type Lease,
   type LeaseSummary,
   type Listing,
-  type ListingState,
   type Photo,
   type Property,
   type PropertyOverview,
@@ -35,14 +34,13 @@ import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, form
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseNav } from "./LeaseCard";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
-import { ListingSheet } from "./Listing";
 import { PhotoSheet, PhotoSlider } from "./Photos";
 import { OwnershipSheet } from "./Properties";
 import { ShowingsBlock } from "./Showings";
 
 type Nav = {
   onProfile: () => void;
-  /** «Умови оренди» квартири (ADR 0027). */
+  /** «Умови оренди» квартири й оголошення (ADR 0027, 0039). */
   onTerms: () => void;
   /** Заявки й покази. */
   onApplications: () => void;
@@ -50,16 +48,8 @@ type Nav = {
   onHistory: () => void;
 };
 
-/** Чого бракує, щоб опублікувати, — по одному, у порядку дій власника. null — можна публікувати. */
-function publishBlocker(prop: Property, hasTerms: boolean): string | null {
-  if (prop.ownership_status === "unverified" || prop.ownership_status === "rejected") return t("row_inv_ownership");
-  const c = prop.completeness;
-  if (c && !c.publishable) return t("row_lst_profile", { min: String(c.publish_min) });
-  if (!hasTerms) return t("row_inv_terms");
-  return prop.ownership_status === "pending" ? t("row_lst_wait_own") : null;
-}
-
-function listingLine(listing: Listing | null, blocker: string | null): Line {
+/** Стан оголошення під «Умовами оренди» (ADR 0039). Чого бракує для публікації, каже сама сторінка. */
+function termsLine(listing: Listing | null, offer: RentOffer | null | undefined, canPublish: boolean): Line | null {
   if (listing?.on_hold) return { text: t("row_lst_held") };
   switch (listing?.status) {
     case "active":
@@ -68,9 +58,9 @@ function listingLine(listing: Listing | null, blocker: string | null): Line {
       return { text: t("home_st_paused") };
     case "blocked":
       return { text: t("home_st_blocked"), tone: "bad" };
-    default:
-      return blocker ? { text: blocker } : { text: t("row_lst_none"), tone: "action" };
   }
+  if (offer === undefined) return null;
+  return offer ? { text: t("row_lst_none"), tone: canPublish ? "action" : "quiet" } : { text: t("row_ro_none"), tone: "action" };
 }
 
 function applicationsLine(ov: PropertyOverview): Line | null {
@@ -97,13 +87,12 @@ export function PropertyCard({
   const [ov, setOv] = useState<PropertyOverview | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
   const [photos, setPhotos] = useState<Photo[] | null>(null);
-  const [listingState, setListingState] = useState<ListingState | null>(null);
+  const [listing, setListing] = useState<Listing | null>(null);
   const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [menu, setMenu] = useState(false);
   const [person, setPerson] = useState(false);
   const [ownership, setOwnership] = useState(false);
-  const [publishing, setPublishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -118,7 +107,7 @@ export function PropertyCard({
         setOv(o);
       })
       .catch(fail);
-    api.listing(id).then(setListingState).catch(fail);
+    api.listing(id).then((s) => setListing(s.listing ?? null)).catch(fail);
     api.rentOffer(id).then(setOffer).catch(fail);
   }, [id]);
 
@@ -156,7 +145,6 @@ export function PropertyCard({
   const missing = prop.completeness ? prop.completeness.total - prop.completeness.answered : 0;
   const filled = prop.completeness?.percent ?? 100;
   const tenant = lease?.members.find((m) => m.role === "responsible");
-  const listing = listingState?.listing ?? null;
   const listed = listing && ["active", "paused"].includes(listing.status) ? listing : null;
 
   // «Запросити»: орендаря знайдено поза Домовиком — посилання на квартиру з її умовами (ADR 0027).
@@ -239,10 +227,12 @@ export function PropertyCard({
         <SectionRow icon="users" label={t("prp_tab_applications")} line={applicationsLine(ov)} mark={signing ? ov.new_applications : 0} onClick={nav.onApplications} />
       )}
       {free && (
-        <>
-          <SectionRow icon="tag" label={t("lst_title")} line={listingLine(listing, publishBlocker(prop, !!offer))} onClick={() => setPublishing(true)} />
-          <SectionRow icon="wallet" label={t("ro_title")} line={offer ? null : { text: t("row_ro_none"), tone: "action" }} onClick={nav.onTerms} />
-        </>
+        <SectionRow
+          icon="wallet"
+          label={t("ro_title")}
+          line={termsLine(listing, offer, verified && !!prop.completeness?.publishable)}
+          onClick={nav.onTerms}
+        />
       )}
       <SectionRow
         icon={<Ring percent={filled} />}
@@ -340,24 +330,6 @@ export function PropertyCard({
       )}
 
       {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}
-      {publishing && (
-        <ListingSheet
-          prop={prop}
-          state={listingState}
-          offer={offer}
-          noPhotos={photos?.length === 0}
-          webApp={webApp}
-          onChange={(next) => {
-            setListingState(next);
-            reload();
-          }}
-          onOwnership={openOwnership}
-          onTerms={nav.onTerms}
-          onProfile={nav.onProfile}
-          onPhotos={() => setPhotoSheet(true)}
-          onClose={() => setPublishing(false)}
-        />
-      )}
       {ownership && <OwnershipSheet id={id} onChange={reload} onClose={() => setOwnership(false)} />}
       {person && <TenantSheet leaseId={leaseId} onClose={() => setPerson(false)} />}
       {menu && (

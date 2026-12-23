@@ -19,6 +19,7 @@ import { NotificationsScreen } from "./screens/Notifications";
 import { Profile } from "./screens/Profile";
 import { PropertyProfile } from "./screens/PropertyProfile";
 import { NewProperty } from "./screens/Properties";
+import { RentTerms } from "./screens/RentTerms";
 import { PropertyCard, PropertySectionScreen } from "./screens/PropertyCard";
 import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
 import { errorText, Mascot, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
@@ -507,7 +508,9 @@ export function App() {
       );
       break;
     case "rent-offer":
-      screen = <RentOfferLoader propertyId={route.id} onBack={back} onSaved={back} />;
+      screen = (
+        <RentTerms key={route.id} id={route.id} webApp={webApp} onBack={back} onProfile={() => push({ name: "profile-form", id: route.id })} />
+      );
       break;
     case "lease-propose":
       screen = <LeaseFormLoader leaseId={route.id} propose onBack={back} onSaved={back} />;
@@ -610,19 +613,4 @@ function LeaseFormLoader({
       offer={offer}
     />
   );
-}
-
-/** «Умови оренди» квартири (ADR 0027): та сама форма, що й умови оренди, без дати початку. */
-function RentOfferLoader({ propertyId, onBack, onSaved }: { propertyId: string; onBack: () => void; onSaved: () => void }) {
-  const [property, setProperty] = useState<Property | null>(null);
-  const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    api.property(propertyId).then(setProperty).catch((e: unknown) => setError(errorText(e)));
-    api.rentOffer(propertyId).then(setOffer).catch((e: unknown) => setError(errorText(e)));
-  }, [propertyId]);
-  if (!property || offer === undefined) {
-    return <Screen onBack={onBack}>{error ? <p className="error">{error}</p> : <div className="skeleton" />}</Screen>;
-  }
-  return <LeaseForm property={property} offer={offer} offerMode onBack={onBack} onOfferSaved={onSaved} />;
 }

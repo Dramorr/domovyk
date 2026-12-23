@@ -131,12 +131,6 @@ class UnitBusy(Conflict):
     code = "unit_busy"
 
 
-class DeclarationRequired(InvalidInput):
-    """Без галочки «я власник і не беру комісії» оголошення не публікується (FR-LST-2)."""
-
-    code = "declaration_required"
-
-
 class ServiceUnavailable(DomainError):
     """Зовнішній сервіс (геокодер, Telegram) тимчасово недоступний."""
 

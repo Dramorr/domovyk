@@ -248,8 +248,7 @@ export const api = {
   newPropertyInvite: (id: string) => request<Invite>("POST", `${p(id)}/invite`),
   revokePropertyInvite: (id: string) => request<void>("DELETE", `${p(id)}/invite`),
   saveLeaseAsOffer: (id: string) => request<RentOffer>("POST", `${l(id)}/save-as-offer`),
-  publishListing: (id: string, owner_declaration: boolean) =>
-    request<ListingState>("POST", `${p(id)}/listing/publish`, { owner_declaration }),
+  publishListing: (id: string) => request<ListingState>("POST", `${p(id)}/listing/publish`),
   pauseListing: (id: string) => request<ListingState>("POST", `${p(id)}/listing/pause`),
   closeListing: (id: string) => request<ListingState>("POST", `${p(id)}/listing/close`),
 

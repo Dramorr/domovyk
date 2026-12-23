@@ -24,7 +24,7 @@ from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.interfaces.telegram.notifications import make_renderer
 from domovyk.modules.applications.schemas import ApplicationIn, DeclineIn
 from domovyk.modules.leases.schemas import LeaseConditions, PayDetailsIn
-from domovyk.modules.listings.schemas import ListingIn, PublishIn
+from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.notifications.service import PendingNotification
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
@@ -72,7 +72,7 @@ async def _listing(s: Services, db: FakeDb) -> tuple[uuid.UUID, uuid.UUID]:
     db.prop.properties[prop.id].ownership = OwnershipStatus.VERIFIED
     await s.properties.update_profile(OWNER, prop.id, FULL)
     await s.listings.save(OWNER, prop.id, ListingIn(price_amount=15000))
-    state = await s.listings.publish(OWNER, prop.id, PublishIn(owner_declaration=True))
+    state = await s.listings.publish(OWNER, prop.id)
     assert state.listing is not None
     return prop.id, state.listing.id
 

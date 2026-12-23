@@ -25,7 +25,6 @@ class ListingRecord:
     min_term_months: int | None
     available_from: date | None
     status: ListingStatus
-    owner_declaration_at: datetime | None
     published_at: datetime | None
     closed_at: datetime | None
     created_at: datetime
@@ -81,7 +80,6 @@ def _record(r: ListingRow) -> ListingRecord:
         min_term_months=r.min_term_months,
         available_from=r.available_from,
         status=r.status,
-        owner_declaration_at=r.owner_declaration_at,
         published_at=r.published_at,
         closed_at=r.closed_at,
         created_at=r.created_at,

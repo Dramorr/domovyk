@@ -20,12 +20,6 @@ class ListingIn(BaseModel):
     available_from: date | None = None
 
 
-class PublishIn(BaseModel):
-    """FR-LST-2: «Я власник або уповноважена особа і не беру комісії»."""
-
-    owner_declaration: bool = False
-
-
 class ListingOut(BaseModel):
     id: uuid.UUID
     property_id: uuid.UUID
@@ -37,7 +31,6 @@ class ListingOut(BaseModel):
     deposit_amount: int | None
     min_term_months: int | None
     available_from: date | None
-    owner_declared: bool
     published_at: datetime | None
     closed_at: datetime | None
     created_at: datetime

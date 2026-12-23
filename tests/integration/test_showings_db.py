@@ -16,7 +16,7 @@ from domovyk.core.errors import Conflict
 from domovyk.domain.applications import ApplicationStatus
 from domovyk.domain.showings import ShowingAnswer
 from domovyk.modules.applications.schemas import ApplicationIn, ShowingAnswerIn, ShowingIn
-from domovyk.modules.listings.schemas import ListingIn, PublishIn
+from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.showings.schemas import SlotIn
 from tests.integration.test_leases_db import OWNER, ROOMMATE, TENANT, _setup
 from tests.unit.test_property_profile import FULL
@@ -32,7 +32,7 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     pid = data.property_id
     await s.properties.update_profile(OWNER, pid, FULL)
     await s.listings.save(OWNER, pid, ListingIn(price_amount=15000))
-    state = await s.listings.publish(OWNER, pid, PublishIn(owner_declaration=True))
+    state = await s.listings.publish(OWNER, pid)
     assert state.listing is not None
 
     apps = []

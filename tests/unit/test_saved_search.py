@@ -12,7 +12,7 @@ from domovyk.core.clock import FixedClock
 from domovyk.core.errors import Conflict, InvalidInput, NotFound
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.interfaces.telegram.notifications import make_renderer
-from domovyk.modules.listings.schemas import ListingIn, PublishIn
+from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.notifications.service import PendingNotification
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from domovyk.modules.search.schemas import SavedSearchIn, SearchIn
@@ -20,7 +20,6 @@ from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_property_profile import FULL
 
 OWNER, TENANT, OTHER = 42, 43, 44
-YES = PublishIn(owner_declaration=True)
 DAY = datetime(2026, 11, 17, 10, tzinfo=UTC)  # 12:00 за Києвом
 
 
@@ -56,7 +55,7 @@ async def _publish(
     await s.properties.update_profile(OWNER, prop.id, FULL)
     await s.listings.save(OWNER, prop.id, ListingIn(price_amount=price))
     clock.advance(timedelta(minutes=1))
-    state = await s.listings.publish(OWNER, prop.id, YES)
+    state = await s.listings.publish(OWNER, prop.id)
     assert state.listing is not None
     return prop.id
 
@@ -119,7 +118,7 @@ async def test_new_listing_notifies_matching_searches_once(
 
     # Пауза й повернення — те саме оголошення, повторно не шлемо.
     await s.listings.pause(OWNER, pid)
-    await s.listings.publish(OWNER, pid, PublishIn())
+    await s.listings.publish(OWNER, pid)
     assert len(_matches(db, tenant.id)) == 1
 
 

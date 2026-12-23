@@ -1328,8 +1328,8 @@ p {
   flex: 1;
 }
 
-/* Дві кнопки в рядок у шторці: довгі підписи мають влізти без переносу. */
-.sheet .buttons .button:not(:only-child) {
+/* Дві кнопки в рядок: довгі підписи мають влізти без переносу. */
+.buttons .button:not(:only-child) {
   padding-inline: 6px;
   font-size: 15px;
 }
@@ -1510,22 +1510,6 @@ select.input {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-}
-
-.check {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  margin: 4px 0;
-  color: var(--text);
-  font-weight: 500;
-}
-
-.check input {
-  width: 22px;
-  height: 22px;
-  accent-color: var(--brand);
 }
 
 /* чипи вибору */
@@ -2914,6 +2898,7 @@ label.file-button {
   margin-top: 16px;
 }
 
+.rule-list + .rule-list,
 .rule-list section + section {
   margin-top: 26px;
 }
@@ -2945,6 +2930,11 @@ label.file-button {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.rule-row > .icon:first-child {
+  flex: none;
+  color: var(--brand);
 }
 
 .rule-row > .icon:last-child {

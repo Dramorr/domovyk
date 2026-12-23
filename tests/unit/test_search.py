@@ -13,7 +13,7 @@ from domovyk.core.clock import FixedClock
 from domovyk.core.errors import InvalidInput, NotFound
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.domain.search import Amenity, Candidate, Criteria, clean_criteria, matches
-from domovyk.modules.listings.schemas import ListingIn, PublishIn
+from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.properties.repository import StoredPhoto
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from domovyk.modules.search.schemas import SearchIn
@@ -21,7 +21,6 @@ from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_property_profile import FULL
 
 OWNER, TENANT = 42, 43
-YES = PublishIn(owner_declaration=True)
 
 
 # ------------------------------------------------------------------ домен
@@ -134,7 +133,7 @@ async def _listed(
     state = await s.listings.save(OWNER, prop.id, ListingIn(price_amount=price))
     if publish:
         CLOCK.advance(timedelta(minutes=1))  # різний час публікації — для сортування
-        state = await s.listings.publish(OWNER, prop.id, YES)
+        state = await s.listings.publish(OWNER, prop.id)
     assert state.listing is not None
     return prop.id, state.listing.id
 
