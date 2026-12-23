@@ -158,7 +158,10 @@ CREATE TABLE cities (
     status      text NOT NULL DEFAULT 'soon' CHECK (status IN ('active', 'soon')),
     timezone    text NOT NULL DEFAULT 'Europe/Kyiv',
     sort_order  smallint NOT NULL DEFAULT 0,
-    created_at  timestamptz NOT NULL DEFAULT now()
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    center_lat  double precision,              -- куди дивиться карта, поки оголошень немає
+    center_lon  double precision,
+    CONSTRAINT cities_center_check CHECK ((center_lat IS NULL) = (center_lon IS NULL))
 );
 ALTER TABLE users ADD CONSTRAINT users_city_code_fkey FOREIGN KEY (city_code) REFERENCES cities(code);
 
@@ -978,8 +981,8 @@ INSERT INTO amenities (code, name_uk) VALUES
     ('shelter_nearby',     'Укриття поруч');
 
 -- Вікна подачі показників — станом на листопад 2026, перевіряти перед запуском.
-INSERT INTO cities (code, name, region, status, sort_order) VALUES
-    ('lviv', 'Львів', 'Львівська область', 'active', 1);
+INSERT INTO cities (code, name, region, status, sort_order, center_lat, center_lon) VALUES
+    ('lviv', 'Львів', 'Львівська область', 'active', 1, 49.8397, 24.0297);
 
 INSERT INTO utility_providers (code, name, meter_kinds, window_rule, cabinet_url, city_code) VALUES
     ('lviv_vodokanal', 'ЛМКП «Львівводоканал»', '{water_cold}',

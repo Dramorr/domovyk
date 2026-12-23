@@ -247,14 +247,11 @@ export function MascotArt({
   pose = "wave",
   appear = true,
   tone,
-  sit = false,
   className,
 }: {
   pose?: Pose;
   appear?: boolean;
   tone?: "tenant" | "landlord";
-  /** Сидить на краю (Домовик-підказка на бульбашці): замість черевиків під тілом — ноги звисають. */
-  sit?: boolean;
   className?: string;
 }) {
   const p = parts(pose);
@@ -282,23 +279,8 @@ export function MascotArt({
       <g className="m-enter">
         <g className="m-body">
           <path className="c-main" d="M64 146 Q60 184 72 184 L128 184 Q140 184 136 146 Z" />
-          {sit ? (
-            <g className="m-legs">
-              <g className="m-leg m-leg-l">
-                <line className="k-dark" x1="86" y1="178" x2="86" y2="204" strokeWidth="11" strokeLinecap="round" />
-                <ellipse cx="82" cy="208" rx="11" ry="6" fill={BROWN} />
-              </g>
-              <g className="m-leg m-leg-r">
-                <line className="k-dark" x1="114" y1="178" x2="114" y2="204" strokeWidth="11" strokeLinecap="round" />
-                <ellipse cx="118" cy="208" rx="11" ry="6" fill={BROWN} />
-              </g>
-            </g>
-          ) : (
-            <>
-              <ellipse cx="82" cy="186" rx="13" ry="6" fill={BROWN} />
-              <ellipse cx="118" cy="186" rx="13" ry="6" fill={BROWN} />
-            </>
-          )}
+          <ellipse cx="82" cy="186" rx="13" ry="6" fill={BROWN} />
+          <ellipse cx="118" cy="186" rx="13" ry="6" fill={BROWN} />
           {p.back}
           <path className="k-line" d="M50 94 Q44 152 100 172 Q156 152 150 94 Z" fill="#FFFFFF" strokeWidth="2" />
           <g className="m-hat-enter">

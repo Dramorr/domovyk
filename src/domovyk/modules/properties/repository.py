@@ -52,6 +52,18 @@ class NewBuilding:
 
 
 @dataclass(frozen=True)
+class UnlocatedBuilding:
+    """Будинок без точки на карті: шукаємо її ще раз у фоні."""
+
+    id: uuid.UUID
+    city_code: str
+    city: str
+    street: str
+    house_number: str
+    normalized_key: str
+
+
+@dataclass(frozen=True)
 class NewProperty:
     owner_user_id: uuid.UUID
     kind: PropertyKind
@@ -125,6 +137,17 @@ class PropertiesRepository(Protocol):
     ) -> dict[uuid.UUID, uuid.UUID]: ...
     async def find_building(self, normalized_key: str) -> uuid.UUID | None: ...
     async def create_building(self, building: NewBuilding) -> uuid.UUID: ...
+    async def unlocated_buildings(self, limit: int) -> list[UnlocatedBuilding]:
+        """Будинки з живими об'єктами, але без точки. Порядок випадковий: безнадійні
+        адреси не займають чергу щоразу."""
+        ...
+
+    async def set_location(
+        self, building_id: uuid.UUID, lat: float, lon: float, district: str | None
+    ) -> None:
+        """Точка на карті; район — лише якщо його ще не було."""
+        ...
+
     async def claims_at(
         self, building_id: uuid.UUID, apartment_norm: str | None
     ) -> list[AddressClaim]:
@@ -225,7 +248,8 @@ _PROPERTY_COLUMNS: tuple[Any, ...] = (
     BuildingRow.street,
     BuildingRow.house_number,
     DistrictRow.name.label("district"),
-    literal_column("buildings.location IS NOT NULL").label("has_location"),
+    literal_column("ST_Y(buildings.location::geometry)").label("lat"),
+    literal_column("ST_X(buildings.location::geometry)").label("lon"),
 )
 
 
@@ -239,7 +263,14 @@ def _property_query() -> Any:
 
 
 def _city(row: CityRow) -> CityOut:
-    return CityOut(code=row.code, name=row.name, region=row.region, status=row.status)
+    return CityOut(
+        code=row.code,
+        name=row.name,
+        region=row.region,
+        status=row.status,
+        lat=row.center_lat,
+        lon=row.center_lon,
+    )
 
 
 def _details(raw: dict[str, Any] | None) -> PropertyDetails:
@@ -346,14 +377,43 @@ class SqlPropertiesRepository:
                 raise RuntimeError("Будинок зник під час створення")
             return found
         if building.lat is not None and building.lon is not None:
-            await self._s.execute(
-                text(
-                    "UPDATE buildings SET location = "
-                    "ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography WHERE id = :id"
-                ),
-                {"lon": building.lon, "lat": building.lat, "id": building_id},
-            )
+            await self._set_point(building_id, building.lat, building.lon)
         return building_id
+
+    async def _set_point(self, building_id: uuid.UUID, lat: float, lon: float) -> None:
+        await self._s.execute(
+            text(
+                "UPDATE buildings SET location = "
+                "ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography WHERE id = :id"
+            ),
+            {"lon": lon, "lat": lat, "id": building_id},
+        )
+
+    async def unlocated_buildings(self, limit: int) -> list[UnlocatedBuilding]:
+        rows = await self._s.execute(
+            select(BuildingRow, CityRow.name)
+            .join(CityRow, CityRow.code == BuildingRow.city_code)
+            .where(
+                literal_column("buildings.location").is_(None),
+                select(PropertyRow.id)
+                .where(PropertyRow.building_id == BuildingRow.id, PropertyRow.archived_at.is_(None))
+                .exists(),
+            )
+            .order_by(func.random())
+            .limit(limit)
+        )
+        return [
+            UnlocatedBuilding(b.id, b.city_code, city, b.street, b.house_number, b.normalized_key)
+            for b, city in rows
+        ]
+
+    async def set_location(
+        self, building_id: uuid.UUID, lat: float, lon: float, district: str | None
+    ) -> None:
+        await self._set_point(building_id, lat, lon)
+        row = await self._s.get(BuildingRow, building_id)
+        if row is not None and row.district_id is None and district:
+            row.district_id = await self._district_id(row.city_code, district)
 
     # -------------------------------------------------------------- об'єкти
 
@@ -455,7 +515,9 @@ class SqlPropertiesRepository:
             floor=p.floor,
             rooms=p.rooms,
             area=p.area_total,
-            has_location=bool(row.has_location),
+            has_location=row.lat is not None,
+            lat=row.lat,
+            lon=row.lon,
             ownership_status=p.ownership_status,
             ownership_verified_at=p.ownership_verified_at,
             units=units,

@@ -270,10 +270,14 @@ export function ApplicationScreen({
   }
 
   const landlord = card.my_role === "landlord";
-  const statusHint = k(`ap_hint_${card.my_role}_${card.status}`, {
-    date: formatDateTime(card.expires_at),
-    reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "",
-  });
+  // Орендарю після схвалення пояснення не треба: адреса, телефон і час показу — одразу нижче.
+  const statusHint =
+    !landlord && card.status === "approved"
+      ? null
+      : k(`ap_hint_${card.my_role}_${card.status}`, {
+          date: formatDateTime(card.expires_at),
+          reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "",
+        });
   const c = card.contacts;
   const state = applicationState(card);
   const { other, listing } = card;

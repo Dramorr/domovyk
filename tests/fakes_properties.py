@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -25,6 +25,7 @@ from domovyk.modules.properties.repository import (
     PendingRow,
     StoredDocument,
     StoredPhoto,
+    UnlocatedBuilding,
 )
 from domovyk.modules.properties.schemas import (
     CityOut,
@@ -100,7 +101,9 @@ class _Notification:
     read_at: datetime | None = None
 
 
-LVIV = CityOut(code="lviv", name="Львів", region="Львівська область", status="active")
+LVIV = CityOut(
+    code="lviv", name="Львів", region="Львівська область", status="active", lat=49.84, lon=24.03
+)
 SOON = CityOut(code="kyiv", name="Київ", region="м. Київ", status="soon")
 
 
@@ -158,6 +161,27 @@ class FakePropertiesRepository:
         b = _Building(uuid.uuid4(), building)
         self.db.buildings[building.normalized_key] = b
         return b.id
+
+    async def unlocated_buildings(self, limit: int) -> list[UnlocatedBuilding]:
+        live = {p.data.building_id for p in self.db.properties.values() if p.archived_at is None}
+        return [
+            UnlocatedBuilding(
+                b.id,
+                b.data.city_code,
+                self.db.cities[b.data.city_code].name,
+                b.data.street,
+                b.data.house_number,
+                key,
+            )
+            for key, b in self.db.buildings.items()
+            if b.data.lat is None and b.id in live
+        ][:limit]
+
+    async def set_location(
+        self, building_id: uuid.UUID, lat: float, lon: float, district: str | None
+    ) -> None:
+        b = self._building(building_id)
+        b.data = replace(b.data, lat=lat, lon=lon, district=b.data.district or district)
 
     def _building(self, building_id: uuid.UUID) -> _Building:
         return next(b for b in self.db.buildings.values() if b.id == building_id)
@@ -224,6 +248,8 @@ class FakePropertiesRepository:
             rooms=p.rooms,
             area=p.area,
             has_location=b.lat is not None,
+            lat=b.lat,
+            lon=b.lon,
             ownership_status=p.ownership,
             ownership_verified_at=p.verified_at,
             units=units,

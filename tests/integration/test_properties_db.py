@@ -244,3 +244,22 @@ async def test_cities(services: Services, engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
         with pytest.raises(IntegrityError):  # будинок у місті, якого немає в довіднику
             await conn.execute(text("UPDATE buildings SET city_code = 'atlantis'"))
+
+
+async def test_building_point_is_found_later(services: Services, engine: AsyncEngine) -> None:
+    """ADR 0038: будинок без точки потрапляє в чергу, а з точкою — віддає координати."""
+    await _user(services, OWNER)
+    prop = await services.properties.create_property(OWNER, _flat(lat=None))
+    assert (prop.has_location, prop.lat, prop.lon) == (False, None, None)
+    async with AsyncSession(engine) as session, session.begin():
+        repo = SqlPropertiesRepository(SqlTx(session))
+        [b] = await repo.unlocated_buildings(10)
+        assert (b.city, b.house_number) == ("Львів", "12")
+        await repo.set_location(b.id, 49.84, 24.03, "Галицький район")
+        assert await repo.unlocated_buildings(10) == []
+        city = await repo.get_city("lviv")
+        assert city is not None and city.lat is not None and city.lon is not None
+    found = await services.properties.get_mine(OWNER, prop.id)
+    assert found.has_location and found.lat == pytest.approx(49.84)
+    assert found.lon == pytest.approx(24.03)
+    assert found.district == "Шевченківський район"  # район, який уже був, не міняємо

@@ -1059,6 +1059,28 @@
             "title": "Code",
             "type": "string"
           },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2883,6 +2905,28 @@
           "kind": {
             "$ref": "#/components/schemas/PropertyKind"
           },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
           "min_term_months": {
             "anyOf": [
               {
@@ -2953,6 +2997,8 @@
           "district",
           "street",
           "house_number",
+          "lat",
+          "lon",
           "completeness",
           "cover_photo_id",
           "photos_count",
@@ -3338,6 +3384,28 @@
           "kind": {
             "$ref": "#/components/schemas/PropertyKind"
           },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/PhotoOut"
@@ -3394,6 +3462,8 @@
           "district",
           "street",
           "house_number",
+          "lat",
+          "lon",
           "completeness",
           "cover_photo_id",
           "photos_count",
@@ -3403,6 +3473,36 @@
           "is_favorite"
         ],
         "title": "ListingSummary",
+        "type": "object"
+      },
+      "MapPin": {
+        "description": "Позначка на карті (ADR 0038): точка будинку й ціна. Решту бере картка за id.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "price_amount": {
+            "title": "Price Amount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "lat",
+          "lon",
+          "price_amount"
+        ],
+        "title": "MapPin",
         "type": "object"
       },
       "MeOut": {
@@ -5768,6 +5868,28 @@
           "kind": {
             "$ref": "#/components/schemas/PropertyKind"
           },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
           "owner_user_id": {
             "format": "uuid",
             "title": "Owner User Id",
@@ -7009,11 +7131,35 @@
             },
             "title": "Districts",
             "type": "array"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
           }
         },
         "required": [
           "city_code",
           "districts",
+          "lat",
+          "lon",
           "completeness_min",
           "amenities"
         ],
@@ -16309,6 +16455,66 @@
           }
         },
         "summary": "Search"
+      }
+    },
+    "/api/v1/search/map": {
+      "post": {
+        "operationId": "search_map_api_v1_search_map_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchIn-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MapPin"
+                  },
+                  "title": "Response Search Map Api V1 Search Map Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Map"
       }
     },
     "/api/v1/search/options": {

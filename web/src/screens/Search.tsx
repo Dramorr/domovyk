@@ -1,11 +1,12 @@
-// Пошук для орендаря (M6, BOT_FLOWS §5, FR-SRC-1..6). Спершу житло міста, новіші спершу;
-// фільтри — окремою сторінкою, глобальні й зберігаються на пристрої одразу (FR-SRC-1).
+// Пошук для орендаря (M6, BOT_FLOWS §5, FR-SRC-1..6): фільтри, збережені пошуки, обране й саме
+// оголошення. Карта зі списком — Explore.tsx (ADR 0038).
+// Фільтр глобальний і зберігається на пристрої одразу (FR-SRC-1).
 // Адреса — вулиця й будинок; квартира, під'їзд і поверх — після схвалення заявки
 // (FR-LST-4, ADR 0021).
 
 import { useContext, useEffect, useState } from "react";
 
-import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions, type SearchPage } from "../api/client";
+import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
@@ -16,7 +17,6 @@ import { applicationState, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
 import { ProfileDigest } from "./ProfileDigest";
 import { MoneyInput } from "../money";
-import { useHelper } from "../helper";
 
 const OPEN_APP: Application["status"][] = ["pending", "approved", "showing_scheduled"];
 
@@ -24,7 +24,7 @@ const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars
 const STORE = "domovyk.search.v1";
 const ROOMS = [0, 1, 2, 3, 4];
 
-type Filter = Omit<SearchIn, "offset">;
+export type Filter = Omit<SearchIn, "offset">;
 
 const EMPTY: Filter = {
   district_ids: [],
@@ -40,7 +40,11 @@ const EMPTY: Filter = {
   completeness_min: 0,
 };
 
-function loadFilter(): Filter {
+// Немає сховища (приватний режим) — фільтр живе, поки відкритий застосунок.
+let memory: Filter | null = null;
+
+export function loadFilter(): Filter {
+  if (memory) return memory;
   try {
     const raw = localStorage.getItem(STORE);
     return raw ? { ...EMPTY, ...(JSON.parse(raw) as Filter) } : EMPTY;
@@ -49,16 +53,12 @@ function loadFilter(): Filter {
   }
 }
 
-/** Усе житло міста, у якому людина шукає; не обрано — місто вирішує сервер. */
-export function cityListings(): Promise<SearchPage> {
-  return api.search({ ...EMPTY, city_code: loadFilter().city_code, offset: 0 });
-}
-
 function saveFilter(f: Filter): void {
+  memory = f;
   try {
     localStorage.setItem(STORE, JSON.stringify(f));
   } catch {
-    // Немає сховища (приватний режим) — просто не пам'ятаємо фільтр.
+    // Лишається memory.
   }
 }
 
@@ -100,17 +100,10 @@ function filterSummary(f: Filter, options: SearchOptions | null): string {
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
 }
 
-// ------------------------------------------------------------- SRC: житло, фільтри, мої пошуки
-
-// Екран розмонтовується, коли відкриваємо картку; повертаючись, людина чекає ті самі результати.
-type View = "results" | "filter" | "saved";
-type Session = { key: string; page: SearchPage; items: ListingSummary[] };
-let lastSession: Session | null = null;
-
-const filterKey = (f: Filter) => JSON.stringify(f);
+export const filterKey = (f: Filter) => JSON.stringify(f);
 
 /** Скільки умов вибрано: для лічильника на кнопці «Фільтри» і в заголовках акордеонів. */
-function counts(f: Filter, floor: number) {
+export function counts(f: Filter, floor: number) {
   const place = (f.kinds?.length ?? 0) + (f.rooms?.length ?? 0) + (f.area_min != null ? 1 : 0);
   const price = (f.price_min != null ? 1 : 0) + (f.price_max != null ? 1 : 0);
   const districts = f.district_ids?.length ?? 0;
@@ -120,49 +113,15 @@ function counts(f: Filter, floor: number) {
   return { place, price, districts, living, amenities, profile, total: place + price + districts + living + amenities + profile };
 }
 
-export function SearchScreen({
-  onOpen,
-  onFavorites,
-  onApplications,
-  initialView,
-}: {
-  onOpen: (id: string) => void;
-  onFavorites: () => void;
-  onApplications: () => void;
-  initialView?: View;
-}) {
+// ------------------------------------------------------------- SRC-FILTER
+
+export function FilterScreen({ onDone }: { onDone: () => void }) {
   const [options, setOptions] = useState<SearchOptions | null>(null);
   const [filter, setFilter] = useState<Filter>(loadFilter);
-  const [page, setPage] = useState<SearchPage | null>(lastSession?.page ?? null);
-  const [items, setItems] = useState<ListingSummary[]>(lastSession?.items ?? []);
-  const [shownKey, setShownKey] = useState<string | null>(lastSession?.key ?? null);
-  const [view, setView] = useState<View>(initialView ?? "results");
-  const [saved, setSaved] = useState<SavedSearch[] | null>(null);
-  const [savedNow, setSavedNow] = useState(false);
-  const [saveName, setSaveName] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Фільтр — глобальний: кожна зміна одразу лягає на пристрій (це локальний запис, без мережі).
   useEffect(() => saveFilter(filter), [filter]);
-
-  // Домовик у кутку підказує, з чого почати пошук (лише на списку, не у фільтрах).
-  useHelper(
-    view === "results"
-      ? { key: "search:start", text: t("helper_search"), tone: "ok", button: { label: t("helper_btn_filter"), onClick: () => setView("filter") } }
-      : null,
-  );
-
-  useEffect(() => {
-    lastSession = page && shownKey ? { key: shownKey, page, items } : null;
-  }, [page, items, shownKey]);
-
-  useEffect(() => {
-    api
-      .savedSearches()
-      .then(setSaved)
-      .catch(() => setSaved([]));
-  }, []);
 
   useEffect(() => {
     api
@@ -171,47 +130,152 @@ export function SearchScreen({
       .catch((e: unknown) => setError(errorText(e)));
   }, [filter.city_code]);
 
-  async function run(offset: number, f: Filter = filter) {
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await api.search({ ...f, offset });
-      setPage(result);
-      setItems((prev) => (offset === 0 ? result.items : [...prev, ...result.items]));
-      if (offset === 0) {
-        setShownKey(filterKey(f));
-        setSavedNow(false);
-        setSaveName(filterSummary(f, options));
-      }
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Житло показуємо одразу: без фільтра — усе в місті, новіші спершу. Перезапит — лише коли
-  // фільтр змінився відтоді, як ми показували результати.
-  useEffect(() => {
-    if (view === "results" && shownKey !== filterKey(filter)) void run(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
-
   const patch = (p: Partial<Filter>) => setFilter((f) => ({ ...f, ...p }));
+  const floor = options?.completeness_min ?? 40;
+  const completeness = Math.max(filter.completeness_min ?? 0, floor);
+  const c = counts(filter, floor);
 
-  async function saveSearch() {
-    setBusy(true);
-    setError(null);
-    try {
-      const item = await api.saveSearch(saveName.trim() || filterSummary(filter, options), { ...filter, offset: 0 });
-      setSaved((xs) => [...(xs ?? []), item]);
-      setSavedNow(true);
-    } catch (e) {
-      setError(e instanceof ApiFailure && e.reason === "limit" ? t("src_saved_limit") : errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  return (
+    <Screen onBack={onDone}>
+      <div className="title-row">
+        <h1 className="page-title">{t("src_filter_title")}</h1>
+        <button type="button" className="pill-button" disabled={c.total === 0} onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
+          <Icon name="close" size={18} />
+          {t("src_reset")}
+        </button>
+      </div>
+      <p className="page-lead filter-lead">{t("src_filter_intro")}</p>
+
+      <Fold id="search:place" icon="home" title={t("src_fold_place")} aside={<Picked n={c.place} />} defaultOpen>
+        <div className="field">
+          {t("src_kind")}
+          <div className="chips">
+            {(["apartment", "house"] as const).map((kind) => {
+              const on = filter.kinds?.includes(kind) ?? false;
+              return (
+                <button key={kind} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ kinds: toggle(filter.kinds ?? [], kind) })}>
+                  {k(`src_kind_${kind}`)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="field">
+          {t("src_rooms")}
+          <div className="chips">
+            {ROOMS.map((r) => {
+              const on = filter.rooms?.includes(r) ?? false;
+              return (
+                <button key={r} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ rooms: toggle(filter.rooms ?? [], r) })}>
+                  {roomsLabel(r)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <label className="field">
+          {t("src_area_min")}
+          <input className="input" inputMode="decimal" maxLength={6} value={filter.area_min ?? ""} onChange={(e) => patch({ area_min: numOrNull(e.target.value) })} />
+        </label>
+      </Fold>
+
+      <Fold id="search:price" icon="key" title={t("src_fold_price")} aside={<Picked n={c.price} />} defaultOpen>
+        <div className="pair">
+          <label className="field">
+            {t("src_price_min")}
+            <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
+          </label>
+          <label className="field">
+            {t("src_price_max")}
+            <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
+          </label>
+        </div>
+      </Fold>
+
+      {options && options.districts.length > 0 && (
+        <Fold id="search:districts" icon="building" title={t("src_districts")} aside={<Picked n={c.districts} />}>
+          <div className="chips">
+            {options.districts.map((d) => {
+              const on = filter.district_ids?.includes(d.id) ?? false;
+              return (
+                <button key={d.id} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ district_ids: toggle(filter.district_ids ?? [], d.id) })}>
+                  {d.name.replace(/ район$/, "")}
+                </button>
+              );
+            })}
+          </div>
+        </Fold>
+      )}
+
+      <Fold id="search:living" icon="user" title={t("src_living")} aside={<Picked n={c.living} />}>
+        <div className="chips">
+          {LIVING.map((key) => {
+            const on = Boolean(filter[key]);
+            return (
+              <button key={key} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ [key]: !on })}>
+                {k(`src_${key}`)}
+              </button>
+            );
+          })}
+        </div>
+      </Fold>
+
+      <Fold id="search:amenities" icon="check" title={t("src_amenities")} aside={<Picked n={c.amenities} />}>
+        <div className="chips">
+          {(options?.amenities ?? []).map((a: Amenity) => {
+            const on = filter.amenities?.includes(a) ?? false;
+            return (
+              <button key={a} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ amenities: toggle(filter.amenities ?? [], a) })}>
+                {k(`src_amenity_${a}`)}
+              </button>
+            );
+          })}
+        </div>
+      </Fold>
+
+      <Fold id="search:completeness" icon="doc" title={t("src_fold_profile")} aside={<Picked n={c.profile} />}>
+        <label className="field">
+          {completeness <= floor ? t("src_completeness_any") : k("src_completeness_from", { n: String(completeness) })}
+          <input
+            className="range"
+            type="range"
+            min={floor}
+            max={100}
+            step={5}
+            value={completeness}
+            onChange={(e) => patch({ completeness_min: Number(e.target.value) })}
+          />
+        </label>
+        <p className="hint small">{t("src_completeness_hint")}</p>
+      </Fold>
+
+      {error && <p className="error">{error}</p>}
+      <div className="sticky-spacer" />
+      <div className="sticky-action">
+        <button className="button" onClick={onDone}>
+          <Icon name="check" size={20} />
+          {t("src_go")}
+          {c.total > 0 && <span className="count">{c.total}</span>}
+        </button>
+      </div>
+    </Screen>
+  );
+}
+
+// ------------------------------------------------------------- SRC-SAVED, SRC-SAVE
+
+/** Мої пошуки; тап по пошуку ставить його фільтр (onPick — назад до житла). */
+export function SavedSearches({ onBack, onPick }: { onBack: () => void; onPick: () => void }) {
+  const [saved, setSaved] = useState<SavedSearch[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .savedSearches()
+      .then(setSaved)
+      .catch((e: unknown) => setError(errorText(e)));
+  }, []);
 
   async function savedAction(action: () => Promise<void>) {
     setBusy(true);
@@ -225,266 +289,102 @@ export function SearchScreen({
     }
   }
 
-  const floor = options?.completeness_min ?? 40;
-  const completeness = Math.max(filter.completeness_min ?? 0, floor);
-  const c = counts(filter, floor);
-
-  if (view === "saved") {
-    return (
-      <Screen onBack={() => setView("results")} title={t("src_saved_title")}>
-        {saved && saved.length === 0 ? <EmptyState pose="search">{t("src_saved_empty")}</EmptyState> : <p className="hint">{t("src_saved_intro")}</p>}
-        {(saved ?? []).map((x) => (
-          <section key={x.id} className="saved-search">
-            <SectionRow
-              icon="search"
-              label={x.name}
-              onClick={() => {
-                setFilter({ ...EMPTY, ...x.criteria });
-                setView("results");
-              }}
-            />
-            <div className="saved-actions">
-              <button
-                type="button"
-                className="link small"
-                aria-pressed={x.notify}
-                disabled={busy}
-                onClick={() =>
-                  savedAction(async () => {
-                    const item = await api.setSearchNotify(x.id, !x.notify);
-                    setSaved((xs) => xs?.map((y) => (y.id === x.id ? item : y)) ?? null);
-                  })
-                }
-              >
-                <Icon name="bell" size={16} />
-                {x.notify ? t("src_saved_notify_on") : t("src_saved_notify_off")}
-              </button>
-              <button
-                type="button"
-                className="link small quiet"
-                disabled={busy}
-                onClick={() =>
-                  savedAction(async () => {
-                    await api.deleteSavedSearch(x.id);
-                    setSaved((xs) => xs?.filter((y) => y.id !== x.id) ?? null);
-                  })
-                }
-              >
-                {t("src_saved_delete")}
-              </button>
-            </div>
-          </section>
-        ))}
-        {error && <p className="error">{error}</p>}
-      </Screen>
-    );
-  }
-
-  if (view === "filter") {
-    return (
-      <Screen onBack={() => setView("results")}>
-        <div className="title-row">
-          <h1 className="page-title">{t("src_filter_title")}</h1>
-          <button type="button" className="pill-button" disabled={c.total === 0} onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
-            <Icon name="close" size={18} />
-            {t("src_reset")}
-          </button>
-        </div>
-        <p className="page-lead filter-lead">{t("src_filter_intro")}</p>
-
-        <Fold id="search:place" icon="home" title={t("src_fold_place")} aside={<Picked n={c.place} />} defaultOpen>
-          <div className="field">
-            {t("src_kind")}
-            <div className="chips">
-              {(["apartment", "house"] as const).map((kind) => {
-                const on = filter.kinds?.includes(kind) ?? false;
-                return (
-                  <button key={kind} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ kinds: toggle(filter.kinds ?? [], kind) })}>
-                    {k(`src_kind_${kind}`)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="field">
-            {t("src_rooms")}
-            <div className="chips">
-              {ROOMS.map((r) => {
-                const on = filter.rooms?.includes(r) ?? false;
-                return (
-                  <button key={r} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ rooms: toggle(filter.rooms ?? [], r) })}>
-                    {roomsLabel(r)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <label className="field">
-            {t("src_area_min")}
-            <input className="input" inputMode="decimal" maxLength={6} value={filter.area_min ?? ""} onChange={(e) => patch({ area_min: numOrNull(e.target.value) })} />
-          </label>
-        </Fold>
-
-        <Fold id="search:price" icon="key" title={t("src_fold_price")} aside={<Picked n={c.price} />} defaultOpen>
-          <div className="pair">
-            <label className="field">
-              {t("src_price_min")}
-              <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
-            </label>
-            <label className="field">
-              {t("src_price_max")}
-              <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
-            </label>
-          </div>
-        </Fold>
-
-        {options && options.districts.length > 0 && (
-          <Fold id="search:districts" icon="building" title={t("src_districts")} aside={<Picked n={c.districts} />}>
-            <div className="chips">
-              {options.districts.map((d) => {
-                const on = filter.district_ids?.includes(d.id) ?? false;
-                return (
-                  <button key={d.id} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ district_ids: toggle(filter.district_ids ?? [], d.id) })}>
-                    {d.name.replace(/ район$/, "")}
-                  </button>
-                );
-              })}
-            </div>
-          </Fold>
-        )}
-
-        <Fold id="search:living" icon="user" title={t("src_living")} aside={<Picked n={c.living} />}>
-          <div className="chips">
-            {LIVING.map((key) => {
-              const on = Boolean(filter[key]);
-              return (
-                <button key={key} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ [key]: !on })}>
-                  {k(`src_${key}`)}
-                </button>
-              );
-            })}
-          </div>
-        </Fold>
-
-        <Fold id="search:amenities" icon="check" title={t("src_amenities")} aside={<Picked n={c.amenities} />}>
-          <div className="chips">
-            {(options?.amenities ?? []).map((a: Amenity) => {
-              const on = filter.amenities?.includes(a) ?? false;
-              return (
-                <button key={a} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ amenities: toggle(filter.amenities ?? [], a) })}>
-                  {k(`src_amenity_${a}`)}
-                </button>
-              );
-            })}
-          </div>
-        </Fold>
-
-        <Fold id="search:completeness" icon="doc" title={t("src_fold_profile")} aside={<Picked n={c.profile} />}>
-          <label className="field">
-            {completeness <= floor ? t("src_completeness_any") : k("src_completeness_from", { n: String(completeness) })}
-            <input
-              className="range"
-              type="range"
-              min={floor}
-              max={100}
-              step={5}
-              value={completeness}
-              onChange={(e) => patch({ completeness_min: Number(e.target.value) })}
-            />
-          </label>
-          <p className="hint small">{t("src_completeness_hint")}</p>
-        </Fold>
-
-        <div className="sticky-spacer" />
-        <div className="sticky-action">
-          <button className="button" onClick={() => setView("results")}>
-            <Icon name="check" size={20} />
-            {t("src_go")}
-            {c.total > 0 && <span className="count">{c.total}</span>}
-          </button>
-        </div>
-      </Screen>
-    );
-  }
-
   return (
-    <Screen>
-      <h1 className="page-title">{t("search_title")}</h1>
-      <p className="page-lead">{t("src_intro")}</p>
-      <div className="chips quick-links">
-        <button type="button" className="chip" onClick={onFavorites}>
-          <Icon name="heart" size={16} /> {t("fav_title")}
-        </button>
-        <button type="button" className="chip" onClick={onApplications}>
-          <Icon name="send" size={16} /> {t("ap_my_title")}
-        </button>
-      </div>
-
-      {!page ? (
-        error ? null : <p className="hint">{t("loading")}</p>
-      ) : (
-        <>
-          <p className="hint left small">{k(c.total > 0 ? "src_found" : "src_found_all", { n: String(page.total) })}</p>
-          {items.length === 0 ? (
-            <EmptyState pose="search">{c.total > 0 ? t("src_nothing") : t("src_nothing_all")}</EmptyState>
-          ) : (
-            <div className="result-list">
-              {items.map((x) => (
-                <ResultCard key={x.id} item={x} onOpen={() => onOpen(x.id)} onChange={(y) => setItems((xs) => xs.map((z) => (z.id === y.id ? y : z)))} />
-              ))}
-            </div>
-          )}
-          {items.length < page.total && (
-            <button className="button secondary" disabled={busy} onClick={() => run(items.length)}>
-              {t("src_more")}
+    <Screen onBack={onBack} title={t("src_saved_title")}>
+      {saved && saved.length === 0 ? <EmptyState pose="search">{t("src_saved_empty")}</EmptyState> : <p className="hint">{t("src_saved_intro")}</p>}
+      {(saved ?? []).map((x) => (
+        <section key={x.id} className="saved-search">
+          <SectionRow
+            icon="search"
+            label={x.name}
+            onClick={() => {
+              saveFilter({ ...EMPTY, ...x.criteria });
+              onPick();
+            }}
+          />
+          <div className="saved-actions">
+            <button
+              type="button"
+              className="link small"
+              aria-pressed={x.notify}
+              disabled={busy}
+              onClick={() =>
+                savedAction(async () => {
+                  const item = await api.setSearchNotify(x.id, !x.notify);
+                  setSaved((xs) => xs?.map((y) => (y.id === x.id ? item : y)) ?? null);
+                })
+              }
+            >
+              <Icon name="bell" size={16} />
+              {x.notify ? t("src_saved_notify_on") : t("src_saved_notify_off")}
             </button>
-          )}
-          {c.total > 0 && (
-            <section className="card">
-              {savedNow ? (
-                <p className="hint small">{t("src_saved_done")}</p>
-              ) : (
-                <>
-                  <h2>{t("src_save_title")}</h2>
-                  <p className="hint small">{items.length === 0 ? t("src_save_hint_empty") : t("src_save_hint")}</p>
-                  <label className="field">
-                    {t("src_save_name")}
-                    <input className="input" maxLength={60} value={saveName} onChange={(e) => setSaveName(e.target.value)} />
-                  </label>
-                  <button className="button" disabled={busy} onClick={saveSearch}>
-                    {t("src_save")}
-                  </button>
-                </>
-              )}
-            </section>
-          )}
-        </>
-      )}
+            <button
+              type="button"
+              className="link small quiet"
+              disabled={busy}
+              onClick={() =>
+                savedAction(async () => {
+                  await api.deleteSavedSearch(x.id);
+                  setSaved((xs) => xs?.filter((y) => y.id !== x.id) ?? null);
+                })
+              }
+            >
+              {t("src_saved_delete")}
+            </button>
+          </div>
+        </section>
+      ))}
       {error && <p className="error">{error}</p>}
-
-      <div className="float-spacer" />
-      <nav className="float-bar" aria-label={t("src_filters")}>
-        <button type="button" onClick={() => setView("saved")} aria-label={t("src_saved_title")}>
-          <Icon name="search" size={20} />
-          {saved && saved.length > 0 && <span className="count">{saved.length}</span>}
-        </button>
-        <span className="float-sep" aria-hidden />
-        <button type="button" onClick={() => setView("filter")}>
-          <Icon name="filter" size={20} />
-          {t("src_filters")}
-          {c.total > 0 && <span className="count">{c.total}</span>}
-        </button>
-      </nav>
     </Screen>
   );
 }
 
-function addressText(x: Pick<ListingSummary, "street" | "house_number">): string {
+/** «Сповіщати про нові»: під списком, коли є фільтри. */
+export function SaveSearch({ filter, options, empty }: { filter: Filter; options: SearchOptions | null; empty: boolean }) {
+  const [name, setName] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const summary = filterSummary(filter, options);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.saveSearch(name?.trim() || summary, { ...filter, offset: 0 });
+      setDone(true);
+    } catch (e) {
+      setError(e instanceof ApiFailure && e.reason === "limit" ? t("src_saved_limit") : errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) return <p className="hint small">{t("src_saved_done")}</p>;
+  return (
+    <section className="card">
+      <h2>{t("src_save_title")}</h2>
+      <p className="hint small">{t(empty ? "src_save_hint_empty" : "src_save_hint")}</p>
+      <label className="field">
+        {t("src_save_name")}
+        <input className="input" maxLength={60} value={name ?? summary} onChange={(e) => setName(e.target.value)} />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <button className="button" disabled={busy} onClick={save}>
+        {t("src_save")}
+      </button>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------- оголошення в списках
+
+export function addressText(x: Pick<ListingSummary, "street" | "house_number">): string {
   return formatAddress({ street: x.street, house_number: x.house_number });
 }
 
 /** Серце «в обране» поверх фото; ставить і знімає без переходу на картку (FR-SRC-4). */
-function FavoriteToggle({ item, onChange }: { item: ListingSummary; onChange: (x: ListingSummary) => void }) {
+export function FavoriteToggle({ item, onChange }: { item: ListingSummary; onChange: (x: ListingSummary) => void }) {
   const [busy, setBusy] = useState(false);
   if (!item.actual && !item.is_favorite) return null;
   async function toggleFavorite() {
@@ -513,8 +413,13 @@ function FavoriteToggle({ item, onChange }: { item: ListingSummary; onChange: (x
   );
 }
 
+/** «15 000 ₴/міс». */
+export function rentText(price: number): string {
+  return k("ls_rent_month", { rent: money(price) });
+}
+
 /** Кімнати · площа · район · що в ціні. Місто не пишемо: воно вже у фільтрі. */
-function factsLine(x: ListingSummary): string {
+export function factsLine(x: ListingSummary): string {
   return [
     roomsText(x.rooms),
     x.area ? areaText(x.area) : null,
@@ -525,7 +430,7 @@ function factsLine(x: ListingSummary): string {
     .join(" · ");
 }
 
-function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: () => void; onChange: (x: ListingSummary) => void }) {
+export function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: () => void; onChange: (x: ListingSummary) => void }) {
   return (
     <article className={`listing-card${item.actual ? "" : " stale"}`}>
       <div className="lc-media">
@@ -539,7 +444,7 @@ function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: 
         <FavoriteToggle item={item} onChange={onChange} />
       </div>
       <button type="button" className="lc-body" onClick={onOpen}>
-        <span className="lc-price">{k("ls_rent_month", { rent: money(item.price_amount) })}</span>
+        <span className="lc-price">{rentText(item.price_amount)}</span>
         <span className="lc-address">{addressText(item)}</span>
         <span className="lc-line">{factsLine(item)}</span>
         {!item.actual && <span className="obj-state tone-action">{t("fav_stale")}</span>}

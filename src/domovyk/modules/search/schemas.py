@@ -38,6 +38,8 @@ class SearchOptions(BaseModel):
 
     city_code: str
     districts: list[DistrictOut]
+    lat: float | None  # центр міста: куди дивиться порожня карта
+    lon: float | None
     completeness_min: int  # мінімум для публікації: повзунок від нього (FR-SRC-6)
     amenities: list[Amenity]
 
@@ -58,6 +60,8 @@ class ListingSummary(BaseModel):
     district: str | None
     street: str
     house_number: str
+    lat: float | None  # точка будинку; None — на карті не показуємо
+    lon: float | None
     completeness: int
     cover_photo_id: uuid.UUID | None
     photos_count: int
@@ -72,6 +76,15 @@ class SearchPage(BaseModel):
     total: int
     offset: int
     page_size: int
+
+
+class MapPin(BaseModel):
+    """Позначка на карті (ADR 0038): точка будинку й ціна. Решту бере картка за id."""
+
+    id: uuid.UUID
+    lat: float
+    lon: float
+    price_amount: int
 
 
 class OwnerPublic(BaseModel):

@@ -7,11 +7,12 @@ import { Chat } from "./screens/Chat";
 import { PropertyList } from "./screens/LandlordHome";
 import { LeaseCard, type LeaseNav, LeaseSectionScreen } from "./screens/LeaseCard";
 import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep } from "./screens/Leases";
-import { TenantHome } from "./screens/TenantHome";
+import { Explore, type ExploreNav } from "./screens/Explore";
+import { PastLeases, TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
 import { ListingScreen } from "./screens/Listing";
-import { FavoritesScreen, ListingView, SearchScreen } from "./screens/Search";
+import { FavoritesScreen, FilterScreen, ListingView, SavedSearches } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { ApplicationScreen, MyApplications } from "./screens/Applications";
 import { MetersScreen } from "./screens/Meters";
@@ -21,7 +22,6 @@ import { PropertyProfile } from "./screens/PropertyProfile";
 import { NewProperty } from "./screens/Properties";
 import { PropertyCard, PropertySectionScreen } from "./screens/PropertyCard";
 import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
-import { Helper } from "./helper";
 import { errorText, Mascot, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
 
 type State =
@@ -32,7 +32,10 @@ type State =
 
 type Route =
   | { name: "home" }
-  | { name: "search"; saved?: boolean }
+  | { name: "search" }
+  | { name: "filter" }
+  | { name: "saved" }
+  | { name: "past-leases" }
   | { name: "profile" }
   | { name: "settings" }
   | { name: "new-property" }
@@ -68,7 +71,7 @@ function routeFromStart(param: string | null, isStaff: boolean): Route[] {
   if (!param) return [];
   if (param === "mod" && isStaff) return [{ name: "moderation" }];
   if (param.startsWith("inv_")) return [{ name: "home" }, { name: "invite", token: param.slice(4) }];
-  if (param === "searches") return [{ name: "search", saved: true }];
+  if (param === "searches") return [{ name: "search" }, { name: "saved" }];
   const app = param.startsWith("app_") ? param.slice(4) : "";
   if (UUID_RE.test(app)) return [{ name: "home" }, { name: "application", id: app }];
   const listing = param.startsWith("lst_") ? param.slice(4) : "";
@@ -108,6 +111,9 @@ export function App() {
   const [unread, setUnread] = useState(0);
   // Що чекає дії в кожному режимі: крапка біля перемикача, коли щось є в іншому.
   const [attention, setAttention] = useState<Attention | null>(null);
+
+  // Чи є в орендаря жива оренда; null — ще не знаємо.
+  const [renting, setRenting] = useState<boolean | null>(null);
 
   const route = stack[stack.length - 1];
   const push = (r: Route) => setStack((s) => [...s, r]);
@@ -210,6 +216,8 @@ export function App() {
       mode,
       isStaff,
       modCount,
+      // Без оренди головна і є пошуком — другий пункт меню вів би туди ж.
+      searchInMenu: renting !== false,
       unread,
       openNotifications: () => setStack((s) => [...s, { name: "notifications" }]),
       otherWaiting: attention ? (mode === "tenant" ? attention.landlord : attention.tenant) : 0,
@@ -226,7 +234,7 @@ export function App() {
         bot: botLink(),
       },
     }),
-    [activeTab, mode, isStaff, modCount, unread, attention, switchMode, user?.display_name, webApp, state],
+    [activeTab, mode, isStaff, modCount, renting, unread, attention, switchMode, user?.display_name, webApp, state],
   );
 
   if (!webApp) {
@@ -310,6 +318,16 @@ export function App() {
     onPropose: (lease) => push({ name: "lease-propose", id: lease.id }),
   };
 
+  const exploreNav: ExploreNav = {
+    onListing: (id) => push({ name: "listing-view", id }),
+    onApplication: (id) => push({ name: "application", id }),
+    onApplications: () => push({ name: "applications" }),
+    onFavorites: () => push({ name: "favorites" }),
+    onSaved: () => push({ name: "saved" }),
+    onFilter: () => push({ name: "filter" }),
+    onPast: () => push({ name: "past-leases" }),
+  };
+
   let screen: JSX.Element;
   switch (route.name) {
     case "profile":
@@ -319,6 +337,7 @@ export function App() {
           webApp={webApp}
           onBack={stack.length > 1 ? back : undefined}
           onUserChange={setUser}
+          onDeleted={() => setState({ kind: "deleted" })}
         />
       );
       break;
@@ -327,22 +346,24 @@ export function App() {
         <Settings
           user={user}
           onUserChange={setUser}
-          webApp={webApp}
           onBack={stack.length > 1 ? back : undefined}
-          onDeleted={() => setState({ kind: "deleted" })}
           onLeaseNotify={(id) => push({ name: "lease-notify", id })}
         />
       );
       break;
     case "search":
       screen = (
-        <SearchScreen
-          initialView={route.saved ? "saved" : undefined}
-          onOpen={(id) => push({ name: "listing-view", id })}
-          onFavorites={() => push({ name: "favorites" })}
-          onApplications={() => push({ name: "applications" })}
-        />
+        <Explore webApp={webApp} nav={{ ...exploreNav, onPast: undefined }} onBack={stack.length > 1 ? back : undefined} />
       );
+      break;
+    case "filter":
+      screen = <FilterScreen onDone={back} />;
+      break;
+    case "saved":
+      screen = <SavedSearches onBack={back} onPick={back} />;
+      break;
+    case "past-leases":
+      screen = <PastLeases webApp={webApp} onBack={back} onOpen={(id) => push({ name: "lease", id })} />;
       break;
     case "listing-view":
       screen = (
@@ -545,14 +566,8 @@ export function App() {
             webApp={webApp}
             nav={leaseNav}
             onOpen={(id) => push({ name: "lease", id })}
-            onSearch={() => nav.go("search")}
-            start={{
-              onListing: (id) => push({ name: "listing-view", id }),
-              onApplication: (id) => push({ name: "application", id }),
-              onApplications: () => push({ name: "applications" }),
-              onFavorites: () => push({ name: "favorites" }),
-              onSaved: () => push({ name: "search", saved: true }),
-            }}
+            explore={exploreNav}
+            onRenting={setRenting}
           />
         );
       break;
@@ -561,7 +576,6 @@ export function App() {
   return (
     <NavContext.Provider value={nav}>
       {screen}
-      <Helper />
       <Toaster />
     </NavContext.Provider>
   );

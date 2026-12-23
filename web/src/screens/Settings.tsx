@@ -1,5 +1,5 @@
-// SET-1 (BOT_FLOWS §16): як працює застосунок — відображуване ім'я, місто, сповіщення, вхід і видалення акаунта.
-// Хто ти (фото, дані для договору, відгуки) — у профілі (Profile.tsx).
+// SET-1 (BOT_FLOWS §16): як працює застосунок — відображуване ім'я, місто, сповіщення, вхід.
+// Хто ти (фото, дані для договору, відгуки, видалення акаунта) — у профілі (Profile.tsx).
 
 import { useEffect, useState } from "react";
 
@@ -7,24 +7,19 @@ import { api, type City, type LeaseSummary, type Personal, type User } from "../
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Rows, SectionRow } from "../sections";
-import { confirm, type WebApp } from "../telegram";
-import { Divider, errorCode, errorField, errorText, Screen, toast } from "../ui";
+import { errorField, errorText, Screen, toast } from "../ui";
 import { isOpenLease, leaseAddress } from "./Leases";
 import { isValidName } from "./Onboarding";
 
 export function Settings({
   user,
   onUserChange,
-  webApp,
   onBack,
-  onDeleted,
   onLeaseNotify,
 }: {
   user: User;
   onUserChange: (user: User) => void;
-  webApp: WebApp;
   onBack?: () => void;
-  onDeleted: () => void;
   /** Налаштування сповіщень однієї оренди (NTF-LEASE). */
   onLeaseNotify: (leaseId: string) => void;
 }) {
@@ -81,18 +76,6 @@ export function Settings({
       setPersonal(before);
       setError(errorField(e) === "city_code" ? t("prof_bad_city") : errorText(e));
     } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteAccount() {
-    if (!(await confirm(webApp, t("prof_delete_confirm")))) return;
-    setBusy(true);
-    try {
-      await api.deleteAccount();
-      onDeleted();
-    } catch (e) {
-      setError(errorCode(e) === "has_open_lease" ? t("prof_delete_has_lease") : errorText(e));
       setBusy(false);
     }
   }
@@ -160,11 +143,6 @@ export function Settings({
           ))}
         </Rows>
       )}
-
-      <Divider />
-      <button className="link danger" onClick={deleteAccount} disabled={busy}>
-        {t("prof_delete")}
-      </button>
     </Screen>
   );
 }
