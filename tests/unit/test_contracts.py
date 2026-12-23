@@ -11,6 +11,7 @@ import zipfile
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -29,6 +30,7 @@ from domovyk.core.errors import (
 )
 from domovyk.core.tx import NullTxManager
 from domovyk.domain.contracts import (
+    TEMPLATE_CODE,
     ContractStatus,
     SignatureCheck,
     names_match,
@@ -418,14 +420,10 @@ async def test_reminders(env: tuple[Services, FakeDb], clock: FixedClock) -> Non
 # ------------------------------------------------------- справжній PDF
 
 
-async def test_real_pdf_render() -> None:
-    """WeasyPrint з кирилицею. Без Pango (немає системних бібліотек) — пропускаємо."""
-    import os
-
-    renderer = WeasyPrintRenderer(os.environ.get("WEASYPRINT_DLL_DIRECTORIES", ""))
-    snapshot = {
+def _snapshot() -> dict[str, Any]:
+    return {
         "number": "20261107-ABCDEF12",
-        "template_code": "lease_v1",
+        "template_code": TEMPLATE_CODE,
         "version": 1,
         "generated_on": "2026-11-07",
         "city": "Львів",
@@ -450,6 +448,25 @@ async def test_real_pdf_render() -> None:
         "terms": {"sublet_allowed": False},
         "co_tenants": [],
     }
+
+
+def test_repairs_clause() -> None:
+    """5.2 збігається з тим, що обіцяє застосунок; старий шаблон лишився як був."""
+    things = "сантехніки, електромережі, меблів і техніки"
+    tenant = render_contract(_snapshot())
+    assert f"{things}, під час проживання Наймача здійснює Наймач;" in tenant
+    landlord = render_contract({**_snapshot(), "terms": {"minor_repairs": "landlord"}})
+    assert f"{things}, під час проживання Наймача здійснює Наймодавець;" in landlord
+    old = render_contract({**_snapshot(), "template_code": "lease_v1"})
+    assert "Поточний ремонт Житла здійснює Наймач;" in old
+
+
+async def test_real_pdf_render() -> None:
+    """WeasyPrint з кирилицею. Без Pango (немає системних бібліотек) — пропускаємо."""
+    import os
+
+    renderer = WeasyPrintRenderer(os.environ.get("WEASYPRINT_DLL_DIRECTORIES", ""))
+    snapshot = _snapshot()
     try:
         pdf = await renderer.render(render_contract(snapshot))
     except Exception as exc:  # PdfError: немає Pango на цій машині

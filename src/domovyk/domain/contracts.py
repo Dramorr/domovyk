@@ -17,7 +17,7 @@ from domovyk.domain.leases import add_months
 from domovyk.domain.names import name_tokens
 from domovyk.domain.state_machine import TransitionTable
 
-TEMPLATE_CODE = "lease_v1"
+TEMPLATE_CODE = "lease_v2"
 SIGNATURE_MAX_BYTES = 5 * 1024 * 1024  # CTR-SIGN: файл підпису до 5 МБ
 EXTERNAL_PDF_MAX_BYTES = 10 * 1024 * 1024  # CTR-EXT: готовий договір до 10 МБ
 
