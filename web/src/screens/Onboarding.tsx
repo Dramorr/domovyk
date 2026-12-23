@@ -108,7 +108,6 @@ export function ConsentAndName({
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      <p className="hint small">{t("onb_name_hint")}</p>
       <div className="field">
         {t("prof_birth_date")}
         <BirthDateInput value={birth} onChange={setBirth} />

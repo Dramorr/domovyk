@@ -77,6 +77,11 @@ async def meter_reminders(ctx: dict[str, Any]) -> int:
     return await jobs.meter_reminders(container.services)
 
 
+async def locate_buildings(ctx: dict[str, Any]) -> int:
+    container: Container = ctx["container"]
+    return await jobs.locate_buildings(container.services)
+
+
 async def expire_applications(ctx: dict[str, Any]) -> int:
     container: Container = ctx["container"]
     return await jobs.expire_applications(container.services)
@@ -113,6 +118,7 @@ class WorkerSettings:
         payments_daily,
         confirm_auto_payments,
         meter_reminders,
+        locate_buildings,
         expire_applications,
         showings_tick,
     ]
@@ -130,6 +136,8 @@ class WorkerSettings:
         cron(confirm_auto_payments, minute={20}),
         # Близько 10:00 за Києвом; повтор не дублює (dedupe_key).
         cron(meter_reminders, hour={7, 8}, minute={5}),
+        # Раз на добу й після кожного запуску: геокодер безкоштовний, не більше 1 запиту на секунду.
+        cron(locate_buildings, hour={4}, minute={20}, run_at_startup=True),
         cron(expire_applications, minute={12, 42}),
         # Нагадування за 2 год до показу: перевірка кожні 5 хв, дублі відсікає dedupe_key.
         cron(showings_tick, minute=set(range(0, 60, 5))),

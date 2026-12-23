@@ -1,6 +1,6 @@
 // PROF-1 (BOT_FLOWS §16, FR-USR-3, FR-USR-5, ADR 0016).
-// Хто ти: аватар (тап — завантажити фото), дані для договору, відгуки.
-// Відображуване ім'я, місто, сповіщення й акаунт — у налаштуваннях (Settings.tsx).
+// Хто ти: аватар (тап — завантажити фото), дані для договору, відгуки, видалення акаунта.
+// Відображуване ім'я, місто й сповіщення — у налаштуваннях (Settings.tsx).
 
 import { useEffect, useRef, useState } from "react";
 
@@ -9,7 +9,7 @@ import { BirthDateInput } from "../birthDate";
 import { t } from "../i18n";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
-import { Avatar, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
+import { Avatar, Divider, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
 
 const AVATAR_MAX_MB = 15; // як avatar_max_bytes на бекенді
 
@@ -24,11 +24,13 @@ export function Profile({
   webApp,
   onBack,
   onUserChange,
+  onDeleted,
 }: {
   user: User;
   webApp: WebApp;
   onBack?: () => void;
   onUserChange: (user: User) => void;
+  onDeleted: () => void;
 }) {
   const [personal, setPersonal] = useState<Personal | null>(null);
   const [form, setForm] = useState<Form>(toForm(null));
@@ -121,6 +123,18 @@ export function Profile({
     }
   }
 
+  async function deleteAccount() {
+    if (!(await confirm(webApp, t("prof_delete_confirm")))) return;
+    setBusy(true);
+    try {
+      await api.deleteAccount();
+      onDeleted();
+    } catch (e) {
+      setError(errorCode(e) === "has_open_lease" ? t("prof_delete_has_lease") : errorText(e));
+      setBusy(false);
+    }
+  }
+
   async function removeAvatar() {
     if (!(await confirm(webApp, t("prof_avatar_remove_confirm")))) return;
     try {
@@ -203,6 +217,13 @@ export function Profile({
       )}
       <h2 className="section-title">{t("prof_tab_reviews")}</h2>
       <p className="hint">{t("prof_reviews_empty")}</p>
+
+      <div className="screen-end">
+        <Divider />
+        <button className="link danger" onClick={deleteAccount} disabled={busy}>
+          {t("prof_delete")}
+        </button>
+      </div>
 
       {(dirty || message || error) && (
         <div className="sticky-actions">

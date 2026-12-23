@@ -32,6 +32,8 @@ type Nav = {
   mode: Mode;
   isStaff: boolean;
   modCount: number | null;
+  /** «Пошук» у меню орендаря: лише коли головна — не він. */
+  searchInMenu: boolean;
   /** Непрочитані сповіщення — число на дзвіночку в шапці. */
   unread: number;
   openNotifications: () => void;
@@ -62,7 +64,7 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
   };
   const main: MenuItem[] = [
     { key: "home", icon: "home", label: t("nav_home"), onClick: pick(() => nav.go("home")), active: nav.active === "home" },
-    ...(tenant
+    ...(tenant && nav.searchInMenu
       ? [{ key: "search", icon: "search" as const, label: t("nav_search"), onClick: pick(() => nav.go("search")), active: nav.active === "search" }]
       : []),
     ...(nav.isStaff
@@ -78,14 +80,14 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
         ]
       : []),
     { key: "profile", icon: "user", label: t("menu_profile"), onClick: pick(() => nav.go("profile")), active: nav.active === "profile" },
-    { key: "settings", icon: "filter", label: t("set_title"), onClick: pick(() => nav.go("settings")), active: nav.active === "settings" },
+    { key: "settings", icon: "settings", label: t("set_title"), onClick: pick(() => nav.go("settings")), active: nav.active === "settings" },
   ];
   const more: MenuItem[] = [
     ...(nav.links.bot ? [{ key: "bot", icon: "send" as const, label: t("menu_write_us"), onClick: pick(() => nav.openTelegram(nav.links.bot)) }] : []),
     { key: "about", icon: "info", label: t("menu_about"), onClick: pick(() => nav.openLink(nav.links.about)) },
-    ...(nav.links.terms ? [{ key: "terms", icon: "doc" as const, label: t("onb_terms"), onClick: pick(() => nav.openLink(nav.links.terms)) }] : []),
+    ...(nav.links.terms ? [{ key: "terms", icon: "doc" as const, label: t("menu_terms"), onClick: pick(() => nav.openLink(nav.links.terms)) }] : []),
     ...(nav.links.privacy
-      ? [{ key: "privacy", icon: "shield" as const, label: t("onb_privacy"), onClick: pick(() => nav.openLink(nav.links.privacy)) }]
+      ? [{ key: "privacy", icon: "shield" as const, label: t("menu_privacy"), onClick: pick(() => nav.openLink(nav.links.privacy)) }]
       : []),
   ];
   const row = (x: MenuItem) => (
@@ -297,6 +299,7 @@ export function Screen({
   actions,
   hero,
   center = false,
+  fill = false,
 }: {
   children: ReactNode;
   onBack?: () => void;
@@ -310,9 +313,11 @@ export function Screen({
   hero?: { body: ReactNode; onMenu?: () => void };
   /** Короткі екрани-повідомлення (завантаження, помилка, бан) — по центру. */
   center?: boolean;
+  /** Вміст на весь екран під шапкою, без полів і прокрутки (карта). */
+  fill?: boolean;
 }) {
   return (
-    <div className={`app${hero ? " with-hero" : ""}`}>
+    <div className={`app${fill ? " fill" : ""}${hero ? " with-hero" : ""}`}>
       {hero ? <Hero onBack={onBack} {...hero} /> : <Header onBack={onBack} title={title} subtitle={subtitle} actions={actions} />}
       <main className={`screen${center ? " center" : ""}`}>{children}</main>
     </div>

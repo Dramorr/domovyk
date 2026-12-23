@@ -117,6 +117,7 @@ from domovyk.modules.properties.service import (
 from domovyk.modules.search.service import (
     ListingCard,
     ListingSummary,
+    MapPin,
     SavedSearchIn,
     SavedSearchOut,
     SearchIn,
@@ -496,6 +497,10 @@ def create_app(
     @app.post("/api/v1/search")
     async def search(auth: Auth, body: SearchIn) -> SearchPage:
         return await svc.search.search(auth.user.id, body)
+
+    @app.post("/api/v1/search/map")
+    async def search_map(auth: Auth, body: SearchIn) -> list[MapPin]:
+        return await svc.search.pins(auth.user.id, body)
 
     @app.get("/api/v1/search/saved")
     async def saved_searches(auth: Auth) -> list[SavedSearchOut]:

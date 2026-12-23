@@ -15,6 +15,8 @@ interface WebApp {
   setHeaderColor?(color: string): void;
   setBackgroundColor?(color: string): void;
   setBottomBarColor?(color: string): void;
+  disableVerticalSwipes?(): void;
+  enableVerticalSwipes?(): void;
   requestContact?(cb: (shared: boolean) => void): void;
   showConfirm?(message: string, cb: (ok: boolean) => void): void;
   downloadFile?(params: { url: string; file_name: string }, cb?: (accepted: boolean) => void): void;
@@ -111,6 +113,13 @@ export function applyBrandChrome(app: WebApp): void {
   app.setHeaderColor?.(BRAND_BG);
   app.setBackgroundColor?.(BRAND_BG);
   if (app.isVersionAtLeast("7.10")) app.setBottomBarColor?.("#ffffff");
+}
+
+/** Поки на екрані карта, рух пальцем униз не згортає застосунок (Bot API 7.7). Повертає «відпустити». */
+export function holdVerticalSwipes(app: WebApp): () => void {
+  if (!app.isVersionAtLeast("7.7")) return () => undefined;
+  app.disableVerticalSwipes?.();
+  return () => app.enableVerticalSwipes?.();
 }
 
 const BRAND_BG = "#ffffff";

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from domovyk.adapters.geocoder.base import GeocodedAddress, GeocoderError
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
 from domovyk.core.errors import InvalidInput, NotFound
@@ -212,3 +213,59 @@ async def test_favorites_keep_closed_listing_marked(env: tuple[Services, FakeDb]
     assert await s.search.favorites(TENANT) == []
     with pytest.raises(NotFound):
         await s.search.card(TENANT, listing)
+
+
+# ------------------------------------------------------------ карта (ADR 0038)
+
+
+class _Geocoder:
+    """Знає рівно ті адреси, які дали; рахує запити."""
+
+    def __init__(self, *known: GeocodedAddress, down: bool = False) -> None:
+        self.known, self.down, self.calls = known, down, 0
+
+    async def search(self, query: str, *, city: str, limit: int = 5) -> list[GeocodedAddress]:
+        self.calls += 1
+        if self.down:
+            raise GeocoderError("тест")
+        return list(self.known)
+
+
+def _point(house: str) -> GeocodedAddress:
+    return GeocodedAddress(
+        city="Львів", street="Тестова вулиця", house_number=house, lat=49.83, lon=24.01
+    )
+
+
+async def test_map_shows_only_located_listings_under_same_filter() -> None:
+    geocoder = _Geocoder(_point("1"))
+    s, db = make_fake_services(clock=CLOCK, geocoder=geocoder)
+    for tg, name in ((OWNER, "Ірина"), (TENANT, "Андрій")):
+        await s.users.register(tg, name, terms_version=TERMS_V, privacy_version=PRIVACY_V)
+        await s.users.add_phone(tg, f"+38067{tg:07d}")
+    _, near = await _listed(s, db, house="1", district="Галицький район", price=12000)
+    await _listed(s, db, house="2", district="Галицький район", price=15000)
+    assert await s.search.pins(TENANT, SearchIn()) == []  # точок ще немає
+
+    # Сусідній номер від геокодера не беремо: у «2» точки так і немає.
+    assert await s.properties.locate_buildings() == 1
+    pins = await s.search.pins(TENANT, SearchIn())
+    assert [(p.id, p.lat, p.lon, p.price_amount) for p in pins] == [(near, 49.83, 24.01, 12000)]
+    assert (await s.search.search(TENANT, SearchIn())).total == 2  # у списку — обидва
+    assert (await s.search.card(TENANT, near)).lat == 49.83
+
+    assert await s.search.pins(TENANT, SearchIn(price_min=13000)) == []
+    assert await s.search.pins(OWNER, SearchIn()) == []  # своїх не бачимо
+    options = await s.search.options(TENANT, None)
+    assert (options.lat, options.lon) == (49.84, 24.03)
+
+
+async def test_locating_stops_when_geocoder_is_down() -> None:
+    geocoder = _Geocoder(down=True)
+    s, db = make_fake_services(clock=CLOCK, geocoder=geocoder)
+    await s.users.register(OWNER, "Ірина", terms_version=TERMS_V, privacy_version=PRIVACY_V)
+    await s.users.add_phone(OWNER, "+380670000042")
+    for house in ("1", "2"):
+        await _listed(s, db, house=house, district="Галицький район", price=12000)
+    assert await s.properties.locate_buildings() == 0
+    assert geocoder.calls == 1

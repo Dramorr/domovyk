@@ -15,3 +15,6 @@ export const DIIA_URL = "https://diia.gov.ua/services/informaciya-z-derzhavnogo-
 
 /** Бета працює лише у Львові (значення для API, не текст інтерфейсу). */
 export const CITY = "Львів";
+
+/** Стиль карти: OpenFreeMap (OpenStreetMap), без ключа й лімітів (ADR 0038). */
+export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";

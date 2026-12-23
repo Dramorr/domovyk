@@ -30,6 +30,7 @@ from domovyk.modules.search.repository import FilterRecord, SearchRepository
 from domovyk.modules.search.schemas import (
     ListingCard,
     ListingSummary,
+    MapPin,
     OwnerPublic,
     SavedSearchIn,
     SavedSearchOut,
@@ -42,6 +43,7 @@ from domovyk.modules.users.service import UserOut, UsersService
 __all__ = [
     "ListingCard",
     "ListingSummary",
+    "MapPin",
     "SavedSearchIn",
     "SavedSearchOut",
     "SearchConfig",
@@ -58,6 +60,7 @@ log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class SearchConfig:
     page_size: int = 20
+    max_pins: int = 500  # позначок на карті; далі — лише новіші
     default_city: str = "lviv"
     # FR-SRC-3: збережених пошуків на людину; миттєвих сповіщень на день, далі — дайджест.
     max_saved: int = 10
@@ -93,8 +96,11 @@ class SearchService:
     async def options(self, telegram_uid: int, city_code: str | None) -> SearchOptions:
         await self._users.require_active(telegram_uid)
         city = await self._city(city_code)
+        center = next(c for c in await self._properties.cities() if c.code == city)
         return SearchOptions(
             city_code=city,
+            lat=center.lat,
+            lon=center.lon,
             districts=await self._properties.districts(city),
             completeness_min=self._properties.listing_min_completeness,
             amenities=list(Amenity),
@@ -103,19 +109,7 @@ class SearchService:
     async def search(self, telegram_uid: int, data: SearchIn) -> SearchPage:
         """SRC-RESULTS: новіші спершу (FR-SRC-5). Своїх оголошень у пошуку не показуємо."""
         user = await self._users.require_active(telegram_uid)
-        city = await self._city(data.city_code)
-        names = {d.id: d.name for d in await self._properties.districts(city)}
-        criteria = self._criteria(data, names)
-        listings = await self._listings.active()
-        props = await self._props([x.property_id for x in listings])
-        found = [
-            (x, props[x.property_id])
-            for x in listings
-            if x.property_id in props
-            and props[x.property_id].city_code == city
-            and props[x.property_id].owner_user_id != user.id
-            and matches(criteria, _candidate(x, props[x.property_id]))
-        ]
+        found = await self._found(user, data)
         page = found[data.offset : data.offset + self._config.page_size]
         favorites = await self._favorite_set(user.id)
         return SearchPage(
@@ -124,6 +118,31 @@ class SearchService:
             offset=data.offset,
             page_size=self._config.page_size,
         )
+
+    async def pins(self, telegram_uid: int, data: SearchIn) -> list[MapPin]:
+        """Той самий пошук для карти: усі збіги одразу, без сторінок (ADR 0038)."""
+        user = await self._users.require_active(telegram_uid)
+        located = [
+            MapPin(id=x.id, lat=p.lat, lon=p.lon, price_amount=x.price_amount)
+            for x, p in await self._found(user, data)
+            if p.lat is not None and p.lon is not None
+        ]
+        return located[: self._config.max_pins]
+
+    async def _found(self, user: UserOut, data: SearchIn) -> list[tuple[ListingOut, PropertyOut]]:
+        city = await self._city(data.city_code)
+        names = {d.id: d.name for d in await self._properties.districts(city)}
+        criteria = self._criteria(data, names)
+        listings = await self._listings.active()
+        props = await self._props([x.property_id for x in listings])
+        return [
+            (x, props[x.property_id])
+            for x in listings
+            if x.property_id in props
+            and props[x.property_id].city_code == city
+            and props[x.property_id].owner_user_id != user.id
+            and matches(criteria, _candidate(x, props[x.property_id]))
+        ]
 
     async def card(self, telegram_uid: int, listing_id: uuid.UUID) -> ListingCard:
         """SRC-CARD: опубліковане бачать усі; інше — автор і ті, в кого воно в обраному."""
@@ -399,6 +418,8 @@ class SearchService:
             district=prop.district,
             street=prop.street,
             house_number=prop.house_number,
+            lat=prop.lat,
+            lon=prop.lon,
             completeness=prop.completeness.percent if prop.completeness else 0,
             cover_photo_id=photos[0].id if photos else None,
             photos_count=len(photos),

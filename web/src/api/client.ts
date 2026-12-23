@@ -57,6 +57,7 @@ export type SearchIn = S["SearchIn-Input"];
 export type SearchOptions = S["SearchOptions"];
 export type SearchPage = S["SearchPage"];
 export type ListingSummary = S["ListingSummary"];
+export type MapPin = S["MapPin"];
 export type ListingCard = S["ListingCard"];
 export type Amenity = S["Amenity"];
 export type SavedSearch = S["SavedSearchOut"];
@@ -223,6 +224,8 @@ export const api = {
   searchOptions: (city?: string) =>
     request<SearchOptions>("GET", `/api/v1/search/options${city ? `?city=${encodeURIComponent(city)}` : ""}`),
   search: (body: SearchIn) => request<SearchPage>("POST", "/api/v1/search", body),
+  /** Той самий пошук позначками на карту: усі збіги одразу. */
+  searchMap: (body: SearchIn) => request<MapPin[]>("POST", "/api/v1/search/map", body),
   savedSearches: () => request<SavedSearch[]>("GET", "/api/v1/search/saved"),
   saveSearch: (name: string, criteria: SearchIn, notify = true) =>
     request<SavedSearch>("POST", "/api/v1/search/saved", { name, criteria, notify }),

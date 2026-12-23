@@ -48,6 +48,8 @@ class CityOut(BaseModel):
     name: str
     region: str
     status: Literal["active", "soon"]
+    lat: float | None = None  # центр міста для карти
+    lon: float | None = None
 
 
 class DistrictOut(BaseModel):
@@ -224,6 +226,8 @@ class PropertyOut(BaseModel):
     rooms: int
     area: Decimal | None
     has_location: bool
+    lat: float | None = None  # точка будинку; None — геокодер його не знайшов
+    lon: float | None = None
     ownership_status: OwnershipStatus
     ownership_verified_at: datetime | None
     units: list[UnitOut]

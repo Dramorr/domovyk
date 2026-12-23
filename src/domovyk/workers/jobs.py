@@ -75,6 +75,14 @@ async def meter_reminders(services: Services) -> int:
     return queued
 
 
+async def locate_buildings(services: Services) -> int:
+    """ADR 0038: дошукати точки на карті будинкам, яких геокодер ще не знайшов."""
+    done = await services.properties.locate_buildings()
+    if done:
+        log.info("Знайдено точок на карті: %s", done)
+    return done
+
+
 async def expire_applications(services: Services) -> int:
     """FR-APP-3: власник мовчить 72 год — заявка закривається."""
     done = await services.applications.expire_due()
@@ -117,6 +125,7 @@ async def dev_background_loop(services: Services, notifier: Notifier, mini_app_u
             await send_notifications(services, notifier, mini_app_url)
             if since_purge >= PURGE_INTERVAL_SECONDS:
                 await purge_ownership_documents(services)
+                await locate_buildings(services)
                 since_purge = 0
             if since_remind >= REMIND_INTERVAL_SECONDS:
                 await remove_chat_copies(services)

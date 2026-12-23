@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import PurePath
 
-from domovyk.adapters.geocoder.base import Geocoder, GeocoderError
+from domovyk.adapters.geocoder.base import GeocodedAddress, Geocoder, GeocoderError
 from domovyk.adapters.images.base import ImageProcessor, ImageRejected
 from domovyk.adapters.notifier.base import Notifier, NotifierError, try_delete_message
 from domovyk.adapters.storage.base import FileStorage
@@ -66,6 +66,7 @@ from domovyk.modules.properties.repository import (
     PropertiesRepository,
     StoredDocument,
     StoredPhoto,
+    UnlocatedBuilding,
 )
 from domovyk.modules.properties.schemas import (
     OTHER_TEXT_FIELDS,
@@ -236,6 +237,29 @@ class PropertiesService:
             for a in found
             if _valid_house(a.house_number)  # «12;14», «12-14» тощо — не один будинок
         ]
+
+    async def locate_buildings(self, limit: int = 20) -> int:
+        """Дошукати точки будинкам, яких геокодер не знайшов під час додавання (ADR 0038).
+
+        Без точки оголошення є в списку, але не на карті. Геокодер — поза транзакцією.
+        """
+        async with self._tx.begin() as tx:
+            buildings = await self._repo(tx).unlocated_buildings(limit)
+        done = 0
+        for b in buildings:
+            try:
+                found = await self._geocoder.search(f"{b.street} {b.house_number}", city=b.city)
+            except GeocoderError as exc:
+                log.warning("Геокодер недоступний: %s", exc)
+                break
+            hit = next((a for a in found if _same_building(a, b)), None)
+            if hit is None or hit.lat is None or hit.lon is None:
+                continue
+            district = clean_short(hit.district, "district", 80)
+            async with self._tx.begin() as tx:
+                await self._repo(tx).set_location(b.id, hit.lat, hit.lon, district)
+            done += 1
+        return done
 
     # ---------------------------------------------------------------- об'єкти
 
@@ -1224,6 +1248,15 @@ def _check_profile(prop: PropertyOut, d: PropertyDetails) -> None:
         other = getattr(d, f"{key}_other")
         if other and find_contacts(other):
             raise ContactsInText("Контакти у своєму варіанті", field=f"{key}_other")
+
+
+def _same_building(found: GeocodedAddress, building: UnlocatedBuilding) -> bool:
+    """Геокодер може повернути сусідній номер — точка чужого будинку гірша, ніж жодної."""
+    try:
+        key = building_key(building.city_code, found.street, found.house_number)
+    except InvalidInput:
+        return False
+    return key == building.normalized_key
 
 
 def _valid_house(house_number: str) -> bool:
