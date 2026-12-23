@@ -4035,7 +4035,6 @@ export interface components {
             /** Residence Registration */
             residence_registration?: boolean | null;
             shelter?: components["schemas"]["Shelter"] | null;
-            smoking?: components["schemas"]["SmokingPolicy"] | null;
             stove?: components["schemas"]["Stove"] | null;
             /** Utilities Summer Uah */
             utilities_summer_uah?: number | null;
@@ -4089,7 +4088,6 @@ export interface components {
             /** Residence Registration */
             residence_registration?: boolean | null;
             shelter?: components["schemas"]["Shelter"] | null;
-            smoking?: components["schemas"]["SmokingPolicy"] | null;
             stove?: components["schemas"]["Stove"] | null;
             /** Utilities Summer Uah */
             utilities_summer_uah?: number | null;
@@ -4386,7 +4384,6 @@ export interface components {
             pay_methods?: components["schemas"]["PayMethod"][];
             /** Rent Amount */
             rent_amount: number;
-            smoking?: components["schemas"]["SmokingPolicy"] | null;
             terms?: components["schemas"]["LeaseTerms"];
         };
         /** RentOfferOut */
@@ -4824,11 +4821,6 @@ export interface components {
              */
             start: string;
         };
-        /**
-         * SmokingPolicy
-         * @enum {string}
-         */
-        SmokingPolicy: "no" | "balcony" | "yes";
         /**
          * Stage
          * @description Етап життя квартири: від нього залежать вкладки сторінки.

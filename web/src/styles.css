@@ -2903,25 +2903,73 @@ label.file-button {
   margin-top: 4px;
 }
 
-/* Правила умов: «питання — відповідь» рядками, варіанти — у шторці. */
-.rule-list .pq-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  min-height: 52px;
-  font-weight: 400;
+/* Правила умов: три групи; рядок — іконка, питання дрібно, відповідь під ним. */
+.rule-list {
+  margin-top: 16px;
 }
 
-.rule-list .pq-value {
-  max-width: 52vw;
-  white-space: normal;
+.rule-list section + section {
+  margin-top: 26px;
 }
 
-.rule-list .pq-value.empty {
-  color: var(--amber-700);
+.rule-list h2 {
+  margin: 0 0 2px;
+}
+
+.rule-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rule-row > .icon:last-child {
+  flex: none;
+  color: var(--text-3);
+}
+
+.rule-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-name {
+  display: block;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.rule-value {
+  display: block;
   font-weight: 600;
+  line-height: 1.35;
 }
 
-.screen .stepper .rule-list .hint {
-  margin-top: 14px;
+.rule-value::first-letter {
+  text-transform: uppercase;
+}
+
+.rule-value.empty {
+  color: var(--amber-700);
 }
 
 .stepper .intro-dot:disabled {
@@ -4889,7 +4937,7 @@ p.field + .pq-options,
   color: var(--text-2);
 }
 
-/* Кілька відповідей — рядок на всю ширину: іконка, назва, квадратик із галочкою. */
+/* Варіант рядком на всю ширину: іконка, назва, позначка з галочкою (кругла — відповідь одна). */
 .pq-row-option {
   display: flex;
   gap: 12px;
@@ -4917,6 +4965,10 @@ p.field + .pq-options,
   border: 1.5px solid var(--line);
   border-radius: 7px;
   background: var(--surface);
+}
+
+.pq-check.one {
+  border-radius: 50%;
 }
 
 .pq-row-option.on .pq-check {

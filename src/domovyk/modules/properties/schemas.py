@@ -35,7 +35,6 @@ from domovyk.domain.property_profile import (
     PetsPolicy,
     Repair,
     Shelter,
-    SmokingPolicy,
     Stove,
     WindowsView,
 )
@@ -119,7 +118,6 @@ class PropertyRules(BaseModel):
 
     pets: PetsPolicy | None = None
     children: ChildrenPolicy | None = None
-    smoking: SmokingPolicy | None = None
     max_occupants: int | None = Field(default=None, ge=1, le=20)
     residence_registration: bool | None = None
 

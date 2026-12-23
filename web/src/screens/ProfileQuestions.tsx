@@ -111,7 +111,6 @@ export function Answer({
               key={String(b)}
               kind="one"
               on={value === b}
-              icon={<OptionIcon field="bool" option={String(b)} />}
               onClick={() => onChange(value === b ? null : b)}
             >
               {b ? t("pf_yes") : t("pf_no")}
