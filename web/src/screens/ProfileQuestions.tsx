@@ -200,7 +200,7 @@ export function Answer({
             value={(value as string) ?? ""}
             onChange={(e) => onChange(e.target.value || null)}
           />
-          <span className="hint small">{t("pf_desc_hint", { min: String(DESCRIPTION_MIN) })}</span>
+          {!spec.optional && <span className="hint small">{t("pf_desc_hint", { min: String(DESCRIPTION_MIN) })}</span>}
         </>
       );
   }

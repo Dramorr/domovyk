@@ -7,18 +7,20 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions } from "../api/client";
-import { t, type TextKey } from "../i18n";
+import { Option } from "../choice";
+import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
-import { Field, areaText, Avatar, EmptyState, errorText, Fold, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { Field, areaText, Avatar, EmptyState, errorText, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { Facade } from "../facade";
 import { dayMonth, Rows, SectionRow } from "../sections";
 import { applicationState, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
-import { answerText, digestSections, ProfileDigest } from "./ProfileDigest";
+import { answerText, ProfileDigest } from "./ProfileDigest";
 import { OptionIcon } from "../optionIcons";
 import { RULE_FIELDS } from "../profileSpec";
 import { MoneyInput } from "../money";
+import { DualSlider, Slider } from "../range";
 
 const OPEN_APP: Application["status"][] = ["pending", "approved", "showing_scheduled"];
 
@@ -79,11 +81,6 @@ function toggle<T>(list: T[], value: T): T[] {
 
 const LIVING = ["pets", "children", "registration", "floor_not_first"] as const;
 
-/** Лічильник вибраного в заголовку акордеона; нуль не показуємо. */
-function Picked({ n }: { n: number }) {
-  return n > 0 ? <span className="count">{n}</span> : null;
-}
-
 function roomsLabel(r: number): string {
   if (r === 0) return t("rooms_studio");
   return r === 4 ? "4+" : String(r);
@@ -104,7 +101,7 @@ function filterSummary(f: Filter, options: SearchOptions | null): string {
 
 export const filterKey = (f: Filter) => JSON.stringify(f);
 
-/** Скільки умов вибрано: для лічильника на кнопці «Фільтри» і в заголовках акордеонів. */
+/** Скільки умов вибрано: для лічильника на кнопці «Фільтри». */
 export function counts(f: Filter, floor: number) {
   const place = (f.kinds?.length ?? 0) + (f.rooms?.length ?? 0) + (f.area_min != null ? 1 : 0);
   const price = (f.price_min != null ? 1 : 0) + (f.price_max != null ? 1 : 0);
@@ -137,124 +134,78 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
   const floor = options?.completeness_min ?? 40;
   const completeness = Math.max(filter.completeness_min ?? 0, floor);
   const c = counts(filter, floor);
+  const low = options?.price_min != null ? Math.floor(options.price_min / PRICE_STEP) * PRICE_STEP : null;
+  const high = options?.price_max != null ? Math.ceil(options.price_max / PRICE_STEP) * PRICE_STEP : null;
 
   return (
     <Sheet label={t("src_filter_title")} onClose={onClose} className="filter-sheet">
       {(close) => (
         <>
-          <div className="sheet-head">
-            <h2>{t("src_filter_title")}</h2>
-            <button type="button" className="pill-button" disabled={c.total === 0} onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
-              <Icon name="close" size={18} />
-              {t("src_reset")}
-            </button>
-          </div>
-          <p className="hint left small">{t("src_filter_intro")}</p>
+          <SheetHead title={t("src_filter_title")} onClose={close} />
 
-          <Fold id="search:place" icon="home" title={t("src_fold_place")} aside={<Picked n={c.place} />} defaultOpen>
-            <div className="field">
-              {t("src_kind")}
-              <div className="chips">
-                {(["apartment", "house"] as const).map((kind) => {
-                  const on = filter.kinds?.includes(kind) ?? false;
-                  return (
-                    <button key={kind} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ kinds: toggle(filter.kinds ?? [], kind) })}>
-                      {k(`src_kind_${kind}`)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="field">
-              {t("src_rooms")}
-              <div className="chips">
-                {ROOMS.map((r) => {
-                  const on = filter.rooms?.includes(r) ?? false;
-                  return (
-                    <button key={r} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ rooms: toggle(filter.rooms ?? [], r) })}>
-                      {roomsLabel(r)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <Field label={t("src_area_min")}>
-              <input className="input" inputMode="decimal" maxLength={6} value={filter.area_min ?? ""} onChange={(e) => patch({ area_min: numOrNull(e.target.value) })} />
+          <h3 className="filter-title">{t("src_fold_price")}</h3>
+          <div className="pair">
+            <Field label={t("src_price_min")}>
+              <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
             </Field>
-          </Fold>
+            <Field label={t("src_price_max")}>
+              <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
+            </Field>
+          </div>
+          {low !== null && high !== null && low < high && <PriceSlider low={low} high={high} filter={filter} onChange={patch} />}
 
-          <Fold id="search:price" icon="key" title={t("src_fold_price")} aside={<Picked n={c.price} />} defaultOpen>
-            <div className="pair">
-              <Field label={t("src_price_min")}>
-                <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
-              </Field>
-              <Field label={t("src_price_max")}>
-                <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
-              </Field>
-            </div>
-          </Fold>
+          <h3 className="filter-title">{t("src_rooms")}</h3>
+          <Cells name={t("src_rooms")} options={ROOMS} picked={filter.rooms ?? []} label={roomsLabel} onToggle={(r) => patch({ rooms: toggle(filter.rooms ?? [], r) })} />
+
+          <h3 className="filter-title">{t("src_kind")}</h3>
+          <Cells name={t("src_kind")} options={KINDS} picked={filter.kinds ?? []} label={(x) => k(`src_kind_${x}`)} onToggle={(x) => patch({ kinds: toggle(filter.kinds ?? [], x) })} />
+
+          <h3 className="filter-title">{t("src_area_min")}</h3>
+          <input className="input" aria-label={t("src_area_min")} inputMode="decimal" maxLength={6} value={filter.area_min ?? ""} onChange={(e) => patch({ area_min: numOrNull(e.target.value) })} />
 
           {options && options.districts.length > 0 && (
-            <Fold id="search:districts" icon="building" title={t("src_districts")} aside={<Picked n={c.districts} />}>
-              <div className="chips">
-                {options.districts.map((d) => {
-                  const on = filter.district_ids?.includes(d.id) ?? false;
-                  return (
-                    <button key={d.id} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ district_ids: toggle(filter.district_ids ?? [], d.id) })}>
-                      {d.name.replace(/ район$/, "")}
-                    </button>
-                  );
-                })}
-              </div>
-            </Fold>
+            <>
+              <h3 className="filter-title">{t("src_districts")}</h3>
+              <Checks
+                name={t("src_districts")}
+                options={options.districts.map((d) => ({ key: d.id, text: d.name.replace(/ район$/, "") }))}
+                picked={(id) => filter.district_ids?.includes(id) ?? false}
+                onToggle={(id) => patch({ district_ids: toggle(filter.district_ids ?? [], id) })}
+              />
+            </>
           )}
 
-          <Fold id="search:living" icon="user" title={t("src_living")} aside={<Picked n={c.living} />}>
-            <div className="chips">
-              {LIVING.map((key) => {
-                const on = Boolean(filter[key]);
-                return (
-                  <button key={key} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ [key]: !on })}>
-                    {k(`src_${key}`)}
-                  </button>
-                );
-              })}
-            </div>
-          </Fold>
+          <h3 className="filter-title">{t("src_living")}</h3>
+          <Checks
+            name={t("src_living")}
+            options={LIVING.map((key) => ({ key, text: k(`src_${key}`) }))}
+            picked={(key) => Boolean(filter[key])}
+            onToggle={(key) => patch({ [key]: !filter[key] })}
+          />
 
-          <Fold id="search:amenities" icon="check" title={t("src_amenities")} aside={<Picked n={c.amenities} />}>
-            <div className="chips">
-              {(options?.amenities ?? []).map((a: Amenity) => {
-                const on = filter.amenities?.includes(a) ?? false;
-                return (
-                  <button key={a} type="button" className={`chip${on ? " active" : ""}`} aria-pressed={on} onClick={() => patch({ amenities: toggle(filter.amenities ?? [], a) })}>
-                    {k(`src_amenity_${a}`)}
-                  </button>
-                );
-              })}
-            </div>
-          </Fold>
+          <h3 className="filter-title">{t("src_amenities")}</h3>
+          <Checks
+            name={t("src_amenities")}
+            options={(options?.amenities ?? []).map((a: Amenity) => ({ key: a, text: k(`src_amenity_${a}`) }))}
+            picked={(a) => filter.amenities?.includes(a) ?? false}
+            onToggle={(a) => patch({ amenities: toggle(filter.amenities ?? [], a) })}
+          />
 
-          <Fold id="search:completeness" icon="doc" title={t("src_fold_profile")} aside={<Picked n={c.profile} />}>
-            <label className="field">
-              {completeness <= floor ? t("src_completeness_any") : k("src_completeness_from", { n: String(completeness) })}
-              <input
-                className="range"
-                type="range"
-                min={floor}
-                max={100}
-                step={5}
-                value={completeness}
-                onChange={(e) => patch({ completeness_min: Number(e.target.value) })}
-              />
-            </label>
-            <p className="hint small">{t("src_completeness_hint")}</p>
-          </Fold>
+          <h3 className="filter-title range-title">
+            {t("src_fold_profile")}
+            <output>{completeness <= floor ? t("src_completeness_any") : k("src_completeness_from", { n: String(completeness) })}</output>
+          </h3>
+          <Slider min={floor} max={100} step={5} value={completeness} label={t("src_fold_profile")} text={(n) => `${n}%`} onChange={(n) => patch({ completeness_min: n })} />
+          <p className="hint small">{t("src_completeness_hint")}</p>
 
           {error && <p className="error">{error}</p>}
-          <div className="filter-done">
-            <button className="button" onClick={close}>
-              <Icon name="check" size={20} />
+          <div className="filter-done buttons">
+            {c.total > 0 && (
+              <button type="button" className="button secondary" onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
+                {t("src_reset")}
+              </button>
+            )}
+            <button type="button" className="button" onClick={close}>
               {t("src_go")}
               {c.total > 0 && <span className="count">{c.total}</span>}
             </button>
@@ -262,6 +213,58 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
         </>
       )}
     </Sheet>
+  );
+}
+
+const PRICE_STEP = 500;
+const KINDS = ["apartment", "house"] as const;
+
+/** Повзунок ціни: краї — з живих оголошень міста; межа на самому краю означає «без обмеження». */
+function PriceSlider({ low, high, filter, onChange }: { low: number; high: number; filter: Filter; onChange: (p: Partial<Filter>) => void }) {
+  const inside = (n: number) => Math.min(high, Math.max(low, n));
+  const from = inside(filter.price_min ?? low);
+  const to = Math.max(from, inside(filter.price_max ?? high));
+  return (
+    <DualSlider
+      min={low}
+      max={high}
+      step={PRICE_STEP}
+      value={[from, to]}
+      labels={[t("src_price_min"), t("src_price_max")]}
+      text={(n) => `${money(n)} ₴`}
+      onChange={([a, b]) =>
+        // Чіпаємо лише ту межу, яку рухали: вписане руками число поза краями лишається.
+        onChange({
+          ...(a !== from ? { price_min: a > low ? a : null } : {}),
+          ...(b !== to ? { price_max: b < high ? b : null } : {}),
+        })
+      }
+    />
+  );
+}
+
+/** Короткі варіанти суцільним рядом клітинок; можна кілька. */
+function Cells<T extends string | number>({ name, options, picked, label, onToggle }: { name: string; options: readonly T[]; picked: readonly T[]; label: (v: T) => string; onToggle: (v: T) => void }) {
+  return (
+    <div className="cells" role="group" aria-label={name}>
+      {options.map((o) => (
+        <button key={o} type="button" className={picked.includes(o) ? "on" : undefined} aria-pressed={picked.includes(o)} onClick={() => onToggle(o)}>
+          {label(o)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Checks<T extends string | number>({ name, options, picked, onToggle }: { name: string; options: { key: T; text: string }[]; picked: (key: T) => boolean; onToggle: (key: T) => void }) {
+  return (
+    <div className="checks" role="group" aria-label={name}>
+      {options.map((o) => (
+        <Option key={o.key} kind="many" on={picked(o.key)} onClick={() => onToggle(o.key)}>
+          {o.text}
+        </Option>
+      ))}
+    </div>
   );
 }
 
@@ -489,21 +492,20 @@ export function ListingView({
 
   const details = card.details as Record<string, unknown>;
   const about = typeof details.description === "string" ? details.description.trim() : "";
-  // Дата заїзду вже минула — квартира вільна.
-  const later = card.available_from && new Date(card.available_from) > new Date() ? card.available_from : null;
+  // Власник не вказав дату — вільна, відколи оголошення в пошуку.
+  const free = card.available_from ?? card.published_at;
   const terms: Term[] = [
     { key: "utilities_payer", name: t("ls_utilities"), text: t(card.utilities_included ? "src_utilities_in_full" : "src_utilities_out") },
     { key: "deposit", name: t("ls_deposit"), text: card.deposit_amount != null ? `${money(card.deposit_amount)} ₴` : t("src_no_deposit") },
-    { key: "available_from", name: t("src_available"), text: later ? k("src_available_from", { date: dayMonth(later) }) : t("src_available_now") },
+    ...(free ? [{ key: "available_from", name: t("lst_from"), text: dayMonth(free) }] : []),
     ...(card.min_term_months != null
-      ? [{ key: "min_months", name: t("src_min_term_name"), text: k("src_min_term", { n: String(card.min_term_months) }) }]
+      ? [{ key: "min_months", name: t("src_min_term_name"), text: tn("months", card.min_term_months) }]
       : []),
     ...RULE_FIELDS.flatMap((spec) => {
       const text = answerText(spec, details[spec.key], details);
       return text ? [{ key: spec.key, name: k(`src_rule_${spec.key}`), text }] : [];
     }),
   ];
-  const hasProfile = digestSections(details).length > 0;
   const state = mine ? applicationState(mine) : null;
 
   return (
@@ -526,8 +528,12 @@ export function ListingView({
     >
       <h1 className="page-title">{addressText(card)}</h1>
       <p className="page-lead">{[card.district, card.city].filter(Boolean).join(", ")}</p>
-      <p className="page-lead">{[roomsText(card.rooms), card.area ? areaText(card.area) : null].filter(Boolean).join(", ")}</p>
       <p className="page-price">{rentText(card.price_amount)}</p>
+      <ul className="key-facts">
+        <li>{k(`src_kind_${card.kind}`)}</li>
+        <li>{roomsText(card.rooms)}</li>
+        {card.area && <li>{areaText(card.area)}</li>}
+      </ul>
       {!card.actual && <p className="hint">{t("fav_stale_hint")}</p>}
       {error && <p className="error">{error}</p>}
       {mine && state && (
@@ -540,25 +546,20 @@ export function ListingView({
 
       <section className="card">
         <h2>{t("src_terms")}</h2>
-        <ul className="term-grid">
+        <dl className="facts-list">
           {terms.map((x) => (
-            <li key={x.key}>
-              <OptionIcon field="rule" option={x.key} />
-              <span className="rule-text">
-                <span className="rule-name">{x.name}</span>
-                <span className="rule-value">{x.text}</span>
-              </span>
-            </li>
+            <div key={x.key}>
+              <dt>
+                <OptionIcon field="rule" option={x.key} />
+                {x.name}
+              </dt>
+              <dd>{x.text}</dd>
+            </div>
           ))}
-        </ul>
+        </dl>
       </section>
 
-      {hasProfile && (
-        <section className="card">
-          <h2>{t("src_profile")}</h2>
-          <ProfileDigest details={details} />
-        </section>
-      )}
+      <ProfileDigest details={details} />
 
       <section className="card">
         <h2>{t("src_owner")}</h2>

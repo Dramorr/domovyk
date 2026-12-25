@@ -1953,8 +1953,24 @@ export interface paths {
         /** Showings Board */
         get: operations["showings_board_api_v1_properties__property_id__showings_get"];
         put?: never;
-        /** Add Showing Slot */
-        post: operations["add_showing_slot_api_v1_properties__property_id__showings_post"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/properties/{property_id}/showings/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Showing Day */
+        put: operations["set_showing_day_api_v1_properties__property_id__showings_day_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2149,23 +2165,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/showings/{slot_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel Showing Slot */
-        post: operations["cancel_showing_slot_api_v1_showings__slot_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/streets": {
         parameters: {
             query?: never;
@@ -2291,12 +2290,6 @@ export interface components {
          * @enum {string}
          */
         Amenity: "furnished" | "washing_machine" | "dishwasher" | "air_conditioner" | "internet" | "backup_power" | "shelter" | "elevator" | "parking";
-        /**
-         * ApartmentBackupPower
-         * @description Резервне живлення самої квартири (ЛУН: «резервне живлення квартири»).
-         * @enum {string}
-         */
-        ApartmentBackupPower: "none" | "power_station" | "inverter" | "generator";
         /**
          * AppMode
          * @description Що людина бачить за замовчуванням (ADR 0006). Не роль: ролі — в конкретній оренді.
@@ -2444,12 +2437,6 @@ export interface components {
          * @enum {string}
          */
         BathroomType: "separate" | "combined" | "several";
-        /**
-         * BlackoutReady
-         * @description Що в будинку працює без світла (ЛУН/OLX «автономність при блекауті»).
-         * @enum {string}
-         */
-        BlackoutReady: "elevator" | "water" | "heating" | "internet" | "lighting";
         /** BlockIn */
         BlockIn: {
             /** Reason */
@@ -2776,6 +2763,21 @@ export interface components {
          * @enum {string}
          */
         ContractStatus: "draft" | "sent" | "partially_signed" | "signed" | "void";
+        /**
+         * DayIn
+         * @description Години дня за Києвом: від першого до останнього початку показу. Без годин — день закрито.
+         */
+        DayIn: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** First */
+            first?: string | null;
+            /** Last */
+            last?: string | null;
+        };
         /** DecisionIn */
         DecisionIn: {
             /** Accept */
@@ -4071,7 +4073,6 @@ export interface components {
         "PropertyDetails-Input": {
             /** Accessibility */
             accessibility?: components["schemas"]["Accessibility"][] | null;
-            apartment_backup_power?: components["schemas"]["ApartmentBackupPower"] | null;
             /** Appliances */
             appliances?: components["schemas"]["Appliance"][] | null;
             /** Area Kitchen */
@@ -4079,8 +4080,8 @@ export interface components {
             /** Balconies */
             balconies?: number | null;
             bathroom?: components["schemas"]["BathroomType"] | null;
-            /** Blackout Ready */
-            blackout_ready?: components["schemas"]["BlackoutReady"][] | null;
+            /** Blackout */
+            blackout?: string | null;
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
@@ -4124,7 +4125,6 @@ export interface components {
         "PropertyDetails-Output": {
             /** Accessibility */
             accessibility?: components["schemas"]["Accessibility"][] | null;
-            apartment_backup_power?: components["schemas"]["ApartmentBackupPower"] | null;
             /** Appliances */
             appliances?: components["schemas"]["Appliance"][] | null;
             /** Area Kitchen */
@@ -4132,8 +4132,8 @@ export interface components {
             /** Balconies */
             balconies?: number | null;
             bathroom?: components["schemas"]["BathroomType"] | null;
-            /** Blackout Ready */
-            blackout_ready?: components["schemas"]["BlackoutReady"][] | null;
+            /** Blackout */
+            blackout?: string | null;
             /** Building Features */
             building_features?: components["schemas"]["BuildingFeature"][] | null;
             building_type?: components["schemas"]["BuildingType"] | null;
@@ -4627,6 +4627,10 @@ export interface components {
             lat: number | null;
             /** Lon */
             lon: number | null;
+            /** Price Max */
+            price_max: number | null;
+            /** Price Min */
+            price_min: number | null;
         };
         /** SearchPage */
         SearchPage: {
@@ -4852,7 +4856,7 @@ export interface components {
         };
         /**
          * SlotIn
-         * @description Година показу за Києвом: власник відкриває її, орендар пропонує (FR-APP-4).
+         * @description Година показу за Києвом, яку пропонує орендар (FR-APP-4).
          */
         SlotIn: {
             /**
@@ -9834,7 +9838,7 @@ export interface operations {
             };
         };
     };
-    add_showing_slot_api_v1_properties__property_id__showings_post: {
+    set_showing_day_api_v1_properties__property_id__showings_day_put: {
         parameters: {
             query?: never;
             header?: {
@@ -9847,12 +9851,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SlotIn"];
+                "application/json": components["schemas"]["DayIn"];
             };
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10267,37 +10271,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SavedSearchOut"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_showing_slot_api_v1_showings__slot_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                slot_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

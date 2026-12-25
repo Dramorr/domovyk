@@ -30,6 +30,10 @@ class ShowingsRepository(Protocol):
         """Відкрита година, заблокована до кінця транзакції. Уже відкрита — повертає її ж."""
         ...
 
+    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> None:
+        """Відкрити кілька годин; уже відкриті лишаються як є."""
+        ...
+
     async def get(self, slot_id: uuid.UUID) -> SlotOut | None: ...
     async def lock(self, slot_id: uuid.UUID) -> SlotOut | None:
         """SELECT … FOR UPDATE: двоє не займуть одну годину одночасними запитами."""
@@ -40,7 +44,6 @@ class ShowingsRepository(Protocol):
         """Слоти, що ще не почались, за часом початку."""
         ...
 
-    async def count_open(self, listing_id: uuid.UUID, after: datetime) -> int: ...
     async def set_status(self, slot_id: uuid.UUID, status: SlotStatus) -> None: ...
     async def group(self, property_id: uuid.UUID) -> bool: ...
     async def set_group(self, property_id: uuid.UUID, value: bool) -> None: ...
@@ -50,21 +53,31 @@ class SqlShowingsRepository:
     def __init__(self, tx: Tx) -> None:
         self._s = session_of(tx)
 
-    async def open(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts_at: datetime) -> SlotOut:
-        is_open = SlotRow.status == SlotStatus.OPEN
+    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> None:
+        if not starts:
+            return
         await self._s.execute(
             insert(SlotRow)
             .values(
-                listing_id=listing_id,
-                host_user_id=host_id,
-                starts_at=starts_at,
-                status=SlotStatus.OPEN,
+                [
+                    {
+                        "listing_id": listing_id,
+                        "host_user_id": host_id,
+                        "starts_at": at,
+                        "status": SlotStatus.OPEN,
+                    }
+                    for at in starts
+                ]
             )
             .on_conflict_do_nothing(
                 index_elements=[SlotRow.listing_id, SlotRow.starts_at],
                 index_where=text("status = 'open'"),
             )
         )
+
+    async def open(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts_at: datetime) -> SlotOut:
+        await self.fill(listing_id, host_id, [starts_at])
+        is_open = SlotRow.status == SlotStatus.OPEN
         row = (
             await self._s.scalars(
                 select(SlotRow)
@@ -102,18 +115,6 @@ class SqlShowingsRepository:
             .execution_options(populate_existing=True)
         )
         return [_out(r) for r in rows]
-
-    async def count_open(self, listing_id: uuid.UUID, after: datetime) -> int:
-        n = await self._s.scalar(
-            select(func.count())
-            .select_from(SlotRow)
-            .where(
-                SlotRow.listing_id == listing_id,
-                SlotRow.status == SlotStatus.OPEN,
-                SlotRow.starts_at > after,
-            )
-        )
-        return int(n or 0)
 
     async def set_status(self, slot_id: uuid.UUID, status: SlotStatus) -> None:
         await self._s.execute(update(SlotRow).where(SlotRow.id == slot_id).values(status=status))

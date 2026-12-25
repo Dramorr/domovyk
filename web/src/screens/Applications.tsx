@@ -28,6 +28,9 @@ const TONE: Record<Application["status"], Tone> = {
   lease_created: "good",
 };
 
+/** Ще в роботі: відмови, відкликані й прострочені сюди не входять. */
+export const LIVE_APPLICATIONS = new Set<Application["status"]>(["pending", "approved", "showing_scheduled", "showing_done"]);
+
 /** Стан заявки словом. Поки власник не відкрив: орендарю — «Не переглянуто», власнику — «Нова».
  *  «Треба діяти» — лише власнику: орендар чекає. */
 export function applicationState(item: Pick<Application, "status" | "viewed" | "my_role" | "proposed_at">): Line {
@@ -210,6 +213,7 @@ export function IncomingApplications({
   onOpen: (id: string) => void;
 }) {
   const [items, setItems] = useState<Application[] | null>(null);
+  const [liveOnly, setLiveOnly] = useState(true);
   useEffect(() => {
     api
       .incomingApplications(propertyId)
@@ -218,12 +222,24 @@ export function IncomingApplications({
   }, [propertyId, version]);
   if (!items) return <div className="skeleton" />;
   if (items.length === 0) return <p className="hint">{t("ap_incoming_empty")}</p>;
+  const live = items.filter((x) => LIVE_APPLICATIONS.has(x.status));
+  const shown = liveOnly ? live : items;
   return (
-    <div className="sec-rows">
-      {items.map((x) => (
-        <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
-      ))}
-    </div>
+    <>
+      {live.length < items.length && (
+        <label className="switch-row">
+          <span>{t("ap_live_only")}</span>
+          <input type="checkbox" checked={liveOnly} onChange={(e) => setLiveOnly(e.target.checked)} />
+          <span className="switch" aria-hidden="true" />
+        </label>
+      )}
+      <div className="sec-rows">
+        {shown.map((x) => (
+          <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
+        ))}
+      </div>
+      {shown.length === 0 && <p className="hint">{t("ap_incoming_empty")}</p>}
+    </>
   );
 }
 

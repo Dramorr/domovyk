@@ -11,14 +11,13 @@ import { t } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { holdVerticalSwipes, type WebApp } from "../telegram";
 import { errorText, Screen } from "../ui";
-import { ApplicationRow, applicationState } from "./Applications";
+import { LIVE_APPLICATIONS, ApplicationRow, applicationState } from "./Applications";
 import type { Camera } from "./CityMap";
 import { PhotoImage } from "./Photos";
 import { addressText, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, rentText, ResultCard, SaveSearch } from "./Search";
 
 const CityMap = lazy(() => import("./CityMap"));
 
-const LIVE = new Set<Application["status"]>(["pending", "approved", "showing_scheduled", "showing_done"]);
 const STRIP_MAX = 10;
 const PICK_MAX = 20;
 // Скільки карти лишається видно над розгорнутою шторкою.
@@ -142,7 +141,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
 
   const c = counts(filter, options?.completeness_min ?? 40);
   const items = data?.items ?? [];
-  const live = apps.filter((a) => LIVE.has(a.status)).sort((a, b) => Number(applicationState(b).tone === "action") - Number(applicationState(a).tone === "action"));
+  const live = apps.filter((a) => LIVE_APPLICATIONS.has(a.status)).sort((a, b) => Number(applicationState(b).tone === "action") - Number(applicationState(a).tone === "action"));
   const found = c.total > 0 && data ? t("src_found", { n: String(data.page.total) }) : t("ts_fresh");
   const title = <h2>{found}</h2>;
   const nothing = data && items.length === 0 && <p className="hint left">{t(c.total > 0 ? "src_nothing" : "src_nothing_all")}</p>;
@@ -184,7 +183,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
             {title}
           </button>
           {!data && !error && <div className="skeleton" />}
-          {live.length === 0 && (nothing || <Strip items={items.slice(0, STRIP_MAX)} onOpen={nav.onListing} />)}
+          {nothing || <Strip items={items.slice(0, STRIP_MAX)} onOpen={nav.onListing} />}
         </>
       )}
       {error && <p className="error">{error}</p>}

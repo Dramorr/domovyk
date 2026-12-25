@@ -4108,12 +4108,6 @@ button.info-row {
   margin: 12px 0;
 }
 
-.range {
-  width: 100%;
-  margin: 10px 0 2px;
-  accent-color: var(--brand);
-}
-
 .facts h3 {
   margin: 14px 0 6px;
   font-size: 14px;
@@ -4122,99 +4116,6 @@ button.info-row {
 
 .facts dl {
   margin: 0;
-}
-
-/* акордеон (Fold): рядки на лініях, як розділи анкети */
-.card.fold {
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border-top: 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.fold-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 60px;
-  padding: 14px 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.fold-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: var(--brand-ink);
-}
-
-.fold-title {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-head);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.fold-aside {
-  flex: none;
-}
-
-.fold-aside .tab-dot {
-  position: static;
-  display: block;
-}
-
-.fold-chevron {
-  flex: none;
-  color: var(--text-3);
-  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.fold.open .fold-chevron {
-  transform: rotate(90deg);
-}
-
-.fold-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.fold.open .fold-body {
-  grid-template-rows: 1fr;
-}
-
-.fold-inner {
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-  opacity: 0;
-  transition:
-    opacity 0.2s,
-    padding 0.28s;
-}
-
-.fold.open .fold-inner {
-  padding: 2px 0 18px;
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fold-body,
-  .fold-inner,
-  .fold-chevron {
-    transition: none;
-  }
 }
 
 dl.facts {
@@ -4451,7 +4352,7 @@ a.button {
   margin: 0;
 }
 
-/* Календар показів: два тижні сіткою. */
+/* Календар показів: п'ять тижнів сіткою. */
 .cal {
   margin: 8px 0 4px;
 }
@@ -4522,13 +4423,11 @@ a.button {
   color: var(--on-mark);
 }
 
-.cal-day.asked,
-.hour.asked {
+.cal-day.asked {
   border: 1.5px dashed var(--brand);
 }
 
-.cal-day:disabled,
-.hour:disabled {
+.cal-day:disabled {
   color: var(--text-3);
   cursor: default;
 }
@@ -4558,10 +4457,6 @@ a.button {
   border-bottom: 0;
 }
 
-.hint.cal-hint {
-  margin-top: 14px;
-}
-
 .hour-title {
   margin: 14px 0 8px;
   font-size: 16px;
@@ -4586,18 +4481,97 @@ a.button {
   color: var(--on-brand);
 }
 
-.hour.busy {
-  border-color: var(--brand-ink);
-  background: var(--brand-ink);
+.hour-other {
+  display: block;
+  min-height: 44px;
+  margin-bottom: 8px;
 }
 
-.hour.offer {
-  border-color: var(--mark);
+.range-title {
+  margin-top: 22px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.hour:disabled:not(.on) {
-  border-color: transparent;
-  background: var(--surface-2);
+.range-title output {
+  color: var(--brand-ink);
+  font: 700 18px Manrope, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Повзунок: лінія, залита між межами, і великі кружки під палець. */
+.slider {
+  --thumb: 30px;
+  --from: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--a));
+  --to: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--b));
+  position: relative;
+  height: 44px;
+  margin: 4px 0 16px;
+  touch-action: pan-y;
+}
+
+.slider::before {
+  content: "";
+  position: absolute;
+  top: 19px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--line) var(--from), var(--brand) var(--from) var(--to), var(--line) var(--to));
+}
+
+.slider:not(.two) {
+  --from: 0%;
+}
+
+.slider input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.slider.two input {
+  pointer-events: none;
+}
+
+.slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgb(23 33 28 / 22%);
+  pointer-events: auto;
+}
+
+.slider input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgb(23 33 28 / 22%);
+  pointer-events: auto;
+}
+
+.slider input:focus {
+  outline: none;
+}
+
+.slider input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
 }
 
 /* ---------------------------------------------------------------- оформлення (data-deco) */
@@ -4769,7 +4743,7 @@ a.button {
 
 .facts-list dt {
   flex: none;
-  max-width: 45%;
+  max-width: 78%;
   color: var(--text-2);
 }
 
@@ -4802,12 +4776,6 @@ a.button {
 
 /* ------------------------------------------------- анкета коротко (ProfileDigest) */
 
-.pd {
-  display: grid;
-  gap: 24px;
-  margin-top: 14px;
-}
-
 /* Опис власника в оголошенні. */
 .card p.about {
   display: -webkit-box;
@@ -4826,36 +4794,6 @@ a.button {
 .link.about-more {
   min-height: 44px;
   padding: 0;
-}
-
-/* Умови оголошення: короткі відповіді у дві колонки. */
-.term-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px 16px;
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.term-grid li {
-  display: flex;
-  gap: 10px;
-  min-width: 0;
-}
-
-.term-grid .pq-icon {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin-top: 2px;
-  color: var(--brand-ink);
-}
-
-.pd-title {
-  margin: 0 0 8px;
-  font: 600 16px/1.3 var(--font-head);
-  text-align: left;
 }
 
 /* Самопояснювальне — у дві колонки, без плашок. */
@@ -4905,8 +4843,44 @@ a.button {
   margin: 0;
 }
 
+.facts-list dt:has(.pq-icon) {
+  position: relative;
+  padding-left: 30px;
+}
+
+.facts-list dt .pq-icon {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  color: var(--brand-ink);
+}
+
+.facts-list dd span {
+  display: block;
+}
+
+/* Головне про житло одним рядком: «Квартира | 2 кімнати | 54 м²». */
+.key-facts {
+  display: flex;
+  margin: 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+  font-weight: 600;
+}
+
+.key-facts li + li {
+  margin-left: 16px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+
 .facts-list div {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
@@ -5492,11 +5466,6 @@ p.field + .pq-options,
   margin-top: 10px;
 }
 
-.fold-inner > .field:first-child,
-.fold-inner > .pair:first-child .field {
-  margin-top: 0;
-}
-
 .field > .hint {
   font-weight: 400;
 }
@@ -5719,6 +5688,28 @@ div.sec-row:active {
 .state-line > p {
   margin: 4px 0 0;
   color: var(--text-2);
+}
+
+/* Стан оголошення й дія поруч, в один рядок. */
+.lst-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+
+.lst-state .state-line {
+  margin: 0;
+}
+
+.lst-state .button {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  font-size: 15px;
 }
 
 /* Людина замість назви сторінки (заявка очима власника). */
@@ -6540,9 +6531,65 @@ div.sec-row:active {
   cursor: pointer;
 }
 
-/* Фільтри: заголовок і «Зберегти» на місці, гортається лише середина. */
-.filter-sheet .sheet-head h2 {
-  flex: 1;
+/* Фільтри: кнопки на місці, гортається все над ними. */
+.sheet .filter-title {
+  margin: 26px 0 10px;
+  font: 600 17px/1.3 var(--font-head);
+  text-align: left;
+}
+
+.sheet .sheet-head + .filter-title {
+  margin-top: 8px;
+}
+
+/* Суцільний ряд клітинок: короткі варіанти, можна кілька. */
+.cells {
+  display: flex;
+  overflow: hidden;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.cells button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  border-left: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 15px Manrope, sans-serif;
+  cursor: pointer;
+}
+
+.cells button:first-child {
+  border-left: 0;
+}
+
+/* «студія» довша за цифри. */
+.cells button:first-child:nth-last-child(n + 3) {
+  flex-grow: 1.4;
+}
+
+.cells button.on {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+/* Перелік із галочками: рядки на лініях. */
+.checks .pq-row-option {
+  min-height: 48px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+}
+
+.checks .pq-row-option:last-child {
+  border-bottom: 0;
 }
 
 .filter-done {
@@ -6556,7 +6603,6 @@ div.sec-row:active {
 }
 
 .filter-done .button {
-  width: 100%;
   margin: 0;
 }
 

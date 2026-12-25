@@ -149,6 +149,8 @@ async def test_search_filters_and_hides_exact_address(env: tuple[Services, FakeD
 
     options = await s.search.options(TENANT, None)
     assert options.completeness_min == 40
+    assert options.price_min is not None and options.price_max is not None
+    assert options.price_min < options.price_max  # краї повзунка — з живих оголошень
     galician = next(d.id for d in options.districts if d.name == "Галицький район")
 
     everything = await s.search.search(TENANT, SearchIn())

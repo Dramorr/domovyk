@@ -124,7 +124,7 @@ from domovyk.modules.search.service import (
     SearchOptions,
     SearchPage,
 )
-from domovyk.modules.showings.service import GroupIn, SlotIn
+from domovyk.modules.showings.service import DayIn, GroupIn, SlotIn
 from domovyk.modules.users.service import (
     AppMode,
     ConsentInfo,
@@ -791,9 +791,9 @@ def create_app(
     async def showings_board(auth: Auth, property_id: uuid.UUID) -> ShowingsBoard:
         return await svc.applications.board(auth.user.id, property_id)
 
-    @app.post("/api/v1/properties/{property_id}/showings", status_code=status.HTTP_201_CREATED)
-    async def add_showing_slot(auth: Auth, property_id: uuid.UUID, body: SlotIn) -> ShowingsBoard:
-        await svc.showings.create(auth.user.id, property_id, body)
+    @app.put("/api/v1/properties/{property_id}/showings/day")
+    async def set_showing_day(auth: Auth, property_id: uuid.UUID, body: DayIn) -> ShowingsBoard:
+        await svc.showings.set_day(auth.user.id, property_id, body)
         return await svc.applications.board(auth.user.id, property_id)
 
     @app.put("/api/v1/properties/{property_id}/showings/group")
@@ -802,11 +802,6 @@ def create_app(
     ) -> ShowingsBoard:
         await svc.showings.set_group(auth.user.id, property_id, body)
         return await svc.applications.board(auth.user.id, property_id)
-
-    @app.post("/api/v1/showings/{slot_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
-    async def cancel_showing_slot(auth: Auth, slot_id: uuid.UUID) -> Response:
-        await svc.showings.cancel(auth.user.id, slot_id)
-        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.get("/api/v1/applications/{application_id}/calendar")
     async def showing_calendar(auth: Auth, application_id: uuid.UUID) -> ShowingCalendar:

@@ -15,6 +15,7 @@ from domovyk.domain.showings import (
     ShowingAnswer,
     SlotRules,
     clean_slot,
+    day_slots,
     resolve_showing,
     showing_hours,
 )
@@ -26,7 +27,7 @@ from domovyk.modules.applications.schemas import (
     ShowingIn,
 )
 from domovyk.modules.notifications.service import PendingNotification
-from domovyk.modules.showings.schemas import GroupIn, SlotIn
+from domovyk.modules.showings.schemas import DayIn, GroupIn, SlotIn
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_applications import OTHER, OWNER, TENANT, _listing, _uid
 
@@ -69,11 +70,10 @@ async def _approved(
 
 
 async def _slot(s: Services, prop_id: uuid.UUID, at: time = time(11, 0)) -> uuid.UUID:
-    board = await s.applications.board(OWNER, prop_id)
-    before = {x.id for x in board.slots}
-    await s.showings.create(OWNER, prop_id, SlotIn(day=TOMORROW, start=at))
-    after = await s.applications.board(OWNER, prop_id)
-    return next(x.id for x in after.slots if x.id not in before)
+    """Завтра відкрита лише одна година."""
+    await s.showings.set_day(OWNER, prop_id, DayIn(day=TOMORROW, first=at, last=at))
+    (slot,) = (await s.applications.board(OWNER, prop_id)).slots
+    return slot.id
 
 
 # ------------------------------------------------------------------ домен
@@ -87,15 +87,35 @@ def test_clean_slot_is_kyiv_time() -> None:
         clean_slot(date(2026, 11, 18), time(12, 30), now, SlotRules())
     with pytest.raises(InvalidInput):  # далі, ніж на 60 днів
         clean_slot(date(2027, 3, 1), time(11, 0), now, SlotRules())
-    for odd in (time(11, 15), time(7, 30), time(21, 30)):  # не по пів години або поза днем
-        with pytest.raises(InvalidInput):
-            clean_slot(TOMORROW, odd, now, SlotRules())
+    with pytest.raises(InvalidInput):  # не по пів години
+        clean_slot(TOMORROW, time(11, 15), now, SlotRules())
 
 
 def test_showing_hours() -> None:
     hours = showing_hours(SlotRules())
-    assert (hours[0], hours[1], hours[-1]) == (time(8, 0), time(8, 30), time(21, 0))
-    assert len(hours) == 27
+    assert (hours[0], hours[1], hours[-1]) == (time(0, 0), time(0, 30), time(23, 30))
+    assert len(hours) == 48
+
+
+def test_day_slots() -> None:
+    now = datetime(2026, 11, 18, 10, tzinfo=UTC)  # 12:00 за Києвом
+    rules = SlotRules()
+    assert day_slots(TOMORROW, time(10, 0), time(11, 0), now, rules) == [
+        datetime(2026, 11, 19, 8, tzinfo=UTC) + timedelta(minutes=30 * i) for i in range(3)
+    ]
+    # Сьогодні: що вже минуло, пропускаємо.
+    today = day_slots(date(2026, 11, 18), time(0, 0), time(14, 0), now, rules)
+    assert today[0] == datetime(2026, 11, 18, 11, tzinfo=UTC) and len(today) == 3
+    for first, last in ((time(12, 0), time(11, 0)), (time(10, 15), time(11, 0))):
+        with pytest.raises(InvalidInput):
+            day_slots(TOMORROW, first, last, now, rules)
+    with pytest.raises(InvalidInput):  # увесь проміжок минув
+        day_slots(date(2026, 11, 18), time(8, 0), time(9, 0), now, rules)
+    # Перехід на літній час: 03:00 і 03:30 не існує, повторів немає.
+    spring = day_slots(
+        date(2027, 3, 28), time(0, 0), time(23, 30), datetime(2027, 3, 20, tzinfo=UTC), rules
+    )
+    assert len(spring) == len(set(spring)) == 46
 
 
 def test_resolve_showing() -> None:
@@ -112,20 +132,27 @@ def test_resolve_showing() -> None:
 # ----------------------------------------------------------------- сервіс
 
 
-async def test_owner_adds_slots(env: tuple[Services, FakeDb]) -> None:
+async def test_owner_sets_day_hours(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     prop_id, _ = await _approved(s, db)
     slot = await _slot(s, prop_id)
     board = await s.applications.board(OWNER, prop_id)
     assert board.can_add and [x.id for x in board.slots] == [slot] and board.slots[0].booked == []
-    assert board.hours[0] == "08:00" and board.group is False
-    # Другий тап по тій самій годині нічого не додає.
-    await s.showings.create(OWNER, prop_id, SlotIn(day=TOMORROW, start=time(11, 0)))
+    assert board.hours[0] == "00:00" and board.group is False
+    # Ширший проміжок лишає вже відкриту годину тією самою; вужчий — закриває зайве.
+    wide = DayIn(day=TOMORROW, first=time(10, 0), last=time(12, 0))
+    for _ in range(2):
+        await s.showings.set_day(OWNER, prop_id, wide)
+        board = await s.applications.board(OWNER, prop_id)
+        assert len(board.slots) == 5 and slot in [x.id for x in board.slots]
+    other = DayIn(day=TOMORROW + timedelta(days=1), first=time(9, 0), last=time(9, 0))
+    await s.showings.set_day(OWNER, prop_id, other)
+    await s.showings.set_day(OWNER, prop_id, DayIn(day=TOMORROW))  # день закрито, сусідній — ні
     assert len((await s.applications.board(OWNER, prop_id)).slots) == 1
+    with pytest.raises(InvalidInput):  # лише одна межа
+        await s.showings.set_day(OWNER, prop_id, DayIn(day=TOMORROW, first=time(9, 0)))
     with pytest.raises(NotFound):  # чужий об'єкт
-        await s.showings.create(TENANT, prop_id, SlotIn(day=TOMORROW, start=time(15, 0)))
-    with pytest.raises(NotFound):  # скасувати чужий слот
-        await s.showings.cancel(TENANT, slot)
+        await s.showings.set_day(TENANT, prop_id, wide)
 
 
 async def test_book_needs_approval_and_one_person_per_hour(
@@ -261,8 +288,10 @@ async def test_proposal_on_open_and_busy_hour(env: tuple[Services, FakeDb]) -> N
 async def test_cancel_and_rebook(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     prop_id, (app,) = await _approved(s, db)
-    morning = await _slot(s, prop_id, time(11, 0))
-    evening = await _slot(s, prop_id, time(18, 0))
+    day = DayIn(day=TOMORROW, first=time(11, 0), last=time(18, 0))
+    await s.showings.set_day(OWNER, prop_id, day)
+    slots = (await s.applications.board(OWNER, prop_id)).slots
+    morning, evening = slots[0].id, slots[-1].id
     await s.applications.book(TENANT, app, ShowingIn(slot_id=morning))
     moved = await s.applications.book(TENANT, app, ShowingIn(slot_id=evening))  # змінити час
     assert moved.showing is not None and moved.showing.slot_id == evening
@@ -349,11 +378,13 @@ async def test_slot_cancelled_frees_bookings(env: tuple[Services, FakeDb]) -> No
     prop_id, (app,) = await _approved(s, db)
     slot = await _slot(s, prop_id)
     await s.applications.book(TENANT, app, ShowingIn(slot_id=slot))
-    await s.showings.cancel(OWNER, slot)
+    later = DayIn(day=TOMORROW, first=time(12, 0), last=time(12, 30))  # 11:00 випадає
+    await s.showings.set_day(OWNER, prop_id, later)
     card = await s.applications.card(TENANT, app)
     assert card.status is ApplicationStatus.APPROVED and card.showing is None
     assert "slot_cancelled" in _events(db, await _uid(s, TENANT))
-    assert (await s.applications.board(OWNER, prop_id)).slots == []
+    board = await s.applications.board(OWNER, prop_id)
+    assert len(board.slots) == 2 and all(not x.booked for x in board.slots)
 
 
 def test_reminder_text_has_route() -> None:

@@ -216,17 +216,6 @@
         "title": "Amenity",
         "type": "string"
       },
-      "ApartmentBackupPower": {
-        "description": "Резервне живлення самої квартири (ЛУН: «резервне живлення квартири»).",
-        "enum": [
-          "none",
-          "power_station",
-          "inverter",
-          "generator"
-        ],
-        "title": "ApartmentBackupPower",
-        "type": "string"
-      },
       "AppMode": {
         "description": "Що людина бачить за замовчуванням (ADR 0006). Не роль: ролі — в конкретній оренді.",
         "enum": [
@@ -630,18 +619,6 @@
           "several"
         ],
         "title": "BathroomType",
-        "type": "string"
-      },
-      "BlackoutReady": {
-        "description": "Що в будинку працює без світла (ЛУН/OLX «автономність при блекауті»).",
-        "enum": [
-          "elevator",
-          "water",
-          "heating",
-          "internet",
-          "lighting"
-        ],
-        "title": "BlackoutReady",
         "type": "string"
       },
       "BlockIn": {
@@ -1500,6 +1477,45 @@
         ],
         "title": "ContractStatus",
         "type": "string"
+      },
+      "DayIn": {
+        "description": "Години дня за Києвом: від першого до останнього початку показу. Без годин — день закрито.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "DayIn",
+        "type": "object"
       },
       "DecisionIn": {
         "properties": {
@@ -5116,16 +5132,6 @@
             ],
             "title": "Accessibility"
           },
-          "apartment_backup_power": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ApartmentBackupPower"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "appliances": {
             "anyOf": [
               {
@@ -5180,19 +5186,17 @@
               }
             ]
           },
-          "blackout_ready": {
+          "blackout": {
             "anyOf": [
               {
-                "items": {
-                  "$ref": "#/components/schemas/BlackoutReady"
-                },
-                "type": "array"
+                "maxLength": 1000,
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Blackout Ready"
+            "title": "Blackout"
           },
           "building_features": {
             "anyOf": [
@@ -5462,16 +5466,6 @@
             ],
             "title": "Accessibility"
           },
-          "apartment_backup_power": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ApartmentBackupPower"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "appliances": {
             "anyOf": [
               {
@@ -5521,19 +5515,17 @@
               }
             ]
           },
-          "blackout_ready": {
+          "blackout": {
             "anyOf": [
               {
-                "items": {
-                  "$ref": "#/components/schemas/BlackoutReady"
-                },
-                "type": "array"
+                "maxLength": 1000,
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Blackout Ready"
+            "title": "Blackout"
           },
           "building_features": {
             "anyOf": [
@@ -7110,6 +7102,28 @@
               }
             ],
             "title": "Lon"
+          },
+          "price_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Max"
+          },
+          "price_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Min"
           }
         },
         "required": [
@@ -7118,7 +7132,9 @@
           "lat",
           "lon",
           "completeness_min",
-          "amenities"
+          "amenities",
+          "price_min",
+          "price_max"
         ],
         "title": "SearchOptions",
         "type": "object"
@@ -7657,7 +7673,7 @@
         "type": "object"
       },
       "SlotIn": {
-        "description": "Година показу за Києвом: власник відкриває її, орендар пропонує (FR-APP-4).",
+        "description": "Година показу за Києвом, яку пропонує орендар (FR-APP-4).",
         "properties": {
           "day": {
             "format": "date",
@@ -16426,9 +16442,11 @@
           }
         },
         "summary": "Showings Board"
-      },
-      "post": {
-        "operationId": "add_showing_slot_api_v1_properties__property_id__showings_post",
+      }
+    },
+    "/api/v1/properties/{property_id}/showings/day": {
+      "put": {
+        "operationId": "set_showing_day_api_v1_properties__property_id__showings_day_put",
         "parameters": [
           {
             "in": "path",
@@ -16461,14 +16479,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SlotIn"
+                "$ref": "#/components/schemas/DayIn"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "201": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
@@ -16489,7 +16507,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Add Showing Slot"
+        "summary": "Set Showing Day"
       }
     },
     "/api/v1/properties/{property_id}/showings/group": {
@@ -17176,55 +17194,6 @@
           }
         },
         "summary": "Saved Search Notify"
-      }
-    },
-    "/api/v1/showings/{slot_id}/cancel": {
-      "post": {
-        "operationId": "cancel_showing_slot_api_v1_showings__slot_id__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slot_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Slot Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Cancel Showing Slot"
       }
     },
     "/api/v1/streets": {

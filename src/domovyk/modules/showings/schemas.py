@@ -11,10 +11,18 @@ from domovyk.domain.showings import SlotStatus
 
 
 class SlotIn(BaseModel):
-    """Година показу за Києвом: власник відкриває її, орендар пропонує (FR-APP-4)."""
+    """Година показу за Києвом, яку пропонує орендар (FR-APP-4)."""
 
     day: date
     start: time
+
+
+class DayIn(BaseModel):
+    """Години дня за Києвом: від першого до останнього початку показу. Без годин — день закрито."""
+
+    day: date
+    first: time | None = None
+    last: time | None = None
 
 
 class GroupIn(BaseModel):

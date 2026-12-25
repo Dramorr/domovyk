@@ -17,9 +17,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-PROFILE_VERSION = 5  # 2: «інше» зі своїм варіантом; 3: чотири типи будинку, без «Стін»;
+PROFILE_VERSION = 6  # 2: «інше» зі своїм варіантом; 3: чотири типи будинку, без «Стін»;
 # 4: без року, житлової площі й висоти стелі, ліфт — у «Про будинок», три планування;
-# 5: без поверховості й «Гарячої води»; котел, бойлер і колонка — у «Зручностях»
+# 5: без поверховості й «Гарячої води»; котел, бойлер і колонка — у «Зручностях»;
+# 6: автономія під час блекауту — вільний текст, не входить у заповненість (ADR 0041)
 
 
 # --------------------------------------------------------------- будинок
@@ -75,7 +76,40 @@ def upgrade_details(raw: Mapping[str, object] | None) -> dict[str, object]:
         if "elevator" not in current:
             current.insert(0, "elevator")
         data["building_features"] = current
+    # Блекаут був двома переліками — тепер власник описує своїми словами.
+    old = _blackout_text(data.pop("apartment_backup_power", None), data.pop("blackout_ready", None))
+    if old and not data.get("blackout"):
+        data["blackout"] = old
     return data
+
+
+_LEGACY_BACKUP_POWER = {
+    "power_station": "зарядна станція",
+    "inverter": "інвертор з акумулятором",
+    "generator": "генератор",
+}
+_LEGACY_BLACKOUT_READY = {
+    "elevator": "ліфт",
+    "water": "вода",
+    "heating": "опалення",
+    "internet": "інтернет",
+    "lighting": "світло в під'їзді",
+}
+
+
+def _blackout_text(power: object, ready: object) -> str | None:
+    """Відповіді версії 5 — реченнями: далі це вже текст власника, він його править."""
+    parts = []
+    if isinstance(power, str) and power in _LEGACY_BACKUP_POWER:
+        parts.append(f"У квартирі є {_LEGACY_BACKUP_POWER[power]}.")
+    works = [_LEGACY_BLACKOUT_READY[x] for x in _items(ready) if x in _LEGACY_BLACKOUT_READY]
+    if works:
+        parts.append(f"Без світла в будинку працює: {', '.join(works)}.")
+    return " ".join(parts) or None
+
+
+def _items(value: object) -> list[object]:
+    return list(value) if isinstance(value, list) else []
 
 
 def upgrade_building_type(value: object) -> object:
@@ -168,18 +202,6 @@ class Internet(StrEnum):
     MOBILE = "mobile"
 
 
-class ApartmentBackupPower(StrEnum):
-    """Резервне живлення самої квартири (ЛУН: «резервне живлення квартири»)."""
-
-    NONE = "none"
-    POWER_STATION = "power_station"  # EcoFlow тощо
-    INVERTER = "inverter"  # інвертор з акумулятором, підключений до мережі квартири
-    GENERATOR = "generator"
-
-
-# ---------------------------------------------------------------- правила
-
-
 class PetsPolicy(StrEnum):
     """Детальніше за «так/ні» (як на OLX): власник одразу каже, кого можна."""
 
@@ -245,16 +267,6 @@ class BuildingFeature(StrEnum):
     INTERCOM = "intercom"
 
 
-class BlackoutReady(StrEnum):
-    """Що в будинку працює без світла (ЛУН/OLX «автономність при блекауті»)."""
-
-    ELEVATOR = "elevator"
-    WATER = "water"
-    HEATING = "heating"
-    INTERNET = "internet"
-    LIGHTING = "lighting"  # світло в під'їзді / укритті
-
-
 class Accessibility(StrEnum):
     """Безбар'єрність (DIM.RIA)."""
 
@@ -282,7 +294,6 @@ class Section(StrEnum):
     BUILDING = "building"
     APARTMENT = "apartment"
     UTILITIES = "utilities"
-    BLACKOUT = "blackout"
     EQUIPMENT = "equipment"
     COMFORT = "comfort"
 
@@ -322,9 +333,7 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("meters", Section.UTILITIES, 3, important=True),
     FieldWeight("utilities_winter_uah", Section.UTILITIES, 4, important=True),
     FieldWeight("utilities_summer_uah", Section.UTILITIES, 3, important=True),
-    # блекаут
-    FieldWeight("apartment_backup_power", Section.BLACKOUT, 3, important=True),
-    FieldWeight("blackout_ready", Section.BLACKOUT, 3, important=True),
+    # Автономія під час блекауту не рахується: немає її — власник просто пропускає поле.
     # обладнання
     FieldWeight("furnishing", Section.EQUIPMENT, 3, important=True),
     FieldWeight("stove", Section.EQUIPMENT, 2),  # плита й інтернет — зручності, не комуналка
