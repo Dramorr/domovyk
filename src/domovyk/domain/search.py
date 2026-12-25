@@ -27,7 +27,7 @@ class Amenity(StrEnum):
     DISHWASHER = "dishwasher"
     AIR_CONDITIONER = "air_conditioner"
     INTERNET = "internet"
-    BACKUP_POWER = "backup_power"  # своя автономність квартири
+    BACKUP_POWER = "backup_power"  # власник описав автономію під час блекауту
     SHELTER = "shelter"
     ELEVATOR = "elevator"
     PARKING = "parking"
@@ -56,7 +56,7 @@ AMENITY_CHECKS: dict[Amenity, Callable[[Mapping[str, object]], bool]] = {
     Amenity.DISHWASHER: _has("appliances", "dishwasher"),
     Amenity.AIR_CONDITIONER: _has("comfort", "air_conditioner"),
     Amenity.INTERNET: _not_none("internet"),
-    Amenity.BACKUP_POWER: _not_none("apartment_backup_power"),
+    Amenity.BACKUP_POWER: lambda d: bool(d.get("blackout")),
     Amenity.SHELTER: _not_none("shelter"),
     Amenity.ELEVATOR: _elevator,
     Amenity.PARKING: lambda d: d.get("parking") in ("yard", "underground", "garage"),

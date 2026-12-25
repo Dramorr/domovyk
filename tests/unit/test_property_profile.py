@@ -49,8 +49,7 @@ FULL = PropertyDetails(
     meters=["electricity", "water", "gas"],
     utilities_winter_uah=3200,
     utilities_summer_uah=1100,
-    apartment_backup_power="none",
-    blackout_ready=["water"],
+    blackout="Вода й опалення працюють без світла.",
     furnishing="full",
     appliances=["fridge", "washing_machine"],
     comfort=[],
@@ -95,6 +94,29 @@ def test_important_questions_weigh_more() -> None:
     important = completeness({"heating": "central", "utilities_winter_uah": 3000}, **LEVELS)
     minor = completeness({"windows_view": "yard", "balconies": 1}, **LEVELS)
     assert important.percent > minor.percent
+
+
+def test_blackout_does_not_lower_completeness() -> None:
+    full = FULL.model_dump()
+    full.update(rooms=2, area_total=Decimal(54), floor=3, blackout=None)
+    assert completeness(full, **LEVELS).percent == 100
+    assert PropertyDetails(blackout="  ").blackout is None
+
+
+def test_legacy_blackout_becomes_text() -> None:
+    new = upgrade_details(
+        {"apartment_backup_power": "inverter", "blackout_ready": ["water", "internet"]}
+    )
+    assert new["blackout"] == (
+        "У квартирі є інвертор з акумулятором. Без світла в будинку працює: вода, інтернет."
+    )
+    assert "apartment_backup_power" not in new and "blackout_ready" not in new
+    assert "blackout" not in upgrade_details(
+        {"apartment_backup_power": "none", "blackout_ready": []}
+    )
+    assert upgrade_details({"blackout": "Генератор", "blackout_ready": ["water"]}) == {
+        "blackout": "Генератор"
+    }
 
 
 def test_details_validation() -> None:

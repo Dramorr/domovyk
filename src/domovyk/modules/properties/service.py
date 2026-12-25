@@ -1243,6 +1243,8 @@ def _check_profile(prop: PropertyOut, d: PropertyDetails) -> None:
             raise InvalidInput("Порожній опис", field="description")
         if find_contacts(d.description):
             raise ContactsInText("Контакти в описі", field="description")
+    if d.blackout and find_contacts(d.blackout):
+        raise ContactsInText("Контакти в описі автономії", field="blackout")
     # Свій варіант до «інше» видно в оголошенні — контактів там теж не може бути.
     for key in OTHER_TEXT_FIELDS:
         other = getattr(d, f"{key}_other")

@@ -94,8 +94,9 @@ class SearchService:
     # ------------------------------------------------------------------ пошук
 
     async def options(self, telegram_uid: int, city_code: str | None) -> SearchOptions:
-        await self._users.require_active(telegram_uid)
+        user = await self._users.require_active(telegram_uid)
         city = await self._city(city_code)
+        prices = [x.price_amount for x, _ in await self._found(user, SearchIn(city_code=city))]
         center = next(c for c in await self._properties.cities() if c.code == city)
         return SearchOptions(
             city_code=city,
@@ -104,6 +105,8 @@ class SearchService:
             districts=await self._properties.districts(city),
             completeness_min=self._properties.listing_min_completeness,
             amenities=list(Amenity),
+            price_min=min(prices, default=None),
+            price_max=max(prices, default=None),
         )
 
     async def search(self, telegram_uid: int, data: SearchIn) -> SearchPage:

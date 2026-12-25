@@ -2,7 +2,7 @@ import { cloneElement, createContext, useCallback, useContext, useEffect, useRef
 import { createPortal } from "react-dom";
 
 import { api, ApiFailure } from "./api/client";
-import { t, type TextKey } from "./i18n";
+import { t, tn, type TextKey } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { MascotArt, type Pose } from "./mascot";
 import { getWebApp, nativeBackButton } from "./telegram";
@@ -525,29 +525,6 @@ export function PathSteps({
 
 // ------------------------------------------------------------- дрібні компоненти
 
-/** Розгорнутий чи згорнутий блок — пам'ятаємо в межах сесії, щоб «Назад» не скидав вибір. */
-function readFold(id: string): boolean | null {
-  try {
-    const v = sessionStorage.getItem(`fold:${id}`);
-    return v === null ? null : v === "1";
-  } catch {
-    return null;
-  }
-}
-
-function writeFold(id: string, open: boolean): void {
-  try {
-    sessionStorage.setItem(`fold:${id}`, open ? "1" : "0");
-  } catch {
-    // Немає сховища — просто не пам'ятаємо.
-  }
-}
-
-/**
- * Блок-акордеон: заголовок, вміст — по кліку. Підсумку в заголовку немає: при
- * перемиканні він стрибав. Те, що треба бачити згорнутим, — у `aside` (лічильник).
- * Довідкове ховаємо, а те, що чекає дії людини, лишаємо звичайною карткою.
- */
 /** Розділювач сторінки перед «небезпечними» діями. У темі «Містечко» — силует міста
  *  з однією червоною хаткою (townscape.tsx); у «plain» — тонка лінія (styles.css, оформлення). */
 export function Divider() {
@@ -564,56 +541,6 @@ export function HomeTown() {
     <div className="home-town" aria-hidden="true">
       <Townscape />
     </div>
-  );
-}
-
-export function Fold({
-  id,
-  title,
-  aside,
-  icon,
-  defaultOpen = false,
-  open: forced,
-  onToggle,
-  className,
-  children,
-}: {
-  id: string;
-  title: ReactNode;
-  aside?: ReactNode;
-  icon?: IconName;
-  defaultOpen?: boolean;
-  /** Керований режим: відкритість задає батько (напр. відкрити розділ із помилкою). */
-  open?: boolean;
-  onToggle?: (open: boolean) => void;
-  className?: string;
-  children: ReactNode;
-}) {
-  const [own, setOwn] = useState(() => readFold(id) ?? defaultOpen);
-  const open = forced ?? own;
-  const toggle = () => {
-    writeFold(id, !open);
-    setOwn(!open);
-    onToggle?.(!open);
-  };
-  return (
-    <section className={`card fold${open ? " open" : ""}${className ? ` ${className}` : ""}`}>
-      <button type="button" className="fold-head" aria-expanded={open} onClick={toggle}>
-        {icon && (
-          <span className="fold-icon" aria-hidden>
-            <Icon name={icon} size={20} />
-          </span>
-        )}
-        <span className="fold-title">{title}</span>
-        {aside && <span className="fold-aside">{aside}</span>}
-        <span className="fold-chevron" aria-hidden>
-          <Icon name="chevron" size={20} />
-        </span>
-      </button>
-      <div className="fold-body" {...(open ? {} : { inert: "" })}>
-        <div className="fold-inner">{children}</div>
-      </div>
-    </section>
   );
 }
 
@@ -678,7 +605,7 @@ export function areaText(area: string | number): string {
 }
 
 export function roomsText(rooms: number): string {
-  return rooms === 0 ? t("rooms_studio") : t("rooms_n", { n: String(rooms) });
+  return rooms === 0 ? t("rooms_studio") : tn("rooms", rooms);
 }
 
 export function formatDate(iso: string | null | undefined): string {

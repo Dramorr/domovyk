@@ -1,9 +1,10 @@
 """Публічний інтерфейс модуля showings: календар показів власника (FR-APP-4, ADR 0022, 0040).
 
-Слот — година, на яку власник відкрив запис. Хто на неї записаний і хто пропонує свій час —
-справа заявок (`applications.slot_id`, `proposed_at`): модуль applications блокує слот через
-`lock(tx, …)` або `claim(tx, …)` і сам рахує записи. Чи можна кільком людям одразу — одна
-відповідь на квартиру. Скасування слоту повідомляє заявки через хук — записані обирають інший час.
+Слот — година, на яку власник відкрив запис; на день він задає проміжок годин (ADR 0041).
+Хто на неї записаний і хто пропонує свій час — справа заявок (`applications.slot_id`,
+`proposed_at`): модуль applications блокує слот через `lock(tx, …)` або `claim(tx, …)` і сам
+рахує записи. Чи можна кільком людям одразу — одна відповідь на квартиру. Скасування слоту
+повідомляє заявки через хук — записані обирають інший час.
 """
 
 from __future__ import annotations
@@ -13,18 +14,19 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from domovyk.core.clock import Clock
-from domovyk.core.errors import Conflict, NotFound, PermissionDenied
+from domovyk.core.clock import Clock, to_kyiv
+from domovyk.core.errors import Conflict, InvalidInput
 from domovyk.core.tx import Tx, TxManager
 from domovyk.domain.listings import ListingStatus
-from domovyk.domain.showings import SlotRules, SlotStatus, clean_slot, showing_hours
+from domovyk.domain.showings import SlotRules, SlotStatus, clean_slot, day_slots, showing_hours
 from domovyk.modules.listings.service import ListingsService
 from domovyk.modules.showings.repository import ShowingsRepository
-from domovyk.modules.showings.schemas import CalendarHours, GroupIn, SlotIn, SlotOut
+from domovyk.modules.showings.schemas import CalendarHours, DayIn, GroupIn, SlotIn, SlotOut
 from domovyk.modules.users.service import UsersService
 
 __all__ = [
     "CalendarHours",
+    "DayIn",
     "GroupIn",
     "ShowingsConfig",
     "ShowingsService",
@@ -38,7 +40,6 @@ _SLOT_LISTING = frozenset({ListingStatus.ACTIVE, ListingStatus.PAUSED})
 
 @dataclass(frozen=True)
 class ShowingsConfig:
-    max_open_slots: int = 200  # майбутніх відкритих годин на оголошення
     rules: SlotRules = field(default_factory=SlotRules)
 
 
@@ -66,20 +67,43 @@ class ShowingsService:
 
     # ------------------------------------------------------------- власник
 
-    async def create(self, telegram_uid: int, property_id: uuid.UUID, data: SlotIn) -> SlotOut:
-        """Відкрити годину для запису. Уже відкрита — нічого не змінюється."""
+    async def set_day(self, telegram_uid: int, property_id: uuid.UUID, data: DayIn) -> None:
+        """Години дня: відкрити все від першої до останньої, решту закрити.
+
+        Записані на закриті години отримують сповіщення й обирають інший час.
+        """
         user = await self._users.require_active(telegram_uid)
         state = await self._listings.state(telegram_uid, property_id)  # чужий об'єкт — NotFound
         listing = state.listing
         if listing is None or listing.status not in _SLOT_LISTING:
             raise Conflict("Покази — лише для опублікованого оголошення", reason="no_listing")
         now = self._clock.now()
-        starts = clean_slot(data.day, data.start, now, self._config.rules)
+        starts: list[datetime] = []
+        if data.first is not None and data.last is not None:
+            starts = day_slots(data.day, data.first, data.last, now, self._config.rules)
+        elif data.first is not None or data.last is not None:
+            raise InvalidInput("Потрібні обидві межі", field="first", reason="bad_hour")
+        closed: list[uuid.UUID] = []
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
-            if await repo.count_open(listing.id, now) >= self._config.max_open_slots:
-                raise Conflict("Забагато слотів", reason="too_many")
-            return await repo.open(listing.id, user.id, starts)
+            for slot in await repo.by_listing(listing.id, now):
+                at = to_kyiv(slot.starts_at)
+                if slot.status is not SlotStatus.OPEN or at.date() != data.day:
+                    continue
+                if (
+                    data.first is not None
+                    and data.last is not None
+                    and data.first <= at.time() <= data.last
+                ):
+                    continue
+                locked = await repo.lock(slot.id)
+                if locked is not None and locked.status is SlotStatus.OPEN:
+                    await repo.set_status(slot.id, SlotStatus.CANCELLED)
+                    closed.append(slot.id)
+            await repo.fill(listing.id, user.id, starts)
+        if self._cancelled_hook is not None:
+            for slot_id in closed:
+                await self._cancelled_hook(slot_id)
 
     async def set_group(self, telegram_uid: int, property_id: uuid.UUID, data: GroupIn) -> None:
         """Кілька людей одразу чи по одному. Уже записаних не чіпає."""
@@ -87,22 +111,6 @@ class ShowingsService:
         await self._listings.state(telegram_uid, property_id)  # чужий об'єкт — NotFound
         async with self._tx.begin() as tx:
             await self._repo(tx).set_group(property_id, data.group)
-
-    async def cancel(self, telegram_uid: int, slot_id: uuid.UUID) -> SlotOut:
-        user = await self._users.require_active(telegram_uid)
-        async with self._tx.begin() as tx:
-            repo = self._repo(tx)
-            slot = await repo.lock(slot_id)
-            if slot is None or slot.host_user_id != user.id:
-                raise NotFound("Показ не знайдено")
-            if slot.status is not SlotStatus.OPEN:
-                raise Conflict("Показ уже скасовано", reason="not_open")
-            if slot.starts_at <= self._clock.now():
-                raise PermissionDenied("Показ уже почався", reason="past")
-            await repo.set_status(slot_id, SlotStatus.CANCELLED)
-        if self._cancelled_hook is not None:
-            await self._cancelled_hook(slot_id)
-        return slot.model_copy(update={"status": SlotStatus.CANCELLED})
 
     # ------------------------------------------------- для модуля applications
 

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Property, type PropertyDetails } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { FORM_SECTIONS, PROFILE_KEYS } from "../profileSpec";
+import { FORM_SECTIONS, isCounted, PROFILE_KEYS } from "../profileSpec";
 import { answered, AnswerRow, SectionQuestions, summary, type Values } from "./ProfileQuestions";
 import { numberOrNull, propertyError } from "./Properties";
 import { Field, areaText, errorCode, errorField, errorText, formatAddress, roomsText, Screen, Sheet, SheetHead } from "../ui";
@@ -167,9 +167,10 @@ function ProfileForm({ p, onSaved }: { p: Property; onSaved: (p: Property) => vo
   const sections = [...FORM_SECTIONS].sort((a, b) => Number(b.key === FIRST) - Number(a.key === FIRST));
   const counted = sections.map((s) => {
     const base = s.key === FIRST ? flatRows.filter((r) => !r.optional) : [];
-    const lack = s.fields.filter((f) => !answered(values[f.key])).length + base.filter((r) => !r.text).length;
+    const fields = s.fields.filter(isCounted);
+    const lack = fields.filter((f) => !answered(values[f.key])).length + base.filter((r) => !r.text).length;
     const brief = [...(s.key === FIRST ? flatRows.filter((r) => !r.optional).map((r) => r.short ?? r.text) : []), ...s.fields.map((f) => summary(f, values))];
-    return { s, lack, total: s.fields.length + base.length, brief: brief.filter(Boolean).join(", ") };
+    return { s, lack, total: fields.length + base.length, brief: brief.filter(Boolean).join(", ") };
   });
   const total = counted.reduce((n, x) => n + x.total, 0);
   const done = total - counted.reduce((n, x) => n + x.lack, 0);

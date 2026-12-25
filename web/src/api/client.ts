@@ -407,9 +407,8 @@ export const api = {
   // Покази (M6.5, FR-APP-4, 5)
   showingsBoard: (propertyId: string) =>
     request<ShowingsBoard>("GET", `/api/v1/properties/${encodeURIComponent(propertyId)}/showings`),
-  addSlot: (propertyId: string, body: S["SlotIn"]) =>
-    request<ShowingsBoard>("POST", `/api/v1/properties/${encodeURIComponent(propertyId)}/showings`, body),
-  cancelSlot: (slotId: string) => request<void>("POST", `/api/v1/showings/${encodeURIComponent(slotId)}/cancel`),
+  setShowingDay: (propertyId: string, body: S["DayIn"]) =>
+    request<ShowingsBoard>("PUT", `/api/v1/properties/${encodeURIComponent(propertyId)}/showings/day`, body),
   setGroupShowings: (propertyId: string, group: boolean) =>
     request<ShowingsBoard>("PUT", `/api/v1/properties/${encodeURIComponent(propertyId)}/showings/group`, { group }),
   showingCalendar: (id: string) => request<ShowingCalendar>("GET", `${a(id)}/calendar`),

@@ -509,7 +509,7 @@ export function App() {
       break;
     case "rent-offer":
       screen = (
-        <RentTerms key={route.id} id={route.id} webApp={webApp} onBack={back} onProfile={() => push({ name: "profile-form", id: route.id })} />
+        <RentTerms key={route.id} id={route.id} onBack={back} />
       );
       break;
     case "lease-propose":

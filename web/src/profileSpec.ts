@@ -8,7 +8,8 @@ export type FieldSpec =
   | { key: string; kind: "bool" }
   | ({ key: string; kind: "int"; min: number; max: number } & NumberExtras)
   | ({ key: string; kind: "decimal"; min: number; max: number } & NumberExtras)
-  | { key: string; kind: "text"; max: number };
+  /** optional — можна пропустити: не входить у «скільки відповідей» (як на бекенді). */
+  | { key: string; kind: "text"; max: number; optional?: boolean };
 
 /** Для чисел: group — сусідні поля з однією групою питаємо на одному кроці (площі, комуналка);
  *  unit — ключ одиниці в uk.json, показується в полі й у відповіді (м², ₴/міс);
@@ -49,10 +50,7 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
   },
   {
     key: "blackout",
-    fields: [
-      { key: "apartment_backup_power", kind: "choice", options: ["none", "power_station", "inverter", "generator"] },
-      { key: "blackout_ready", kind: "multi", options: ["elevator", "water", "heating", "internet", "lighting"] },
-    ],
+    fields: [{ key: "blackout", kind: "text", max: 1000, optional: true }],
   },
   {
     key: "building",
@@ -142,6 +140,9 @@ export const OTHER_MAX = 80;
 
 /** Поле з варіантом «інше» має ще й текст `<поле>_other` — свій варіант. */
 export const hasOther = (spec: FieldSpec): boolean => spec.kind === "choice" && spec.options.includes("other");
+
+/** Питання, яке рахуємо в «заповнено». */
+export const isCounted = (spec: FieldSpec): boolean => !(spec.kind === "text" && spec.optional);
 
 /** Усі ключі анкети, разом зі «своїми варіантами» — щоб помічати незбережені зміни. */
 export const PROFILE_KEYS: string[] = FORM_SECTIONS.flatMap((s) =>

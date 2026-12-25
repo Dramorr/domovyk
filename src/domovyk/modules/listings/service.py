@@ -510,7 +510,9 @@ class ListingsService:
         found: list[tuple[RiskSignal, dict[str, Any]]] = []
         async with self._tx.begin() as tx:
             stems = await self._moderation.risk_words(tx)
-        words = find_risk_words(prop.details.description or "", stems)
+        words = find_risk_words(
+            f"{prop.details.description or ''}\n{prop.details.blackout or ''}", stems
+        )
         if words:
             found.append((RiskSignal.COMMISSION_KEYWORDS, {"words": words}))
         twins = await self._properties.photo_twins(prop.id)

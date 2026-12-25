@@ -9,6 +9,7 @@ import {
   type Lease,
   type LeaseSummary,
   type Listing,
+  type ListingState,
   type Photo,
   type Property,
   type PropertyOverview,
@@ -27,6 +28,7 @@ import {
   paymentsLine,
   Rows,
   Ring, SectionRow,
+  StateLine,
 } from "../sections";
 import { confirm, type WebApp } from "../telegram";
 import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
@@ -35,6 +37,7 @@ import { LeaseBody, type LeaseNav } from "./LeaseCard";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
 import { PhotoSheet, PhotoSlider } from "./Photos";
 import { OwnershipSheet } from "./Properties";
+import { listingError } from "./RentTerms";
 import { ShowingsBlock } from "./Showings";
 
 type Nav = {
@@ -47,19 +50,34 @@ type Nav = {
   onHistory: () => void;
 };
 
-/** Стан оголошення під «Умовами оренди» (ADR 0039). Чого бракує для публікації, каже сама сторінка. */
-function termsLine(listing: Listing | null, offer: RentOffer | null | undefined, canPublish: boolean): Line | null {
-  if (listing?.on_hold) return { text: t("row_lst_held") };
-  switch (listing?.status) {
-    case "active":
-      return { text: t("row_lst_active", { date: dayMonth(listing.published_at ?? listing.created_at) }) };
-    case "paused":
-      return { text: t("home_st_paused") };
-    case "blocked":
-      return { text: t("home_st_blocked"), tone: "bad" };
-  }
-  if (offer === undefined) return null;
-  return offer ? { text: t("row_lst_none"), tone: canPublish ? "action" : "quiet" } : { text: t("row_ro_none"), tone: "action" };
+/** Стан оголошення й одна дія поруч (ADR 0041). Чого бракує для публікації, кажуть рядки нижче. */
+function ListingStatus({ listing, canPublish, busy, onPause, onPublish }: { listing: Listing | null; canPublish: boolean; busy: boolean; onPause: () => void; onPublish: () => void }) {
+  if (listing?.status === "blocked")
+    return (
+      <StateLine text={t("home_st_blocked")} tone="bad">
+        {listing.block_reason
+          ? t("lst_blocked_reason", { reason: listing.block_reason })
+          : t("lst_closed_blocked", { date: formatDate(listing.closed_at) })}
+      </StateLine>
+    );
+  const active = listing?.status === "active";
+  const paused = listing?.status === "paused";
+  return (
+    <div className="lst-state">
+      <StateLine text={t(active ? "lst_st_active" : paused ? "lst_st_paused" : "lst_st_none")} tone={active ? "good" : "quiet"} />
+      {active ? (
+        <button type="button" className="button secondary" disabled={busy} onClick={onPause}>
+          {t("lst_pause")}
+        </button>
+      ) : (
+        canPublish && (
+          <button type="button" className="button" disabled={busy} onClick={onPublish}>
+            {t(paused ? "lst_resume" : "lst_publish")}
+          </button>
+        )
+      )}
+    </div>
+  );
 }
 
 /** Є нові заявки — рядок каже строк відповіді; скільки їх, написано праворуч. */
@@ -89,7 +107,7 @@ export function PropertyCard({
   const [ov, setOv] = useState<PropertyOverview | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
   const [photos, setPhotos] = useState<Photo[] | null>(null);
-  const [listing, setListing] = useState<Listing | null>(null);
+  const [market, setMarket] = useState<ListingState | null>(null);
   const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -109,7 +127,7 @@ export function PropertyCard({
         setOv(o);
       })
       .catch(fail);
-    api.listing(id).then((s) => setListing(s.listing ?? null)).catch(fail);
+    api.listing(id).then(setMarket).catch(fail);
     api.rentOffer(id).then(setOffer).catch(fail);
   }, [id]);
 
@@ -147,6 +165,7 @@ export function PropertyCard({
   const missing = prop.completeness ? prop.completeness.total - prop.completeness.answered : 0;
   const filled = prop.completeness?.percent ?? 100;
   const tenant = lease?.members.find((m) => m.role === "responsible");
+  const listing = market?.listing ?? null;
   const listed = listing && ["active", "paused"].includes(listing.status) ? listing : null;
 
   // «Запросити»: орендаря знайдено поза Домовиком — посилання на квартиру з її умовами (ADR 0027).
@@ -172,6 +191,24 @@ export function PropertyCard({
     }
   }
 
+  /** Пауза, публікація, зняття: стан на сторінці міняється одразу. */
+  const setStatus = (action: () => Promise<ListingState>) => {
+    setBusy(true);
+    action()
+      .then((s) => {
+        setMarket(s);
+        reload();
+      })
+      .catch((e: unknown) => toast(listingError(e)))
+      .finally(() => setBusy(false));
+  };
+  async function publish() {
+    if (listing?.status === "paused") return api.publishListing(id);
+    // Оголошення бере свіжі умови квартири перед кожною новою публікацією.
+    await api.saveListing(id);
+    return api.publishListing(id);
+  }
+
   type Item = { icon: IconName; label: string; danger?: boolean; go: () => void };
   const items: Item[] = [
     ...(stage === "renting" ? [{ icon: "userPlus" as const, label: t("row_invite"), go: inviteNeeds ?? (() => void share()) }] : []),
@@ -185,6 +222,16 @@ export function PropertyCard({
         ]
       : []),
     ...(ov.has_history ? [{ icon: "key" as const, label: t("prp_history_title"), go: nav.onHistory }] : []),
+    ...(free && listed
+      ? [
+          {
+            icon: "close" as const,
+            label: t("lst_close"),
+            danger: true,
+            go: () => void confirm(webApp, t("lst_close_confirm")).then((ok) => ok && setStatus(() => api.closeListing(id))),
+          },
+        ]
+      : []),
     ...(free ? [{ icon: "trash" as const, label: t("prp_delete"), danger: true, go: () => void remove() }] : []),
   ];
 
@@ -232,14 +279,20 @@ export function PropertyCard({
         <SectionRow
           icon="wallet"
           label={t("ro_title")}
-          line={termsLine(listing, offer, verified && !!prop.completeness?.publishable)}
+          line={offer === null ? { text: t("row_ro_none"), tone: "action" } : null}
           onClick={nav.onTerms}
         />
       )}
       <SectionRow
         icon={<Ring percent={filled} />}
         label={t("pf_title")}
-        line={missing > 0 ? { text: t("pf_completeness", { percent: String(filled) }), tone: free && !prop.completeness?.publishable ? "action" : "quiet" } : null}
+        line={
+          free && prop.completeness && !prop.completeness.publishable
+            ? { text: t("row_lst_profile", { min: String(prop.completeness.publish_min) }), tone: "action" }
+            : missing > 0
+              ? { text: t("pf_completeness", { percent: String(filled) }) }
+              : null
+        }
         onClick={nav.onProfile}
       />
       {/* Підтверджено — розділу немає, лишається галочка біля адреси. */}
@@ -304,6 +357,15 @@ export function PropertyCard({
       )}
       {/* Оформлюємо — ціна на аркуші договору. */}
       {!(signing && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
+      {free && market && !listing?.on_hold && (
+        <ListingStatus
+          listing={listing}
+          canPublish={market.readiness.ready}
+          busy={busy}
+          onPause={() => setStatus(() => api.pauseListing(id))}
+          onPublish={() => setStatus(publish)}
+        />
+      )}
       {error && <p className="error">{error}</p>}
 
       {signing && lease ? (

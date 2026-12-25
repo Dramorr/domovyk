@@ -2,14 +2,15 @@
 // над заявками; погоджений орендар займає вільну або пропонує свою. Після показу обидва кажуть,
 // чи він відбувся. Нагадування за 2 години й питання «як пройшло» приходять у бот.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { api, type ApplicationCard, type ShowingAnswer, type ShowingCalendar, type ShowingsBoard } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { DualSlider, Slider } from "../range";
 import { confirm, type WebApp } from "../telegram";
 import { errorReason, errorText, Sheet, SheetHead, toast } from "../ui";
-import { canPick, DayGrid, type DayMark, dayOf, dayText, formatSlot, HourGrid, hourOf } from "./ShowingDays";
+import { canPick, DayGrid, type DayMark, dayOf, dayTitle, formatSlot, hourOf } from "./ShowingDays";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
@@ -18,7 +19,6 @@ const ANSWERS: ShowingAnswer[] = ["done", "no_show", "moved"];
 const ERRORS: Record<string, TextKey> = {
   too_soon: "sh_err_too_soon",
   too_far: "sh_err_too_far",
-  too_many: "sh_err_too_many",
   full: "sh_err_full",
   proposal_changed: "sh_err_changed",
   past: "sh_err_started",
@@ -36,10 +36,19 @@ function markDays(items: { starts_at: string; mark: DayMark }[]): Map<string, Da
   return days;
 }
 
-/** Години дня: з календаря й ті, що вже відкриті поза його сіткою. */
-function dayHours(hours: string[], day: string, slots: { starts_at: string }[]): string[] {
-  const own = slots.filter((s) => dayOf(s.starts_at) === day).map((s) => hourOf(s.starts_at));
-  return [...new Set([...hours, ...own])].sort();
+const DAY_FROM = "10:00";
+const DAY_TO = "18:00";
+
+/** Де стоїть година на повзунку: вона сама або найближча пізніша. */
+function indexOf(hours: string[], hour: string): number {
+  const i = hours.findIndex((h) => h >= hour);
+  return i < 0 ? hours.length - 1 : i;
+}
+
+/** Межі дня: від першої відкритої години до останньої; ще нічого не відкрито — 10:00–18:00. */
+function dayRange(hours: string[], slots: { starts_at: string }[]): [number, number] {
+  const open = slots.map((s) => hourOf(s.starts_at)).sort();
+  return [indexOf(hours, open[0] ?? DAY_FROM), indexOf(hours, open[open.length - 1] ?? DAY_TO)];
 }
 
 // ---------------------------------------------------------------- власник: календар
@@ -134,46 +143,26 @@ function LandlordDay({
   onApplication: (id: string) => void;
   onClose: () => void;
 }) {
-  // Тап видно одразу, а запити йдуть по черзі: години часто відкривають кілька поспіль.
-  const [pending, setPending] = useState<Record<string, boolean>>({});
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const [busy, setBusy] = useState(false);
-
   const slots = board.slots.filter((s) => dayOf(s.starts_at) === day);
   const proposals = board.proposals.filter((p) => dayOf(p.starts_at) === day);
-  const at = (hour: string) => slots.find((s) => hourOf(s.starts_at) === hour);
+  const hours = board.hours.filter((h) => canPick(board, day, h));
+  const [range, setRange] = useState(() => dayRange(hours, slots));
+  const [busy, setBusy] = useState(false);
 
-  function toggle(hour: string, open: boolean, slotId?: string) {
-    setPending((p) => ({ ...p, [hour]: open }));
-    queue.current = queue.current.then(async () => {
-      try {
-        if (open) onBoard(await api.addSlot(propertyId, { day, start: hour }));
-        else if (slotId) {
-          await api.cancelSlot(slotId);
-          await onReload();
-        }
-      } catch (e) {
-        toast(slotError(e));
-        await onReload();
-      }
-      setPending((p) => {
-        const rest = { ...p };
-        delete rest[hour];
-        return rest;
-      });
-    });
-  }
-
-  async function tap(hour: string) {
-    const slot = at(hour);
-    if (!slot) return toggle(hour, true);
-    if (slot.booked.length > 0) {
-      if (!(await confirm(webApp, t("sh_cancel_slot_confirm")))) return;
-      toggle(hour, false, slot.id);
-      void queue.current.then(onPeople);
-      return;
+  async function save(close: () => void, first: string | null, last: string | null) {
+    // Час показу могли відкрити й поза сіткою — межі порівнюємо як текст «18:00».
+    const lost = slots.some((s) => s.booked.length > 0 && (!first || !last || hourOf(s.starts_at) < first || hourOf(s.starts_at) > last));
+    if (lost && !(await confirm(webApp, t("sh_close_confirm")))) return;
+    setBusy(true);
+    try {
+      onBoard(await api.setShowingDay(propertyId, { day, first, last }));
+      if (lost) onPeople();
+      close();
+    } catch (e) {
+      toast(slotError(e));
+      await onReload();
+      setBusy(false);
     }
-    toggle(hour, false, slot.id);
   }
 
   async function answer(id: string, startsAt: string, accept: boolean) {
@@ -189,10 +178,10 @@ function LandlordDay({
   }
 
   return (
-    <Sheet label={dayText(day)} onClose={onClose}>
+    <Sheet label={dayTitle(day)} onClose={onClose}>
       {(close) => (
         <>
-          <SheetHead title={dayText(day)} onClose={close} />
+          <SheetHead title={dayTitle(day)} onClose={close} />
           {proposals.map((p) => (
             <div key={p.application_id} className="cal-offer">
               <PersonRow hour={hourOf(p.starts_at)} name={p.display_name} note={t("sh_proposes")} onClick={() => onApplication(p.application_id)} />
@@ -204,26 +193,29 @@ function LandlordDay({
               <PersonRow key={b.application_id} hour={hourOf(s.starts_at)} name={b.display_name} onClick={() => onApplication(b.application_id)} />
             )),
           )}
-          <p className="hint small cal-hint">{t("sh_day_hint")}</p>
-          <HourGrid>
-            {dayHours(board.hours, day, slots).map((hour) => {
-              const slot = at(hour);
-              const waiting = pending[hour];
-              const open = waiting ?? !!slot;
-              return (
-                <button
-                  key={hour}
-                  type="button"
-                  className={`hour${open ? " on" : ""}${slot?.booked.length ? " busy" : ""}${proposals.some((p) => hourOf(p.starts_at) === hour) ? " offer" : ""}`}
-                  aria-pressed={open}
-                  disabled={waiting !== undefined || (!slot && !canPick(board, day, hour))}
-                  onClick={() => void tap(hour)}
-                >
-                  {hour}
-                </button>
-              );
-            })}
-          </HourGrid>
+          {hours.length > 0 && (
+            <>
+              <h3 className="hour-title range-title">
+                {t("sh_hours")}
+                <output>
+                  {hours[range[0]]} – {hours[range[1]]}
+                </output>
+              </h3>
+              <DualSlider min={0} max={hours.length - 1} value={range} labels={[t("sh_first"), t("sh_last")]} text={(i) => hours[i] ?? ""} onChange={setRange} />
+            </>
+          )}
+          <div className="buttons">
+            {slots.length > 0 && (
+              <button type="button" className="button danger" disabled={busy} onClick={() => void save(close, null, null)}>
+                {t("sh_close_day")}
+              </button>
+            )}
+            {hours.length > 0 && (
+              <button type="button" className="button" disabled={busy} onClick={() => void save(close, hours[range[0]] ?? null, hours[range[1]] ?? null)}>
+                {t("save")}
+              </button>
+            )}
+          </div>
         </>
       )}
     </Sheet>
@@ -420,58 +412,72 @@ function TenantDay({
   onDone: () => void;
   onClose: () => void;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const slots = data.slots.filter((s) => dayOf(s.starts_at) === day);
   const at = (hour: string | null) => slots.find((s) => hourOf(s.starts_at) === hour);
-  const hours = dayHours(data.hours, day, slots);
-  const free = hours.filter((h) => at(h)?.free || at(h)?.mine);
-  const rest = hours.filter((h) => !free.includes(h));
-  const slot = at(picked);
+  const free = slots.filter((s) => s.free && !s.mine).map((s) => hourOf(s.starts_at));
+  const hours = data.hours.filter((h) => canPick(data, day, h));
   const asked = card.proposed_at && dayOf(card.proposed_at) === day ? hourOf(card.proposed_at) : null;
-
-  const chip = (hour: string) => (
-    <button
-      key={hour}
-      type="button"
-      className={`hour${picked === hour ? " on" : ""}${asked === hour ? " asked" : ""}`}
-      aria-pressed={picked === hour}
-      // Зайнята година, власний запис чи надто близький час.
-      disabled={(at(hour) && (at(hour)?.mine || !at(hour)?.free)) || (!at(hour) && !canPick(data, day, hour))}
-      onClick={() => setPicked(hour)}
-    >
-      {hour}
-    </button>
-  );
+  const start = hours[indexOf(hours, asked ?? DAY_TO)] ?? null;
+  // Вільних годин немає — одразу повзунок зі своїм часом.
+  const [other, setOther] = useState(free.length === 0);
+  const [picked, setPicked] = useState<string | null>(free.length === 0 ? start : null);
+  const [busy, setBusy] = useState(false);
+  const slot = at(picked);
+  const taken = !!slot && (slot.mine || !slot.free);
 
   return (
-    <Sheet label={dayText(day)} onClose={onClose}>
+    <Sheet label={dayTitle(day)} onClose={onClose}>
       {(close) => (
         <>
-          <SheetHead title={dayText(day)} onClose={close} />
+          <SheetHead title={dayTitle(day)} onClose={close} />
           {free.length > 0 && (
             <>
               <h3 className="hour-title">{t("sh_free")}</h3>
-              <HourGrid>{free.map(chip)}</HourGrid>
+              <div className="hour-grid">
+                {free.map((hour) => (
+                  <button key={hour} type="button" className={`hour${picked === hour ? " on" : ""}`} aria-pressed={picked === hour} onClick={() => setPicked(hour)}>
+                    {hour}
+                  </button>
+                ))}
+              </div>
             </>
           )}
-          <h3 className="hour-title">{t("sh_other")}</h3>
-          <HourGrid>{rest.map(chip)}</HourGrid>
+          {hours.length > 0 &&
+            (other ? (
+              <>
+                <h3 className="hour-title range-title">
+                  {t("sh_other")}
+                  <output>{picked ?? start}</output>
+                </h3>
+                <Slider min={0} max={hours.length - 1} value={indexOf(hours, picked ?? start ?? "")} label={t("sh_other")} text={(i) => hours[i] ?? ""} onChange={(i) => setPicked(hours[i] ?? null)} />
+              </>
+            ) : (
+              <button
+                type="button"
+                className="link hour-other"
+                onClick={() => {
+                  setOther(true);
+                  setPicked(start);
+                }}
+              >
+                {t("sh_other")}
+              </button>
+            ))}
           <button
             type="button"
             className="button"
-            disabled={!picked || busy}
+            disabled={!picked || taken || busy}
             onClick={async () => {
               if (!picked) return;
               setBusy(true);
               const ok = await run(() => (slot ? api.bookShowing(card.id, slot.id) : api.proposeShowing(card.id, { day, start: picked })));
               setBusy(false);
-              if (!ok) return setPicked(null);
+              if (!ok) return;
               close();
               onDone();
             }}
           >
-            {!picked ? t("sh_choose") : k(slot ? "sh_book" : "sh_propose", { time: picked })}
+            {!picked ? t("sh_choose") : taken ? t(slot?.mine ? "sh_yours" : "sh_taken") : k(slot ? "sh_book" : "sh_propose", { time: picked })}
           </button>
         </>
       )}

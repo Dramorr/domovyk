@@ -34,6 +34,10 @@ class FakeShowingsRepository:
         self.db.slots[slot.id] = slot
         return slot
 
+    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> None:
+        for at in starts:
+            await self.open(listing_id, host_id, at)
+
     async def get(self, slot_id: uuid.UUID) -> SlotOut | None:
         return self.db.slots.get(slot_id)
 
@@ -47,11 +51,6 @@ class FakeShowingsRepository:
         out = [s for s in self.db.slots.values() if s.listing_id == listing_id]
         out = [s for s in out if s.starts_at > after]
         return sorted(out, key=lambda s: s.starts_at)
-
-    async def count_open(self, listing_id: uuid.UUID, after: datetime) -> int:
-        return sum(
-            1 for s in await self.by_listing(listing_id, after) if s.status is SlotStatus.OPEN
-        )
 
     async def set_status(self, slot_id: uuid.UUID, status: SlotStatus) -> None:
         self.db.slots[slot_id] = self.db.slots[slot_id].model_copy(update={"status": status})

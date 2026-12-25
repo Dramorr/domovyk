@@ -22,7 +22,7 @@ from domovyk.modules.applications.schemas import (
     ShowingIn,
 )
 from domovyk.modules.listings.schemas import ListingIn
-from domovyk.modules.showings.schemas import GroupIn, SlotIn
+from domovyk.modules.showings.schemas import DayIn, GroupIn, SlotIn
 from tests.integration.test_leases_db import OWNER, ROOMMATE, TENANT, _setup
 from tests.unit.test_property_profile import FULL
 
@@ -49,8 +49,8 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     board = await s.applications.board(OWNER, pid)
     assert board.can_add and board.slots == []
     # Подвійний тап: година відкривається один раз (uq_open_slot_time).
-    hour = SlotIn(day=DAY, start=time(11, 0))
-    await asyncio.gather(*(s.showings.create(OWNER, pid, hour) for _ in range(3)))
+    hour = DayIn(day=DAY, first=time(11, 0), last=time(11, 0))
+    await asyncio.gather(*(s.showings.set_day(OWNER, pid, hour) for _ in range(3)))
     assert len((await s.applications.board(OWNER, pid)).slots) == 1
     slot = (await s.applications.board(OWNER, pid)).slots[0].id
 
@@ -91,8 +91,13 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
         OWNER, loser, ProposalAnswerIn(starts_at=offered.proposed_at)
     )
     assert taken.status is ApplicationStatus.SHOWING_SCHEDULED and taken.showing is not None
-    await s.showings.cancel(OWNER, taken.showing.slot_id)
-    await s.showings.create(OWNER, pid, SlotIn(day=DAY, start=time(18, 0)))
+    # Вужчий проміжок закриває 18:00 із записом, ширший — відкриває її знову, 11:00 ціла.
+    await s.showings.set_day(OWNER, pid, hour)
+    assert (await s.applications.card(loser_tg, loser)).showing is None
+    wide = DayIn(day=DAY, first=time(11, 0), last=time(18, 0))
+    await s.showings.set_day(OWNER, pid, wide)
+    slots = (await s.applications.board(OWNER, pid)).slots
+    assert len(slots) == 15 and slots[0].id == slot and len(slots[0].booked) == 1
 
     # Кілька людей одразу: на зайняту годину записується й другий.
     await s.showings.set_group(OWNER, pid, GroupIn(group=True))

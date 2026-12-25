@@ -1,7 +1,7 @@
 // Анкета об'єкта коротко, як її бачать орендарі в оголошенні (SRC-CARD). Опис і правила
 // проживання сторінка показує окремо, вище.
 //
-// Розділ — підпис і рядки без чипів (ADR 0036). Самопояснювальне (техніка, зручності, так/ні) —
+// Кожен розділ анкети — окремий розділ сторінки (ADR 0041), рядки без чипів (ADR 0036). Самопояснювальне (техніка, зручності, так/ні) —
 // перелік з іконками у дві колонки; решта — рядок «назва … відповідь»; група чисел — один рядок.
 
 import { t, type TextKey } from "../i18n";
@@ -22,7 +22,7 @@ const SELF_EXPLAINING = new Set(["appliances", "comfort", "building_features", "
 /** Вибір, де відповідь зрозуміла без назви поля («євроремонт», «роздільні кімнати»). */
 const SELF_CHOICE = new Set(["repair", "layout", "building_type"]);
 
-type Tag = { key: string; icon?: [string, string]; label?: string; value: string };
+type Tag = { key: string; icon?: [string, string]; label?: string; value: string | string[] };
 
 function num(spec: FieldSpec, value: unknown): string {
   return spec.kind === "decimal" || unitOf(spec)
@@ -44,7 +44,7 @@ export function answerText(spec: FieldSpec, value: unknown, details: Record<stri
     case "bool":
       return value ? t("pf_yes") : t("pf_no");
     case "text":
-      return null; // опис показуємо окремо
+      return null; // свій текст показуємо абзацом
     case "decimal":
     case "int": {
       const unit = unitOf(spec);
@@ -59,7 +59,7 @@ function sectionTags(fields: FieldSpec[], d: Record<string, unknown>): Tag[] {
   for (const f of fields) {
     const value = d[f.key];
     if (value === null || value === undefined || grouped.has(f.key)) continue;
-    // Група чисел (комуналка влітку/взимку) — один чип: «Комуналка · влітку 1 200 · взимку 3 500 ₴/міс».
+    // Група чисел (комуналка) — одна назва, а літо й зима — кожне своїм рядком.
     if ((f.kind === "int" || f.kind === "decimal") && f.group && GROUP_TITLE[f.group]) {
       const members = fields.filter(
         (g): g is Extract<FieldSpec, { kind: "int" | "decimal" }> =>
@@ -67,10 +67,11 @@ function sectionTags(fields: FieldSpec[], d: Record<string, unknown>): Tag[] {
       );
       members.forEach((g) => grouped.add(g.key));
       const unit = unitOf(f);
-      const parts = members.map((g) => `${g.short ? k(g.short).toLowerCase() + " " : ""}${num(g, d[g.key])}`);
-      const last = parts.pop() ?? "";
-      const tail = unit ? withUnit(last, unit) : last;
-      tags.push({ key: f.key, label: k(`pf_digest_${f.group}`), value: [...parts, tail].join(" · ") });
+      const lines = members.map((g) => {
+        const text = `${g.short ? k(g.short).toLowerCase() + " " : ""}${num(g, d[g.key])}`;
+        return unit ? withUnit(text, unit) : text;
+      });
+      tags.push({ key: f.key, label: k(`pf_digest_${f.group}`), value: lines });
       continue;
     }
     if (f.kind === "multi" && SELF_EXPLAINING.has(f.key)) {
@@ -93,21 +94,22 @@ function sectionTags(fields: FieldSpec[], d: Record<string, unknown>): Tag[] {
   return tags;
 }
 
-/** Скільки розділів анкети мають що показати (0 — анкета порожня). */
-export function digestSections(details: Record<string, unknown>) {
-  return FORM_SECTIONS.map((s) => ({ key: s.key, tags: sectionTags(s.fields, details) })).filter((s) => s.tags.length > 0);
-}
+/** Автономія під час блекауту: власник описав своїми словами; порожньо — розділу немає. */
+const TEXT_SECTIONS = new Set(["blackout"]);
 
 export function ProfileDigest({ details }: { details: Record<string, unknown> }) {
-  const sections = digestSections(details);
   return (
-    <div className="pd">
-      {sections.map((s) => {
-        const named = s.tags.filter((x) => x.label);
-        const plain = s.tags.filter((x) => !x.label);
+    <>
+      {FORM_SECTIONS.map((s) => {
+        const tags = sectionTags(s.fields, details);
+        const text = TEXT_SECTIONS.has(s.key) ? details[s.key] : null;
+        if (tags.length === 0 && !text) return null;
+        const named = tags.filter((x) => x.label);
+        const plain = tags.filter((x) => !x.label);
         return (
-          <div key={s.key} className="pd-section">
-            <h3 className="pd-title">{k(`pf_section_${s.key}`)}</h3>
+          <section key={s.key} className="card">
+            <h2>{k(`pf_section_${s.key}`)}</h2>
+            {typeof text === "string" && <p className="about open">{text}</p>}
             {plain.length > 0 && (
               <ul className="pd-list">
                 {plain.map((tag) => (
@@ -123,14 +125,14 @@ export function ProfileDigest({ details }: { details: Record<string, unknown> })
                 {named.map((tag) => (
                   <div key={tag.key}>
                     <dt>{tag.label}</dt>
-                    <dd>{tag.value}</dd>
+                    <dd>{Array.isArray(tag.value) ? tag.value.map((line) => <span key={line}>{line}</span>) : tag.value}</dd>
                   </div>
                 ))}
               </dl>
             )}
-          </div>
+          </section>
         );
       })}
-    </div>
+    </>
   );
 }

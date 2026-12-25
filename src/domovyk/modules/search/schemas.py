@@ -42,6 +42,8 @@ class SearchOptions(BaseModel):
     lon: float | None
     completeness_min: int  # мінімум для публікації: повзунок від нього (FR-SRC-6)
     amenities: list[Amenity]
+    price_min: int | None  # найменша й найбільша ціна в місті: краї повзунка ціни
+    price_max: int | None
 
 
 class ListingSummary(BaseModel):

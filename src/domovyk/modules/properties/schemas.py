@@ -17,10 +17,8 @@ from domovyk.domain.properties import (
 )
 from domovyk.domain.property_profile import (
     Accessibility,
-    ApartmentBackupPower,
     Appliance,
     BathroomType,
-    BlackoutReady,
     BuildingFeature,
     BuildingType,
     ChildrenPolicy,
@@ -154,21 +152,23 @@ class PropertyDetails(PropertyRules):
     meters: list[Meter] | None = None
     utilities_winter_uah: int | None = Field(default=None, ge=0, le=100_000)
     utilities_summer_uah: int | None = Field(default=None, ge=0, le=100_000)
-    # блекаут
-    apartment_backup_power: ApartmentBackupPower | None = None
-    blackout_ready: list[BlackoutReady] | None = None
+    # автономія під час блекауту — своїми словами (ADR 0041)
+    blackout: str | None = Field(default=None, max_length=1000)
     # обладнання
     furnishing: Furnishing | None = None
     appliances: list[Appliance] | None = None
     comfort: list[Comfort] | None = None
     accessibility: list[Accessibility] | None = None
 
-    @field_validator(
-        "building_features", "meters", "blackout_ready", "appliances", "comfort", "accessibility"
-    )
+    @field_validator("building_features", "meters", "appliances", "comfort", "accessibility")
     @classmethod
     def _unique(cls, value: list[str] | None) -> list[str] | None:
         return list(dict.fromkeys(value)) if value is not None else None
+
+    @field_validator("blackout")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
 
     @field_validator("area_kitchen")
     @classmethod

@@ -1,6 +1,6 @@
 """Доменні правила показів (FR-APP-4, FR-APP-5). Чиста логіка без I/O.
 
-Власник відкриває години для показів. Схвалений орендар записується на вільну або пропонує
+Власник відкриває проміжок годин на день. Схвалений орендар записується на вільну або пропонує
 свою. Тривалості немає: важить лише початок. Після показу обидві сторони кажуть, чи він відбувся.
 """
 
@@ -32,14 +32,30 @@ class SlotRules:
     min_lead_minutes: int = 60  # не раніше, ніж за годину від «зараз»
     horizon_days: int = 60  # не далі, ніж на два місяці вперед
     step_minutes: int = 30
-    first: time = time(8, 0)
-    last: time = time(21, 0)
 
 
 def showing_hours(rules: SlotRules) -> list[time]:
-    """Години дня, які показує календар: від першої до останньої з кроком."""
-    first, last = (t.hour * 60 + t.minute for t in (rules.first, rules.last))
-    return [time(m // 60, m % 60) for m in range(first, last + 1, rules.step_minutes)]
+    """Уся доба з кроком: власник сам обирає, з котрої й до котрої."""
+    return [time(m // 60, m % 60) for m in range(0, 24 * 60, rules.step_minutes)]
+
+
+def day_slots(
+    day: date, first: time, last: time, now: datetime, rules: SlotRules
+) -> list[datetime]:
+    """Початки показів дня від першого до останнього включно; що вже минуло — пропускаємо."""
+    if first > last:
+        raise InvalidInput("Початок пізніше за кінець", field="first", reason="bad_hour")
+    clean_slot(day, last, now, rules)  # жодної досяжної години — помилка з причиною
+    if first not in showing_hours(rules):
+        raise InvalidInput("Такої години в календарі немає", field="first", reason="bad_hour")
+    out: dict[datetime, None] = {}  # перехід на літній час зводить дві години в одну
+    for hour in showing_hours(rules):
+        if first <= hour <= last:
+            try:
+                out[clean_slot(day, hour, now, rules)] = None
+            except InvalidInput:
+                continue
+    return list(out)
 
 
 def clean_slot(day: date, start: time, now: datetime, rules: SlotRules) -> datetime:
