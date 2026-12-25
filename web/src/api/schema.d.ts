@@ -3308,6 +3308,7 @@ export interface components {
             area: string | null;
             /** Available From */
             available_from: string | null;
+            children: components["schemas"]["ChildrenPolicy"] | null;
             /** City */
             city: string;
             /** Completeness */
@@ -3338,6 +3339,7 @@ export interface components {
             /** Min Term Months */
             min_term_months: number | null;
             owner: components["schemas"]["OwnerPublic"];
+            pets: components["schemas"]["PetsPolicy"] | null;
             /** Photos */
             photos: components["schemas"]["PhotoOut"][];
             /** Photos Count */
@@ -3485,6 +3487,7 @@ export interface components {
             area: string | null;
             /** Available From */
             available_from: string | null;
+            children: components["schemas"]["ChildrenPolicy"] | null;
             /** City */
             city: string;
             /** Completeness */
@@ -3507,6 +3510,7 @@ export interface components {
             lat: number | null;
             /** Lon */
             lon: number | null;
+            pets: components["schemas"]["PetsPolicy"] | null;
             /** Photos */
             photos: components["schemas"]["PhotoOut"][];
             /** Photos Count */

@@ -14,7 +14,7 @@ from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.interfaces.telegram.notifications import make_renderer
 from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.notifications.service import PendingNotification
-from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
+from domovyk.modules.properties.schemas import AddressIn, PropertyCreate, PropertyRules
 from domovyk.modules.search.schemas import SavedSearchIn, SearchIn
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_property_profile import FULL
@@ -169,3 +169,14 @@ def test_new_match_text() -> None:
     assert msg.buttons[0].web_app_url is not None and f"lst_{lid}" in msg.buttons[0].web_app_url
     digest = render(PendingNotification(2, uuid.uuid4(), "new_match", {"digest": True}))
     assert digest is not None and "searches" in (digest.buttons[0].web_app_url or "")
+
+
+async def test_results_say_who_may_live(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    """Картка в списку сама каже про дітей і улюбленців (ADR 0042)."""
+    s, db = env
+    pid = await _publish(s, db, clock, house="5", price=15000)
+    item = (await s.search.search(TENANT, SearchIn())).items[0]
+    assert (item.pets, item.children) == (None, None)  # власник не вказав
+    await s.properties.set_rules(OWNER, pid, PropertyRules(pets="no", children="yes"))  # type: ignore[arg-type]
+    item = (await s.search.search(TENANT, SearchIn())).items[0]
+    assert (item.pets, item.children) == ("no", "yes")

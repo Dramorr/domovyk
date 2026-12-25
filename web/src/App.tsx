@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { api, setInitData, type Attention, type Invite, type Lease, type Me, type Property, type RentOffer, type User } from "./api/client";
+import { api, setInitData, type Attention, type Invite, type Lease, type ListingSummary, type Me, type Property, type RentOffer, type User } from "./api/client";
 import { BOT_USERNAME, botLink } from "./config";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
@@ -57,6 +57,7 @@ type Route =
   | { name: "meters"; leaseId?: string; propertyId?: string }
   | { name: "listing-view"; id: string }
   | { name: "favorites" }
+  | { name: "map"; item: ListingSummary }
   | { name: "applications" }
   | { name: "application"; id: string }
   | { name: "app-chat"; id: string }
@@ -318,6 +319,7 @@ export function App() {
 
   const exploreNav: ExploreNav = {
     onListing: (id) => push({ name: "listing-view", id }),
+    onMap: (item) => push({ name: "map", item }),
     onApplication: (id) => push({ name: "application", id }),
     onApplications: () => push({ name: "applications" }),
     onFavorites: () => push({ name: "favorites" }),
@@ -353,6 +355,9 @@ export function App() {
         <Explore webApp={webApp} nav={{ ...exploreNav, onPast: undefined }} onBack={stack.length > 1 ? back : undefined} />
       );
       break;
+    case "map":
+      screen = <Explore key={route.item.id} webApp={webApp} nav={{ ...exploreNav, onPast: undefined }} focus={route.item} onBack={back} />;
+      break;
     case "saved":
       screen = <SavedSearches onBack={back} onPick={back} />;
       break;
@@ -367,6 +372,7 @@ export function App() {
           webApp={webApp}
           onBack={back}
           onApplication={(id) => push({ name: "application", id })}
+          onMap={exploreNav.onMap}
         />
       );
       break;
@@ -405,7 +411,7 @@ export function App() {
       );
       break;
     case "favorites":
-      screen = <FavoritesScreen onBack={back} onOpen={(id) => push({ name: "listing-view", id })} />;
+      screen = <FavoritesScreen onBack={back} onOpen={(id) => push({ name: "listing-view", id })} onMap={exploreNav.onMap} />;
       break;
     case "new-property":
       screen = <NewProperty onBack={back} onCreated={(p) => replace({ name: "property", id: p.id })} />;

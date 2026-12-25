@@ -54,6 +54,7 @@ from domovyk.domain.leases import (
 )
 from domovyk.domain.listings import clean_available_from, clean_deposit, clean_price
 from domovyk.domain.properties import UnitKind
+from domovyk.domain.property_profile import PetsPolicy
 from domovyk.modules.chat.service import ChatService, MessageOut, MessagesPage, SystemCode
 from domovyk.modules.leases.repository import (
     InviteRecord,
@@ -821,7 +822,7 @@ class LeasesService:
                     pay_method=lease.pay_method,
                     pay_details=lease.pay_details,
                     pay_details_enc=lease.pay_details_enc,
-                    terms=lease.terms,
+                    terms=_offer_terms(lease.terms),
                     updated_at=self._clock.now(),
                 )
             )
@@ -1617,6 +1618,13 @@ def _pay_display(method: PayMethod, details: dict[str, Any]) -> PayDisplay:
         recipient=details.get("recipient"),
         masks=masks,
     )
+
+
+def _offer_terms(terms: dict[str, Any]) -> dict[str, Any]:
+    """Умови старої оренди → умови квартири: «лише котів» більше не пропонуємо (ADR 0042)."""
+    if terms.get("pets") == PetsPolicy.CATS:
+        return {**terms, "pets": PetsPolicy.SMALL_DOGS.value}
+    return terms
 
 
 def _term_rules(terms: LeaseTerms) -> dict[str, Any]:

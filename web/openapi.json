@@ -2883,6 +2883,16 @@
             ],
             "title": "Available From"
           },
+          "children": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChildrenPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "city": {
             "title": "City",
             "type": "string"
@@ -2984,6 +2994,16 @@
           "owner": {
             "$ref": "#/components/schemas/OwnerPublic"
           },
+          "pets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PetsPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/PhotoOut"
@@ -3047,6 +3067,8 @@
           "photos_count",
           "photos",
           "available_from",
+          "pets",
+          "children",
           "published_at",
           "is_favorite",
           "deposit_amount",
@@ -3375,6 +3397,16 @@
             ],
             "title": "Available From"
           },
+          "children": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChildrenPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "city": {
             "title": "City",
             "type": "string"
@@ -3444,6 +3476,16 @@
             ],
             "title": "Lon"
           },
+          "pets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PetsPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/PhotoOut"
@@ -3507,6 +3549,8 @@
           "photos_count",
           "photos",
           "available_from",
+          "pets",
+          "children",
           "published_at",
           "is_favorite"
         ],

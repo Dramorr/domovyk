@@ -4277,15 +4277,45 @@ a.button {
   font: 600 19px/1.3 var(--font-head);
 }
 
-.lc-address {
-  font-weight: 600;
+/* Головне про житло в списку: один факт — один рядок. */
+.lc-answers {
+  display: grid;
+  gap: 7px;
+  margin-top: 9px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
-.fav-toggle {
+.lc-answers > span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.lc-answers .pq-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--brand-ink);
+}
+
+.lc-answers .no,
+.lc-answers .no .pq-icon {
+  color: var(--text-2);
+}
+
+/* Кнопки поверх фото: «на карті» й серце. */
+.photo-tools {
   position: absolute;
   top: 10px;
   right: 10px;
   z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+
+.photo-tool {
   display: grid;
   place-items: center;
   width: 40px;
@@ -4298,20 +4328,23 @@ a.button {
   -webkit-tap-highlight-color: transparent;
 }
 
-.fav-toggle.on {
+.photo-tool.on {
   color: #ff5a6e;
 }
 
-.hero .fav-toggle {
+.hero .photo-tools {
   top: calc(14px + env(safe-area-inset-top));
   right: 16px;
+}
+
+.hero .photo-tool {
   width: 44px;
   height: 44px;
   background: #ffffff;
   color: var(--text);
 }
 
-.hero .fav-toggle.on {
+.hero .photo-tool.on {
   color: #e0455a;
 }
 
@@ -4777,17 +4810,17 @@ a.button {
 /* ------------------------------------------------- анкета коротко (ProfileDigest) */
 
 /* Опис власника в оголошенні. */
-.card p.about {
+p.about {
   display: -webkit-box;
   margin: 0;
   overflow: hidden;
   color: var(--text);
   white-space: pre-wrap;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
 }
 
-.card p.about.open {
+p.about.open {
   display: block;
 }
 
@@ -4796,46 +4829,80 @@ a.button {
   padding: 0;
 }
 
-/* Самопояснювальне — у дві колонки, без плашок. */
-.pd-list {
+/* Самопояснювальне — круглі іконки з підписом. */
+.fact-set {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px 16px;
-  margin: 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px 0;
+  margin: 10px -8px 22px;
   padding: 0;
   list-style: none;
-  font-size: 15px;
-  line-height: 1.35;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
 }
 
-.pd-list li {
-  display: flex;
-  gap: 8px;
+.fact-set.fit {
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  gap: 12px;
+  margin: 0 0 18px;
+}
+
+.fact-set.fit:last-child {
+  margin-bottom: 0;
+}
+
+.fact-set li {
   min-width: 0;
 }
 
-.pd-list li.no {
-  color: var(--text-2);
-}
-
-.pd-list .pq-icon {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
+.fact-dot {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  background: var(--brand-50);
   color: var(--brand-ink);
 }
 
-.pd-list li.no .pq-icon {
+.fact-dot .pq-icon {
+  color: inherit;
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.5;
+}
+
+.fact-set .no {
+  color: var(--text-2);
+}
+
+.fact-set .no .fact-dot {
+  background: var(--surface-2);
   color: var(--text-3);
 }
 
-.pd-list + .facts-list {
+.fact-set .unknown {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.fact-set .unknown .fact-dot {
+  border: 1.5px dashed var(--text-3);
+  background: none;
+  color: var(--text-3);
+}
+
+.fact-set + .facts-list {
   margin-top: 10px;
   border-top: 1px solid var(--line);
 }
 
-.pd-list + .facts-list div:first-child {
+.fact-set + .facts-list div:first-child {
   padding-top: 10px;
 }
 
@@ -4861,21 +4928,127 @@ a.button {
   display: block;
 }
 
-/* Головне про житло одним рядком: «Квартира | 2 кімнати | 54 м²». */
-.key-facts {
+.facts-list dd small {
+  display: block;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Сторінка оголошення (ADR 0042): блоки без ліній, повітрям. */
+.lst-price {
+  margin: 8px 0 0;
+  font: 600 30px/1.15 var(--font-head);
+  font-variant-numeric: tabular-nums;
+}
+
+.lst-price small {
+  color: var(--text-2);
+  font: 500 17px/1 Manrope, sans-serif;
+}
+
+.lst-address {
+  margin: 8px 0 0;
+  font: 600 17px/1.4 Manrope, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.lst-sub {
+  margin: 2px 0 0;
+  color: var(--text-2);
+}
+
+.lst-block {
+  margin-top: 28px;
+}
+
+.lst-block > h2 {
+  margin: 0 0 14px;
+  font: 600 19px/1.25 var(--font-head);
+}
+
+.lst-block .sec-rows {
+  margin-top: 0;
+}
+
+.term-line {
+  display: grid;
+  grid-template-columns: 16px 1fr 16px;
+  align-items: center;
+}
+
+.term-line i {
+  width: 16px;
+  height: 16px;
+  border: 4px solid var(--brand);
+  border-radius: 50%;
+}
+
+.term-line i:last-child {
+  border-color: var(--brand-100);
+  background: var(--brand-100);
+}
+
+.term-line span {
   display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.term-line span::before,
+.term-line span::after {
+  flex: 1;
+  height: 4px;
+  background: var(--brand-100);
+  content: "";
+}
+
+.term-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.term-ends p {
   margin: 0;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  list-style: none;
+  text-align: left;
+}
+
+.term-ends p:last-child {
+  text-align: right;
+}
+
+.term-ends b {
+  display: block;
+  font-size: 17px;
   font-weight: 600;
 }
 
-.key-facts li + li {
-  margin-left: 16px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line);
+.term-ends small {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.term-free {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0;
+  font-weight: 600;
+}
+
+.term-free::first-letter {
+  text-transform: uppercase;
+}
+
+.term-free .pq-icon {
+  color: var(--brand-ink);
 }
 
 .facts-list div {
@@ -6788,24 +6961,32 @@ div.sec-row:active {
   flex: 1;
 }
 
-.flat-pick .flat-pic {
-  width: 124px;
-  height: 100px;
+.flat-pick .flat {
+  flex-wrap: wrap;
+}
+
+.flat-pick .flat-words {
+  flex: 1;
+}
+
+.flat-pick .lc-answers {
+  width: 100%;
+  margin: 0;
+  font-size: 15px;
 }
 
 .flat-pick .flat-words b {
   font-size: 20px;
 }
 
-.flat-pick .fav-toggle {
-  position: static;
+.flat-pick .photo-tool {
   flex: none;
   margin-right: -8px;
   background: none;
   color: var(--text);
 }
 
-.flat-pick .fav-toggle.on {
+.flat-pick .photo-tool.on {
   color: #e0455a;
 }
 

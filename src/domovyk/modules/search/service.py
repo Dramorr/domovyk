@@ -428,6 +428,8 @@ class SearchService:
             photos_count=len(photos),
             photos=photos,
             available_from=listing.available_from,
+            pets=prop.details.pets,
+            children=prop.details.children,
             published_at=listing.published_at,
             is_favorite=listing.id in favorites,
         )

@@ -16,10 +16,9 @@ import { Facade } from "../facade";
 import { dayMonth, Rows, SectionRow } from "../sections";
 import { applicationState, ApplySheet } from "./Applications";
 import { PhotoSlider } from "./Photos";
-import { answerText, ProfileDigest } from "./ProfileDigest";
+import { digestSections, FactSet, ProfileDigest, utilityLines, type Fact } from "./ProfileDigest";
 import { OptionIcon } from "../optionIcons";
-import { RULE_FIELDS } from "../profileSpec";
-import { MoneyInput } from "../money";
+import { formatMoneyInput, MoneyInput } from "../money";
 import { DualSlider, Slider } from "../range";
 
 const OPEN_APP: Application["status"][] = ["pending", "approved", "showing_scheduled"];
@@ -145,11 +144,11 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
 
           <h3 className="filter-title">{t("src_fold_price")}</h3>
           <div className="pair">
-            <Field label={t("src_price_min")}>
-              <MoneyInput value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
+            <Field label={t("src_price_min")} keep={low !== null}>
+              <MoneyInput placeholder={low !== null ? formatMoneyInput(String(low)) : undefined} value={filter.price_min?.toString() ?? ""} onChange={(raw) => patch({ price_min: numOrNull(raw) })} />
             </Field>
-            <Field label={t("src_price_max")}>
-              <MoneyInput value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
+            <Field label={t("src_price_max")} keep={high !== null}>
+              <MoneyInput placeholder={high !== null ? formatMoneyInput(String(high)) : undefined} value={filter.price_max?.toString() ?? ""} onChange={(raw) => patch({ price_max: numOrNull(raw) })} />
             </Field>
           </div>
           {low !== null && high !== null && low < high && <PriceSlider low={low} high={high} filter={filter} onChange={patch} />}
@@ -219,7 +218,8 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
 const PRICE_STEP = 500;
 const KINDS = ["apartment", "house"] as const;
 
-/** Повзунок ціни: краї — з живих оголошень міста; межа на самому краю означає «без обмеження». */
+/** Повзунок ціни: краї — з живих оголошень міста; межа на самому краю означає «без обмеження»,
+ *  і поле показує крайню ціну блідою. */
 function PriceSlider({ low, high, filter, onChange }: { low: number; high: number; filter: Filter; onChange: (p: Partial<Filter>) => void }) {
   const inside = (n: number) => Math.min(high, Math.max(low, n));
   const from = inside(filter.price_min ?? low);
@@ -388,6 +388,20 @@ export function addressText(x: Pick<ListingSummary, "street" | "house_number">):
   return formatAddress({ street: x.street, house_number: x.house_number });
 }
 
+/** Кнопки поверх фото: «на карті» й серце. Точки будинку немає — немає й карти. */
+function PhotoTools({ item, onMap, onChange }: { item: ListingSummary; onMap: (x: ListingSummary) => void; onChange: (x: ListingSummary) => void }) {
+  return (
+    <div className="photo-tools">
+      {item.lat != null && item.lon != null && (
+        <button type="button" className="photo-tool" aria-label={t("map_show")} onClick={() => onMap(item)}>
+          <Icon name="pin" size={22} />
+        </button>
+      )}
+      <FavoriteToggle item={item} onChange={onChange} />
+    </div>
+  );
+}
+
 /** Серце «в обране» поверх фото; ставить і знімає без переходу на картку (FR-SRC-4). */
 export function FavoriteToggle({ item, onChange }: { item: ListingSummary; onChange: (x: ListingSummary) => void }) {
   const [busy, setBusy] = useState(false);
@@ -407,7 +421,7 @@ export function FavoriteToggle({ item, onChange }: { item: ListingSummary; onCha
   return (
     <button
       type="button"
-      className={`fav-toggle${item.is_favorite ? " on" : ""}`}
+      className={`photo-tool${item.is_favorite ? " on" : ""}`}
       aria-pressed={item.is_favorite}
       aria-label={item.is_favorite ? t("fav_remove") : t("fav_add")}
       disabled={busy}
@@ -435,7 +449,59 @@ export function factsLine(x: ListingSummary): string {
     .join(" · ");
 }
 
-export function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: () => void; onChange: (x: ListingSummary) => void }) {
+/** «вул. Вигадана, 3 · Галицький район». */
+export function placeText(x: ListingSummary): string {
+  return [addressText(x), x.district].filter(Boolean).join(" · ");
+}
+
+/** Дата заїзду, якщо вона ще попереду; null — вільне вже зараз. */
+function freeFrom(x: ListingSummary): string | null {
+  return x.available_from && x.available_from > todayKyiv() ? x.available_from : null;
+}
+
+function todayKyiv(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+}
+
+function freeText(x: ListingSummary): string {
+  const free = k(`src_free_${x.kind}`);
+  const from = freeFrom(x);
+  return from ? k("src_free_from", { free, date: dayMonth(from) }) : k("src_free_now", { free });
+}
+
+/** «можна з дітьми», «без улюбленців»; «обговорюється» саме не каже про що — додаємо назву. */
+function ruleFact(rule: "children" | "pets", value: string | null): Fact | null {
+  if (!value) return null;
+  const answer = k(`pf_${rule}__${value}`);
+  return {
+    key: rule,
+    icon: value === "no" ? <OptionIcon field={rule} option="no" /> : <OptionIcon field="rule" option={rule} />,
+    text: value === "discuss" ? `${k(`src_rule_${rule}`).toLowerCase()}: ${answer}` : answer,
+    tone: value === "no" ? "no" : undefined,
+  };
+}
+
+/** Головне про житло ще в списку, по одному в рядок (ADR 0042). Чого власник не сказав, того немає. */
+export function Answers({ item }: { item: ListingSummary }) {
+  const facts = [
+    { key: "home", icon: <OptionIcon field="home" option={item.kind} />, text: [roomsText(item.rooms), item.area ? areaText(item.area) : null].filter(Boolean).join(", ") },
+    { key: "free", icon: <OptionIcon field="rule" option="available_from" />, text: freeText(item) },
+    ruleFact("children", item.children),
+    ruleFact("pets", item.pets),
+  ].filter((x): x is Fact => x !== null);
+  return (
+    <span className="lc-answers">
+      {facts.map((x) => (
+        <span key={x.key} className={x.tone}>
+          {x.icon}
+          {x.text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function ResultCard({ item, onOpen, onMap, onChange }: { item: ListingSummary; onOpen: () => void; onMap: (x: ListingSummary) => void; onChange: (x: ListingSummary) => void }) {
   return (
     <article className={`listing-card${item.actual ? "" : " stale"}`}>
       <div className="lc-media">
@@ -446,12 +512,12 @@ export function ResultCard({ item, onOpen, onChange }: { item: ListingSummary; o
             <Facade id={item.id} house={item.kind === "house"} />
           </button>
         )}
-        <FavoriteToggle item={item} onChange={onChange} />
+        <PhotoTools item={item} onMap={onMap} onChange={onChange} />
       </div>
       <button type="button" className="lc-body" onClick={onOpen}>
         <span className="lc-price">{rentText(item.price_amount)}</span>
-        <span className="lc-address">{addressText(item)}</span>
-        <span className="lc-line">{factsLine(item)}</span>
+        <span className="lc-line">{placeText(item)}</span>
+        <Answers item={item} />
         {!item.actual && <span className="obj-state tone-action">{t("fav_stale")}</span>}
       </button>
     </article>
@@ -462,11 +528,13 @@ export function ListingView({
   id,
   onBack,
   onApplication,
+  onMap,
 }: {
   id: string;
   webApp: WebApp;
   onBack: () => void;
   onApplication: (id: string) => void;
+  onMap: (x: ListingSummary) => void;
 }) {
   const [card, setCard] = useState<ListingCard | null>(null);
   // Відкрита заявка на це оголошення — замість «Відгукнутись» показуємо її.
@@ -492,20 +560,7 @@ export function ListingView({
 
   const details = card.details as Record<string, unknown>;
   const about = typeof details.description === "string" ? details.description.trim() : "";
-  // Власник не вказав дату — вільна, відколи оголошення в пошуку.
-  const free = card.available_from ?? card.published_at;
-  const terms: Term[] = [
-    { key: "utilities_payer", name: t("ls_utilities"), text: t(card.utilities_included ? "src_utilities_in_full" : "src_utilities_out") },
-    { key: "deposit", name: t("ls_deposit"), text: card.deposit_amount != null ? `${money(card.deposit_amount)} ₴` : t("src_no_deposit") },
-    ...(free ? [{ key: "available_from", name: t("lst_from"), text: dayMonth(free) }] : []),
-    ...(card.min_term_months != null
-      ? [{ key: "min_months", name: t("src_min_term_name"), text: tn("months", card.min_term_months) }]
-      : []),
-    ...RULE_FIELDS.flatMap((spec) => {
-      const text = answerText(spec, details[spec.key], details);
-      return text ? [{ key: spec.key, name: k(`src_rule_${spec.key}`), text }] : [];
-    }),
-  ];
+  const sections = digestSections(details);
   const state = mine ? applicationState(mine) : null;
 
   return (
@@ -521,19 +576,18 @@ export function ListingView({
                 <Facade id={card.id} house={card.kind === "house"} />
               </span>
             )}
-            {!card.is_mine && <FavoriteToggle item={card} onChange={(x) => setCard({ ...card, is_favorite: x.is_favorite })} />}
+            {!card.is_mine && <PhotoTools item={card} onMap={onMap} onChange={(x) => setCard({ ...card, is_favorite: x.is_favorite })} />}
           </>
         ),
       }}
     >
-      <h1 className="page-title">{addressText(card)}</h1>
-      <p className="page-lead">{[card.district, card.city].filter(Boolean).join(", ")}</p>
-      <p className="page-price">{rentText(card.price_amount)}</p>
-      <ul className="key-facts">
-        <li>{k(`src_kind_${card.kind}`)}</li>
-        <li>{roomsText(card.rooms)}</li>
-        {card.area && <li>{areaText(card.area)}</li>}
-      </ul>
+      <p className="lst-price">
+        {money(card.price_amount)} ₴ <small>{t("src_per_month")}</small>
+      </p>
+      <h1 className="lst-address">{addressText(card)}</h1>
+      <p className="lst-sub">
+        {[card.district ?? card.city, card.kind === "house" ? t("src_kind_house") : null, roomsText(card.rooms), card.area ? areaText(card.area) : null].filter(Boolean).join(" · ")}
+      </p>
       {!card.actual && <p className="hint">{t("fav_stale_hint")}</p>}
       {error && <p className="error">{error}</p>}
       {mine && state && (
@@ -542,35 +596,41 @@ export function ListingView({
         </Rows>
       )}
 
-      {about && <About text={about} />}
-
-      <section className="card">
-        <h2>{t("src_terms")}</h2>
+      <section className="lst-block">
+        <h2>{t("src_pay_title")}</h2>
         <dl className="facts-list">
-          {terms.map((x) => (
-            <div key={x.key}>
-              <dt>
-                <OptionIcon field="rule" option={x.key} />
-                {x.name}
-              </dt>
-              <dd>{x.text}</dd>
-            </div>
-          ))}
+          <div>
+            <dt>{t("ls_deposit")}</dt>
+            <dd>{card.deposit_amount != null ? `${money(card.deposit_amount)} ₴` : t("src_no_deposit")}</dd>
+          </div>
+          <div>
+            <dt>{t("ls_utilities")}</dt>
+            <dd>
+              {t(card.utilities_included ? "src_utilities_in_full" : "src_utilities_out")}
+              {!card.utilities_included && utilityLines(details).map((line) => <small key={line}>{line}</small>)}
+            </dd>
+          </div>
         </dl>
       </section>
 
-      <ProfileDigest details={details} />
+      <Dates card={card} />
+      <Living card={card} />
 
-      <section className="card">
-        <h2>{t("src_owner")}</h2>
-        <div className="person">
-          <Avatar userId={card.owner.user_id} version={card.owner.avatar_version} name={card.owner.display_name} size={48} />
-          <div>
-            <p className="row-title">{card.owner.display_name}</p>
-            <p className="hint small">
-              {k("src_owner_since", { date: formatDate(card.owner.member_since) })}. {t("src_owner_verified")}
-            </p>
-          </div>
+      {(about || sections.length > 0) && (
+        <section className="lst-block">
+          <h2>{t("src_home_title")}</h2>
+          {about && <About text={about} />}
+          {sections.length > 0 && <ProfileDigest sections={sections} />}
+        </section>
+      )}
+
+      <section className="lst-block person">
+        <Avatar userId={card.owner.user_id} version={card.owner.avatar_version} name={card.owner.display_name} size={48} />
+        <div>
+          <p className="row-title">{k("src_owner_name", { name: card.owner.display_name })}</p>
+          <p className="hint small">
+            {k("src_owner_since", { date: formatDate(card.owner.member_since) })}. {t("src_owner_verified")}
+          </p>
         </div>
       </section>
 
@@ -606,7 +666,80 @@ export function ListingView({
   );
 }
 
-type Term = { key: string; name: string; text: string };
+/** Дата через n місяців; 31 січня + 1 місяць — 28 лютого. */
+function addMonths(iso: string, n: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+/** Терміни оренди: відколи вільне й до якої дати щонайменше. Мінімуму немає — лише рядок. */
+function Dates({ card }: { card: ListingCard }) {
+  const from = freeFrom(card);
+  const start = from ?? todayKyiv();
+  const months = card.min_term_months;
+  const end = months != null ? addMonths(start, months) : null;
+  return (
+    <section className="lst-block">
+      <h2>{t("src_dates_title")}</h2>
+      {months != null && end ? (
+        <div className="term">
+          <div className="term-line" aria-hidden="true">
+            <i />
+            <span>{tn("months", months)}</span>
+            <i />
+          </div>
+          <div className="term-ends">
+            <p>
+              <b>{from ? k("src_from", { date: dayMonth(from) }) : t("src_from_now")}</b>
+              <small>{k(`src_free_${card.kind}`)}</small>
+            </p>
+            <p>
+              <b>{k("src_until", { date: end.slice(0, 4) === start.slice(0, 4) ? dayMonth(end) : `${dayMonth(end)} ${end.slice(0, 4)}` })}</b>
+              <small>{t("src_at_least")}</small>
+            </p>
+          </div>
+        </div>
+      ) : (
+        <p className="term-free">
+          <OptionIcon field="rule" option="available_from" />
+          {freeText(card)}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Правила проживання. Про дітей і улюбленців кажемо й тоді, коли власник не вказав. */
+function Living({ card }: { card: ListingCard }) {
+  const { max_occupants: people, residence_registration: registration } = card.details;
+  const known = (rule: "children" | "pets"): Fact =>
+    ruleFact(rule, card.details[rule] ?? null) ?? {
+      key: rule,
+      icon: <OptionIcon field="rule" option={rule} />,
+      text: k("src_not_said", { what: k(`src_rule_${rule}`).toLowerCase() }),
+      tone: "unknown",
+    };
+  const facts: Fact[] = [
+    ...(people != null ? [{ key: "people", icon: <OptionIcon field="rule" option="max_occupants" />, text: tn("src_people", people) }] : []),
+    known("children"),
+    known("pets"),
+  ];
+  return (
+    <section className="lst-block">
+      <h2>{t("pf_section_rules")}</h2>
+      <FactSet facts={facts} fit />
+      {registration != null && (
+        <dl className="facts-list">
+          <div>
+            <dt>{t("src_rule_residence_registration")}</dt>
+            <dd>{t(registration ? "pf_yes" : "pf_no")}</dd>
+          </div>
+        </dl>
+      )}
+    </section>
+  );
+}
 
 /** Опис власника: перші рядки, решта — за дотиком. */
 function About({ text }: { text: string }) {
@@ -618,7 +751,7 @@ function About({ text }: { text: string }) {
     if (el) setLong(el.scrollHeight > el.clientHeight + 1);
   }, [text]);
   return (
-    <section className="card">
+    <div>
       <p ref={ref} className={`about${open ? " open" : ""}`}>
         {text}
       </p>
@@ -627,7 +760,7 @@ function About({ text }: { text: string }) {
           {t("src_about_more")}
         </button>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -686,7 +819,7 @@ function BlockListing({ id, onDone }: { id: string; onDone: () => void }) {
 
 // ------------------------------------------------------------- FAV-LIST: обране
 
-export function FavoritesScreen({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
+export function FavoritesScreen({ onBack, onOpen, onMap }: { onBack: () => void; onOpen: (id: string) => void; onMap: (x: ListingSummary) => void }) {
   const [items, setItems] = useState<ListingSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -704,7 +837,7 @@ export function FavoritesScreen({ onBack, onOpen }: { onBack: () => void; onOpen
       {items && items.length > 0 && (
         <div className="result-list">
           {items.map((x) => (
-            <ResultCard key={x.id} item={x} onOpen={() => onOpen(x.id)} onChange={(y) => setItems((xs) => xs?.map((z) => (z.id === y.id ? y : z)) ?? null)} />
+            <ResultCard key={x.id} item={x} onOpen={() => onOpen(x.id)} onMap={onMap} onChange={(y) => setItems((xs) => xs?.map((z) => (z.id === y.id ? y : z)) ?? null)} />
           ))}
         </div>
       )}

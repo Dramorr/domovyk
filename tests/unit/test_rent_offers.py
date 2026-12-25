@@ -254,6 +254,7 @@ async def test_lease_conditions_saved_as_offer(env: tuple[Services, FakeDb]) -> 
             rent_amount=15500,
             rent_due_day=10,
             pay_method=PayMethod.CASH,
+            terms=LeaseTerms(pets="cats"),  # type: ignore[arg-type]
         ),
     )
     with pytest.raises(PermissionDenied):  # орендар умови квартири не змінює
@@ -263,6 +264,10 @@ async def test_lease_conditions_saved_as_offer(env: tuple[Services, FakeDb]) -> 
     assert out.min_months == 11  # мінімальний строк — про квартиру, з оренди не береться
     assert out.pay.method is PayMethod.CASH
     assert out.available_from == date(2027, 1, 1)  # «вільна з» лишається з умов квартири
+    # «Лише котів» квартирам більше не пропонуємо, а сама оренда лишається як була (ADR 0042).
+    assert out.terms.pets == "small_dogs"
+    assert (await s.properties.get_mine(OWNER, pid)).details.pets == "small_dogs"
+    assert db.lease.leases[lease.id].terms["pets"] == "cats"
 
 
 # ------------------------------------------------------------------ оголошення
@@ -387,20 +392,20 @@ async def test_several_pay_methods(env: tuple[Services, FakeDb]) -> None:
 async def test_offer_rules_land_on_the_property(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     pid = await _flat(s, db)
-    terms = LeaseTerms(pets="cats", residence_registration=True)  # type: ignore[arg-type]
+    terms = LeaseTerms(pets="small_dogs", residence_registration=True)  # type: ignore[arg-type]
     assert terms.pets_allowed
     out = await s.leases.save_rent_offer(
         OWNER, pid, _offer(terms=terms, children="yes", max_occupants=3)
     )
-    assert out.terms.pets == "cats"
+    assert out.terms.pets == "small_dogs"
     d = (await s.properties.get_mine(OWNER, pid)).details
-    assert (d.pets, d.children, d.max_occupants) == ("cats", "yes", 3)
+    assert (d.pets, d.children, d.max_occupants) == ("small_dogs", "yes", 3)
     assert d.residence_registration is True
     # Анкета правил не затирає, навіть якщо прийшла зі старими.
     await s.properties.update_profile(OWNER, pid, PropertyDetails(heating="central", pets="no"))  # type: ignore[arg-type]
     d = (await s.properties.get_mine(OWNER, pid)).details
-    assert (d.heating, d.pets, d.max_occupants) == ("central", "cats", 3)
+    assert (d.heating, d.pets, d.max_occupants) == ("central", "small_dogs", 3)
     # Не передали — лишається; передали порожнє — стирається.
     await s.leases.save_rent_offer(OWNER, pid, _offer(pay_details=None, max_occupants=None))
     d = (await s.properties.get_mine(OWNER, pid)).details
-    assert (d.pets, d.children, d.max_occupants) == ("cats", "yes", None)
+    assert (d.pets, d.children, d.max_occupants) == ("small_dogs", "yes", None)
