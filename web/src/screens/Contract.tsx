@@ -1,7 +1,7 @@
 // Договір у картці оренди (M4, BOT_FLOWS §8): ПІБ сторін → PDF → підписи на порталі Дії.
 // «Договір уже є» (CTR-EXT) — для оренди за запрошенням.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type MutableRefObject } from "react";
 
 import { api, ApiFailure, type ContractParty, type ContractState } from "../api/client";
 import { botLink } from "../config";
@@ -94,19 +94,24 @@ function NameForm({
   );
 }
 
+/** Те, що вміють закладки аркуша «Договір»: показати цей блок і сформувати договір. */
+export type ContractHandle = { show: () => void; generate: (curled: Promise<unknown>) => Promise<boolean> };
+
 export function ContractBlock({
   leaseId,
   webApp,
   onActivated,
   onState,
   heading = true,
+  handle,
 }: {
   leaseId: string;
   webApp: WebApp;
   onActivated: () => void;
   onState?: (state: ContractState) => void;
-  /** false — заголовок дає оточення (крок «Договір і підписи»). */
+  /** false — блок під аркушем «Договір»: заголовок і «Сформувати» — на самому аркуші. */
   heading?: boolean;
+  handle?: MutableRefObject<ContractHandle | null>;
 }) {
   const [s, setRaw] = useState<ContractState | null>(null);
   const setS = useCallback(
@@ -121,6 +126,7 @@ export function ContractBlock({
   const [note, setNote] = useState<string | null>(null);
   const [editName, setEditName] = useState(false);
 
+  const box = useRef<HTMLElement>(null);
   const runs = useRef(0);
   useEffect(() => {
     api.contract(leaseId).then(setS).catch((e: unknown) => setError(contractError(e)));
@@ -140,7 +146,7 @@ export function ContractBlock({
   });
 
   const run = useCallback(
-    async (action: () => Promise<ContractState | void>, done?: string) => {
+    async (action: () => Promise<ContractState | void>, done?: string): Promise<boolean> => {
       runs.current += 1;
       setBusy(true);
       setError(null);
@@ -152,14 +158,32 @@ export function ContractBlock({
           if (r.lease_status === "active") onActivated();
         }
         if (done) setNote(done);
+        return true;
       } catch (e) {
         setError(contractError(e));
+        return false;
       } finally {
         setBusy(false);
       }
     },
     [onActivated, setS],
   );
+
+  useImperativeHandle(handle, () => {
+    const show = () => {
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      box.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+      box.current?.querySelector<HTMLInputElement>("input.input")?.focus({ preventScroll: true });
+    };
+    return {
+      show,
+      generate: async (curled) => {
+        const ok = await run(async () => (await Promise.all([api.generateContract(leaseId), curled]))[0]);
+        if (!ok) show();
+        return ok;
+      },
+    };
+  }, [leaseId, run]);
 
   if (!s) {
     return error ? <p className="error">{error}</p> : <div className="skeleton" style={{ height: 120 }} />;
@@ -271,7 +295,7 @@ export function ContractBlock({
   const showNameForm = me && (!myName || editName) && !(live && me.signature);
 
   return (
-    <section className="card">
+    <section className="card" ref={box}>
       {heading && <h2>{t("ct_title")}</h2>}
 
       {s.stale && <p className="hint">{t("ct_stale")}</p>}
@@ -316,10 +340,14 @@ export function ContractBlock({
           ) : (
             <p className="hint small">{t("ct_generate_tip")}</p>
           )}
-          <button className="button" disabled={busy || s.needs_names} onClick={() => run(() => api.generateContract(leaseId))}>
-            <Icon name="doc" size={20} />
-            {busy ? t("ct_generating") : c ? t("ct_regenerate") : t("ct_generate")}
-          </button>
+          {heading ? (
+            <button className="button" disabled={busy || s.needs_names} onClick={() => run(() => api.generateContract(leaseId))}>
+              <Icon name="doc" size={20} />
+              {busy ? t("ct_generating") : c ? t("ct_regenerate") : t("ct_generate")}
+            </button>
+          ) : (
+            busy && <p className="hint small">{t("ct_generating")}</p>
+          )}
           {s.can_upload_external && (
             <label className="button ghost file-button">
               {t("ct_have_contract")}

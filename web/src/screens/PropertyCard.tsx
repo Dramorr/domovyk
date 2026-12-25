@@ -517,7 +517,6 @@ export function PropertySectionScreen({
           <Rows>
             <ShowingsRow propertyId={id} webApp={webApp} onApplication={onApplication} onChange={() => setVersion((v) => v + 1)} />
           </Rows>
-          <h2 className="section-title">{t("ap_incoming_title")}</h2>
           <IncomingApplications propertyId={id} version={version} onOpen={onApplication} />
         </>
       ) : past ? (

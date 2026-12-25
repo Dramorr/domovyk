@@ -2,7 +2,7 @@
 // й рядки-розділи; вона ж — головна орендаря. `LeaseBody` — вміст: стан оформлення,
 // оплати, договір з умовами й людьми; його ж показує об'єкт власника.
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 
 import { api, type ApplicationCard, type Charge, type ContractState, type Invite, type Lease, type LeaseOverview } from "../api/client";
 import { t, type TextKey } from "../i18n";
@@ -12,9 +12,10 @@ import { confirm, type WebApp } from "../telegram";
 import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
 import { Avatar, Divider, errorText, formatDate, Screen } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
-import { ContractBlock } from "./Contract";
+import { ContractBlock, type ContractHandle } from "./Contract";
 import { ContactRow, WayRow } from "./Applications";
-import { ApplicationPage, ContractPage, contractState, DealPath, KeysPage, leaseSides, payText, TermsPage, type PathPage } from "./DealPath";
+import { ApplicationPage, applicationSides, ContractPage, DealPath, externalState, KeysPage, leaseSides, payText, TermsPage, type PathPage } from "./DealPath";
+import type { Peel } from "./PaperSides";
 import { leaseAddress, offerToKeep, TerminationBlock, termsLines } from "./Leases";
 import { PaymentsBlock, PaySheet } from "./Payments";
 import { dayOf } from "./ShowingDays";
@@ -61,17 +62,20 @@ export function LeaseBody({
   children?: ReactNode;
 }) {
   const [contract, setContract] = useState<ContractState | null>(null);
+  const block = useRef<ContractHandle>(null) as MutableRefObject<ContractHandle | null>;
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function run(action: () => Promise<Lease | void>) {
+  async function run(action: () => Promise<Lease | void>, peel?: Peel) {
+    const curl = peel?.();
     setBusy(true);
     setError(null);
     try {
-      const r = await action();
+      const [r] = await Promise.all([action(), curl?.done]);
       onChange(r ?? undefined);
     } catch (e) {
+      curl?.undo();
       setError(errorText(e));
     } finally {
       setBusy(false);
@@ -131,70 +135,29 @@ export function LeaseBody({
   }, [keysOnly, l.id]);
 
   // ---------------------------------------------------------- шлях оренди (ADR 0043)
-  // Одне речення — чиєї дії чекаємо; кнопки лише в того, чий зараз хід.
-  const accept = (
-    <button className="button" disabled={busy} onClick={() => run(() => api.acceptTerms(l.id))}>
-      {t("ls_accept_terms")}
-    </button>
-  );
-
-  const agreeing = !responsible ? (
-    <>
-      <StateLine text={t("ss_invite")}>{t("ss_invite_sub")}</StateLine>
-      {l.my_role === "landlord" && (
-        <button className="button secondary" disabled={busy} onClick={inviteResponsible}>
-          {t("ls_invite_again")}
-        </button>
-      )}
-    </>
-  ) : needsMyAgreement ? (
-    <>
-      <StateLine text={t("ss_agree")} tone="action" />
-      {accept}
-    </>
-  ) : proposalForMe ? (
-    <>
-      <StateLine text={t("ls_proposal_title")} tone="action" />
-      <div className="buttons">
-        <button
-          className="button secondary"
-          disabled={busy}
-          onClick={async () => {
-            if (!(await confirm(webApp, t("ls_proposal_decline_confirm")))) return;
-            await run(() => api.respondProposal(l.id, false));
-          }}
-        >
-          {t("ls_proposal_decline")}
-        </button>
-        <button
-          className="button"
-          disabled={busy}
-          onClick={async () => {
-            await run(() => api.respondProposal(l.id, true));
-            // Власник погодив зміни орендаря — чи лишити їх умовами квартири (ADR 0027).
-            await offerToKeep(webApp, l);
-          }}
-        >
-          {t("ls_proposal_accept")}
-        </button>
-      </div>
-    </>
-  ) : landlordMustAgree ? (
-    <>
-      <StateLine text={t("ss_agree")} tone="action">
-        {t("ls_landlord_agree_tip")}
-      </StateLine>
-      {accept}
-    </>
-  ) : (
-    // Чекаємо на іншого: хто ще не відповів — видно на аркуші.
-    <StateLine text={t(l.my_role === "landlord" ? "ss_wait_tenant" : l.my_role === "co_tenant" ? "ss_terms_co" : l.proposal ? "ss_wait_reply" : "ss_wait_landlord")} />
-  );
-
-  const signing = l.my_role === "co_tenant" ? { text: t("path_contract") } : contractState(contract);
+  // Чиєї дії чекаємо й що відповісти — у графах аркуша (ADR 0044).
+  const sides = leaseSides(l, {
+    yes: proposalForMe
+      ? async (peel) => {
+          await run(() => api.respondProposal(l.id, true), peel);
+          // Власник погодив зміни орендаря — чи лишити їх умовами квартири (ADR 0027).
+          await offerToKeep(webApp, l);
+        }
+      : needsMyAgreement || (landlordMustAgree && responsible)
+        ? (peel) => void run(() => api.acceptTerms(l.id), peel)
+        : undefined,
+    no: proposalForMe
+      ? async (peel) => {
+          if (!(await confirm(webApp, t("ls_proposal_decline_confirm")))) return;
+          await run(() => api.respondProposal(l.id, false), peel);
+        }
+      : undefined,
+    edit: editTerms,
+  });
+  const external = l.my_role === "co_tenant" ? { text: t("path_contract") } : externalState(contract);
   const pages: PathPage[] = [
     ...(l.application_id && l.my_role !== "co_tenant"
-      ? [{ title: t("path_app"), body: app ? <ApplicationPage card={app} /> : <div className="skeleton" /> }]
+      ? [{ title: t("path_app"), body: app ? <ApplicationPage card={app} sides={applicationSides(app)} /> : <div className="skeleton" /> }]
       : []),
     {
       title: t("path_terms"),
@@ -203,19 +166,39 @@ export function LeaseBody({
           now={l}
           next={l.proposal}
           pay={pay}
-          sides={responsible ? leaseSides(l) : []}
+          sides={sides}
+          busy={busy}
           notes={[
             ...(l.members.some((m) => m.role === "co_tenant")
               ? [t("dp_co", { names: l.members.filter((m) => m.role === "co_tenant").map((m) => m.display_name).join(", ") })]
               : []),
             ...l.pending_invites.map((i) => t("ls_pending_invite", { role: k(`ls_member_${i.role}`), date: formatDate(i.expires_at) })),
           ]}
-          onEdit={editTerms}
           onInviteCo={inviteCo}
         />
       ),
     },
-    { title: t("path_contract"), body: <ContractPage l={l} contract={contract} onOpen={() => setSheet(true)} /> },
+    {
+      title: t("path_contract"),
+      body: (
+        <ContractPage
+          l={l}
+          contract={contract}
+          busy={busy}
+          acts={{
+            name: () => block.current?.show(),
+            sign: () => block.current?.show(),
+            generate: async (peel) => {
+              const curl = peel();
+              setBusy(true);
+              if (!(await block.current?.generate(curl.done))) curl.undo();
+              setBusy(false);
+            },
+          }}
+          onOpen={() => setSheet(true)}
+        />
+      ),
+    },
     { title: t("path_keys"), body: <KeysPage l={l} /> },
   ];
   const at = pages.length - (l.status === "awaiting_signatures" ? 2 : beforeActive ? 3 : 1);
@@ -225,10 +208,10 @@ export function LeaseBody({
       {path && (
         <>
           {app && <ShowingOffer card={app} onCard={setApp} onReload={() => void reloadApp()} />}
-          <DealPath id={l.application_id ?? l.id} pages={pages} at={at}>
+          <DealPath key={l.id} id={l.application_id ?? l.id} pages={pages} at={at}>
             {l.status === "awaiting_signatures" ? (
               <>
-                <StateLine text={signing.text} tone={"tone" in signing ? signing.tone : undefined} />
+                {external && <StateLine text={external.text} tone={"tone" in external ? external.tone : undefined} />}
                 {l.my_role === "co_tenant" ? (
                   <p className="hint">{t("ls_wait_contract_tip")}</p>
                 ) : (
@@ -237,13 +220,18 @@ export function LeaseBody({
                     leaseId={l.id}
                     webApp={webApp}
                     heading={false}
+                    handle={block}
                     onState={setContract}
                     onActivated={() => onChange()}
                   />
                 )}
               </>
+            ) : beforeActive && !responsible && l.my_role === "landlord" ? (
+              <button className="button secondary path-back" disabled={busy} onClick={inviteResponsible}>
+                {t("ls_invite_again")}
+              </button>
             ) : (
-              beforeActive && <div className="path-act">{agreeing}</div>
+              landlordMustAgree && <p className="hint path-note">{t("ls_landlord_agree_tip")}</p>
             )}
           </DealPath>
           {app && (
