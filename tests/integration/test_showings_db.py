@@ -14,6 +14,7 @@ from domovyk.container import Services
 from domovyk.core.clock import FixedClock
 from domovyk.core.errors import Conflict
 from domovyk.domain.applications import ApplicationStatus
+from domovyk.domain.leases import PayMethod
 from domovyk.domain.showings import ShowingAnswer
 from domovyk.modules.applications.schemas import (
     ApplicationIn,
@@ -21,6 +22,7 @@ from domovyk.modules.applications.schemas import (
     ShowingAnswerIn,
     ShowingIn,
 )
+from domovyk.modules.leases.schemas import PayDetailsIn, ProposalIn, RentOfferIn
 from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.showings.schemas import DayIn, GroupIn, SlotIn
 from tests.integration.test_leases_db import OWNER, ROOMMATE, TENANT, _setup
@@ -36,6 +38,16 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     data = await _setup(s, engine)
     pid = data.property_id
     await s.properties.update_profile(OWNER, pid, FULL)
+    await s.leases.save_rent_offer(
+        OWNER,
+        pid,
+        RentOfferIn(
+            rent_amount=15000,
+            available_from=date(2026, 12, 1),
+            pay_method=PayMethod.CARD,
+            pay_details=PayDetailsIn(card="4111111111111111", recipient_name="Тарас Шевченко"),
+        ),
+    )
     await s.listings.save(OWNER, pid, ListingIn(price_amount=15000))
     state = await s.listings.publish(OWNER, pid)
     assert state.listing is not None
@@ -114,7 +126,12 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     for tg in (tenant_tg, OWNER):
         await s.applications.answer_showing(tg, winner, ShowingAnswerIn(answer=ShowingAnswer.DONE))
     card = await s.applications.card(OWNER, winner)
-    assert card.status is ApplicationStatus.SHOWING_DONE and card.can_create_lease
+    assert card.status is ApplicationStatus.SHOWING_DONE
+    # Огляд сам по собі до договору не веде: спершу орендар погоджує умови (ADR 0043).
+    assert not card.can_create_lease and card.deal is not None
+    seen = ProposalIn.model_validate(card.deal.now.model_dump())
+    await s.applications.agree_terms(tenant_tg, winner, seen)
+    assert (await s.applications.card(OWNER, winner)).can_create_lease
 
     async with engine.connect() as conn:
         history = (
