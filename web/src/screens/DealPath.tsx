@@ -1,50 +1,40 @@
 // Шлях оренди (ADR 0043): Заявка → Умови → Договір → Ключі. Кожен етап — аркуш, пройдені
 // відгортаються вбік, крапки внизу лише показують прогрес. Однаковий для орендаря й власника.
-// Чий хід і кнопка цього етапу — під аркушами (`children`).
+// Чий хід і відповіді — у графах підпису на самому аркуші (PaperSides, ADR 0044).
 
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import type { ApplicationCard, ContractState, Lease } from "../api/client";
+import type { Application, ApplicationCard, ContractState, Lease } from "../api/client";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { dayMonth, money } from "../sections";
+import { useSwipe } from "../swipe";
 import { ScatterText } from "../ui";
 import { termsLines } from "./Leases";
+import { INK_MS, Sides, type Peel, type Role, type Side, type TabAction } from "./PaperSides";
 
 export type PathPage = { title: string; body?: ReactNode };
-
-/** Далі, ніж на стільки, — це вже «перегорнути», а не випадковий рух. */
-const SWIPE_PX = 50;
 
 // Де людина була востаннє: етап змінився — видно, як аркуш відгортається.
 const lastAt = new Map<string, number>();
 
 export function DealPath({ id, pages, at, children }: { id: string; pages: PathPage[]; at: number; children?: ReactNode }) {
-  const [view, setView] = useState(() => Math.min(lastAt.get(id) ?? at, at));
-  const [shift, setShift] = useState<number | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
-
+  // Етап, до якого вже догорнули: новий відкриваємо, коли людина побачила, що в графі написано.
+  const [now, setNow] = useState(() => Math.min(lastAt.get(id) ?? at, at));
+  const [view, setView] = useState(now);
   useEffect(() => {
-    lastAt.set(id, at);
-    setView(at);
-  }, [id, at]);
-
-  function move(e: PointerEvent<HTMLDivElement>) {
-    if (!start.current) return;
-    const x = e.clientX - start.current.x;
-    if (shift === null) {
-      const y = e.clientY - start.current.y;
-      if (Math.abs(x) < 10 || Math.abs(x) < Math.abs(y)) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
+    if (now === at) {
+      lastAt.set(id, at);
+      return;
     }
-    // Вперед за поточний етап і назад за перший гортати нікуди.
-    setShift(x < 0 ? (view < at ? x : 0) : view > 0 ? x : 0);
-  }
-  function drop(turn: boolean) {
-    start.current = null;
-    if (turn && shift !== null && Math.abs(shift) > SWIPE_PX) setView(shift < 0 ? view + 1 : view - 1);
-    setShift(null);
-  }
+    const timer = window.setTimeout(() => {
+      setNow(at);
+      setView(at);
+    }, at > now ? INK_MS : 0);
+    return () => window.clearTimeout(timer);
+  }, [id, at, now]);
+  // Вперед за поточний етап і назад за перший гортати нікуди.
+  const { shift, handlers } = useSwipe({ next: view < now, prev: view > 0 }, (dir) => setView(view + dir));
 
   const place = (i: number) => (i < view ? " past" : i === view ? "" : i === view + 1 ? " next" : " far");
   const dragged = (i: number) => {
@@ -59,12 +49,7 @@ export function DealPath({ id, pages, at, children }: { id: string; pages: PathP
       <section className="path-desk">
         <div
           className="path-stack"
-          onPointerDown={(e) => {
-            if (e.isPrimary) start.current = { x: e.clientX, y: e.clientY };
-          }}
-          onPointerMove={move}
-          onPointerUp={() => drop(true)}
-          onPointerCancel={() => drop(false)}
+          {...handlers}
         >
           {pages.map((p, i) => (
             <article
@@ -90,8 +75,8 @@ export function DealPath({ id, pages, at, children }: { id: string; pages: PathP
             <li key={p.title}>
               <button
                 type="button"
-                className={`${i <= at ? "done" : ""}${i === view ? " here" : ""}`}
-                disabled={i > at}
+                className={`${i <= now ? "done" : ""}${i === view ? " here" : ""}`}
+                disabled={i > now}
                 aria-label={t("path_step", { n: String(i + 1), of: String(pages.length), title: p.title })}
                 aria-current={i === view ? "step" : undefined}
                 onClick={() => setView(i)}
@@ -100,28 +85,18 @@ export function DealPath({ id, pages, at, children }: { id: string; pages: PathP
           ))}
         </ol>
       </section>
-      {view !== at && (
-        <button type="button" className="button secondary path-back" onClick={() => setView(at)}>
+      {view !== now && (
+        <button type="button" className="button secondary path-back" onClick={() => setView(now)}>
           {t("path_to_now")}
         </button>
       )}
       {/* Не прибираємо, а ховаємо: у договорі людина могла вже щось вписати. */}
-      <div hidden={view !== at}>{children}</div>
+      <div hidden={view !== now}>{children}</div>
     </>
   );
 }
 
 // ------------------------------------------------------------ вміст аркушів
-
-type SideState = "empty" | "mine" | "agreed" | "proposed" | "signed" | "review" | "rejected";
-type Role = "landlord" | "tenant";
-export type Side = { role: Role; name: string; state: SideState; text: string };
-
-/** Розчерк — умовний малюнок, не справжній підпис. */
-const SCRIBBLE = {
-  landlord: "M4 24c6-14 12-20 15-17s-7 18-3 19 9-13 13-13-2 11 2 11 6-10 10-10 0 9 4 9 8-8 13-9 14-1 30-5",
-  tenant: "M6 12c8-8 18-8 17-1S9 25 12 27s14-16 19-16-5 13 0 13 7-12 11-12-1 10 4 10 8-7 12-7 12 3 29-3",
-};
 
 function Big({ children, small }: { children: ReactNode; small?: string }) {
   return (
@@ -135,31 +110,6 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return (
     <span className="deal-facts">
       {rows.map(([label, value]) => [<span key={label}>{label}</span>, <b key={`${label}=`}>{value}</b>])}
-    </span>
-  );
-}
-
-function Sides({ sides }: { sides: Side[] }) {
-  if (sides.length === 0) return null;
-  return (
-    <span className="deal-sides">
-      {sides.map((s) => (
-        <span key={s.role} className={`deal-side ${s.state}`}>
-          <span className="deal-role">{t(s.role === "landlord" ? "dp_landlord" : "dp_tenant")}</span>
-          <span className="deal-mark" aria-hidden>
-            {s.state === "agreed" && <Icon name="check" size={26} />}
-            {s.state === "mine" && <Icon name="pen" size={22} />}
-            {s.state === "proposed" && <Icon name="swap" size={22} />}
-            {(s.state === "signed" || s.state === "review") && (
-              <svg viewBox="0 0 96 32">
-                <path d={SCRIBBLE[s.role]} />
-              </svg>
-            )}
-          </span>
-          <b>{s.name}</b>
-          <span className="deal-state">{s.text}</span>
-        </span>
-      ))}
     </span>
   );
 }
@@ -191,8 +141,7 @@ function periodText(from: string, to: string): string {
   return `${short(from)} – ${short(to)}`.replace(/ /g, "\u00a0");
 }
 
-const other = (role: Role): Role => (role === "landlord" ? "tenant" : "landlord");
-const both = (one: Side, two: Side): Side[] => (one.role === "landlord" ? [one, two] : [two, one]);
+const ROLES: Role[] = ["landlord", "tenant"];
 
 // ------------------------------------------------------------ Заявка
 
@@ -204,13 +153,20 @@ export function ApplicationDraft({
   age,
   landlord,
   text,
+  sent,
+  busy,
   onText,
+  onSend,
 }: {
   name: string;
   age: number | null;
   landlord: string;
   text: string;
+  /** Надіслано — графа вже підписана. */
+  sent: boolean;
+  busy: boolean;
   onText: (text: string) => void;
+  onSend: (peel: Peel) => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   // Поле росте разом з текстом (і зі збереженою чернеткою): свого прокручування на аркуші немає.
@@ -235,6 +191,7 @@ export function ApplicationDraft({
             rows={6}
             maxLength={500}
             value={text}
+            readOnly={busy}
             aria-label={t("ap_new_placeholder")}
             placeholder=" "
             onChange={(e) => onText(e.target.value)}
@@ -244,9 +201,10 @@ export function ApplicationDraft({
           </span>
         </div>
         <Sides
+          busy={busy}
           sides={[
-            { role: "landlord", name: landlord, state: "empty", text: "" },
-            { role: "tenant", name: t("dp_you"), state: "mine", text: t("dp_mine") },
+            { role: "landlord", name: landlord, kind: "wait", text: "" },
+            { role: "tenant", name: t("dp_you"), kind: "done", text: t("dp_sent"), tabs: sent ? undefined : [{ label: t("dp_send"), onClick: onSend }] },
           ]}
         />
       </article>
@@ -254,29 +212,51 @@ export function ApplicationDraft({
   );
 }
 
-export function ApplicationPage({ card }: { card: ApplicationCard }) {
+/** Заявку колись погодили — навіть якщо потім хтось не прийшов на огляд. */
+const APPROVED = new Set<Application["status"]>(["approved", "showing_scheduled", "showing_done", "no_show", "lease_created"]);
+
+/** Графи заявки: відповідь власника й підпис орендаря. Без дій (`acts`) — лише стани. */
+export function applicationSides(card: Application, acts: { approve?: TabAction["onClick"]; decline?: TabAction["onClick"]; withdraw?: TabAction["onClick"] } = {}): Side[] {
   const me: Role = card.my_role === "landlord" ? "landlord" : "tenant";
+  const nameOf = (role: Role) => (role === me ? t("dp_you") : card.other.display_name);
+  const landlord: Side = { role: "landlord", name: nameOf("landlord"), kind: "wait", text: "" };
+  if (APPROVED.has(card.status)) Object.assign(landlord, { kind: "done", text: t("dp_agreed") });
+  else if (card.status === "declined") Object.assign(landlord, { kind: "no", text: t("dp_declined") });
+  else if (card.status === "expired") landlord.text = t("ap_status_expired");
+  else if (card.status === "pending") {
+    landlord.text = t(card.viewed ? "dp_seen" : "dp_unseen");
+    if (acts.approve && acts.decline)
+      landlord.tabs = [
+        { label: t("ap_approve"), onClick: acts.approve },
+        { label: t("ap_decline"), tone: "no", onClick: acts.decline },
+      ];
+  }
+  const withdrawn = card.status === "withdrawn";
+  return [
+    landlord,
+    {
+      role: "tenant",
+      name: nameOf("tenant"),
+      kind: withdrawn ? "no" : "done",
+      text: t(withdrawn ? "ap_status_withdrawn" : "dp_sent"),
+      below: card.status === "pending" && acts.withdraw ? { label: t("dp_withdraw"), tone: "no", onClick: acts.withdraw } : undefined,
+    },
+  ];
+}
+
+export function ApplicationPage({ card, sides, busy }: { card: Application; sides: Side[]; busy?: boolean }) {
+  const landlord = card.my_role !== "tenant";
   const { display_name: name, age } = card.other;
   const price = money(card.listing.price_amount);
   const rows: [string, ReactNode][] = [[t("dp_sent"), dayMonth(card.created_at)]];
   if (card.status === "pending") rows.push([t("dp_answer_until"), dayMonth(card.expires_at)]);
-  if (me === "landlord") rows.push([t("dp_listing_price"), price]);
-  const nameOf = (role: Role) => (role === me ? t("dp_you") : name);
-  const answered = card.contacts != null;
-  const landlord: Side = {
-    role: "landlord",
-    name: nameOf("landlord"),
-    state: answered ? "agreed" : me === "landlord" ? "mine" : "empty",
-    text: t(answered ? "dp_agreed" : me === "landlord" ? "dp_mine" : "dp_waiting"),
-  };
-  const tenant: Side = { role: "tenant", name: nameOf("tenant"), state: "agreed", text: t("dp_side_sent") };
+  if (landlord) rows.push([t("dp_listing_price"), price]);
   return (
     <>
-      {me === "landlord" ? <Big>{personTitle(name, age)}</Big> : <Big small={t("dp_per_month")}>{price}</Big>}
+      {landlord ? <Big>{personTitle(name, age)}</Big> : <Big small={t("dp_per_month")}>{price}</Big>}
       <Facts rows={rows} />
       {card.message && <p className="deal-quote">«{card.message}»</p>}
-      {/* Закриту заявку вже ніхто не погоджує. */}
-      {(answered || card.status === "pending") && <Sides sides={[landlord, tenant]} />}
+      <Sides sides={sides} busy={busy} />
     </>
   );
 }
@@ -303,8 +283,8 @@ export function TermsPage({
   next,
   pay,
   sides,
+  busy,
   notes = [],
-  onEdit,
   onInviteCo,
 }: {
   now: TermsLike;
@@ -313,10 +293,9 @@ export function TermsPage({
   /** Куди платити, словами. */
   pay: string | null;
   sides: Side[];
+  busy?: boolean;
   /** Рядки під умовами: співмешканці, неприйняті запрошення. */
   notes?: string[];
-  /** Змінити чи запропонувати зміни — лише тому, хто зараз може. */
-  onEdit?: () => void;
   onInviteCo?: () => void;
 }) {
   const lines = termsLines(now.terms);
@@ -369,20 +348,59 @@ export function TermsPage({
           </>
         )}
       </div>
-      <Sides sides={sides} />
-      {onEdit && <Action icon="edit" label={t("ls_edit")} onClick={onEdit} />}
+      <Sides sides={sides} busy={busy} />
     </>
   );
 }
 
-/** Хто погодив умови заявки. Чинні умови завжди власникові, тож його згода — вже є. */
-export function dealSides(card: ApplicationCard): Side[] {
+type TermsActs = {
+  /** Погодити чинні умови або запропоновані зміни. */
+  yes?: TabAction["onClick"];
+  /** Відхилити запропоновані зміни. */
+  no?: TabAction["onClick"];
+  /** Змінити чи запропонувати зміни — лише тому, хто зараз може. */
+  edit?: () => void;
+};
+
+/** Графи умов: хто погодив, хто пропонує зміни, від кого чекаємо відповіді. */
+function termsSides(names: Record<Role, string>, me: Role | null, agreed: Record<Role, boolean>, proposedBy: Role | null, acts: TermsActs): Side[] {
+  return ROLES.map((role): Side => {
+    const mine = role === me;
+    const base = { role, name: names[role] };
+    const below: TabAction | undefined = mine && acts.edit ? { label: t("ls_edit"), tone: "edit", onClick: acts.edit } : undefined;
+    if (proposedBy === role) return { ...base, kind: "swap", text: t("dp_proposed"), below };
+    if (!proposedBy && agreed[role]) return { ...base, kind: "done", text: t("dp_agreed"), below };
+    const waiting: Side = { ...base, kind: "wait", text: t(proposedBy ? "dp_considers" : "dp_waiting") };
+    if (!mine || !acts.yes) return waiting;
+    const tabs: TabAction[] = [{ label: t(proposedBy ? "ls_proposal_accept" : "ls_accept_terms"), onClick: acts.yes }];
+    if (acts.no) tabs.push({ label: t("ls_proposal_decline"), tone: "no", onClick: acts.no });
+    else if (acts.edit) tabs.push({ label: t("dp_edit"), tone: "edit", onClick: acts.edit });
+    return { ...waiting, tabs };
+  });
+}
+
+/** Графи умов у заявці. Чинні умови завжди власникові, тож його згода — вже є. */
+export function dealSides(card: ApplicationCard, acts: TermsActs & { setup?: () => void; contract?: TabAction["onClick"] }): Side[] {
   const me: Role = card.my_role === "landlord" ? "landlord" : "tenant";
-  const nameOf = (role: Role) => (role === me ? t("dp_you") : card.other.display_name);
-  const asked = (role: Role): Side => ({ role, name: nameOf(role), state: role === me ? "mine" : "empty", text: t(role === me ? "dp_mine" : "dp_waiting") });
-  const agreed = (role: Role): Side => ({ role, name: nameOf(role), state: "agreed", text: t("dp_agreed") });
-  if (card.deal?.proposal) return both(asked("landlord"), { role: "tenant", name: nameOf("tenant"), state: "proposed", text: t("dp_proposed") });
-  return both(agreed("landlord"), card.deal_turn === "agreed" ? agreed("tenant") : asked("tenant"));
+  const names = { landlord: card.other.display_name, tenant: card.other.display_name, [me]: t("dp_you") };
+  if (!card.deal)
+    return [
+      { role: "landlord", name: names.landlord, kind: "wait", text: t("dp_sets"), tabs: acts.setup && [{ label: t("dp_set_terms"), onClick: acts.setup }] },
+      { role: "tenant", name: names.tenant, kind: "wait", text: "" },
+    ];
+  const agreed = card.deal_turn === "agreed";
+  const sides = termsSides(names, me, { landlord: true, tenant: agreed }, card.deal.proposal ? "tenant" : null, acts);
+  const landlord = sides[0];
+  // Умови погоджено — далі крок власника: договір.
+  if (agreed && landlord) {
+    if (!acts.contract) sides[0] = { ...landlord, kind: "wait", text: t("dp_prepares") };
+    else {
+      const tabs: TabAction[] = [{ label: t("ap_to_contract"), onClick: acts.contract }];
+      if (acts.edit) tabs.push({ label: t("dp_edit"), tone: "edit", onClick: acts.edit });
+      sides[0] = { ...landlord, tabs, below: undefined };
+    }
+  }
+  return sides;
 }
 
 function leaseNames(l: Lease): Record<Role, string> {
@@ -393,71 +411,66 @@ function leaseNames(l: Lease): Record<Role, string> {
   return { landlord: of("landlord"), tenant: of("tenant") };
 }
 
-/** Хто погодив умови оренди, створеної без заявки (за запрошенням). */
-export function leaseSides(l: Lease): Side[] {
-  const names = leaseNames(l);
+/** Графи умов оренди, створеної без заявки (за запрошенням). */
+export function leaseSides(l: Lease, acts: TermsActs): Side[] {
+  const me: Role | null = l.my_role === "landlord" ? "landlord" : l.my_role === "responsible" ? "tenant" : null;
   // Далі етапу «Умови» погоджено обома.
   const done = l.status !== "awaiting_tenant" && l.status !== "draft";
-  const side = (role: Role): Side => {
-    const me = l.my_role === (role === "tenant" ? "responsible" : "landlord");
-    if (!done && l.proposal && (l.proposal.by === "landlord") === (role === "landlord")) return { role, name: names[role], state: "proposed", text: t("dp_proposed") };
-    if (done || (l.agreement[role] === "agreed" && !l.proposal)) return { role, name: names[role], state: "agreed", text: t("dp_agreed") };
-    return { role, name: names[role], state: me ? "mine" : "empty", text: t(me ? "dp_mine" : "dp_waiting") };
-  };
-  return [side("landlord"), side(other("landlord"))];
+  const agreed = { landlord: done || l.agreement.landlord === "agreed", tenant: done || l.agreement.tenant === "agreed" };
+  const by = done || !l.proposal ? null : l.proposal.by === "landlord" ? "landlord" : "tenant";
+  const sides = termsSides(leaseNames(l), me, agreed, by, acts);
+  if (l.members.some((m) => m.role === "responsible")) return sides;
+  // Орендаря ще немає: чекаємо, доки відкриють запрошення.
+  return sides.map((s) => (s.role === "tenant" ? { ...s, name: "—", kind: "wait", text: t("dp_not_joined") } : s));
 }
 
 // ------------------------------------------------------------ Договір
 
-const SIGNATURE: Record<"none" | "accepted" | "review" | "rejected", SideState> = {
-  none: "empty",
-  accepted: "signed",
-  review: "review",
-  rejected: "rejected",
-};
+/** Що робить закладка власного кроку: вписати ПІБ, сформувати договір чи підписати. */
+export type ContractActs = { name: () => void; generate: TabAction["onClick"]; sign: () => void };
 
-export function ContractPage({ l, contract, onOpen }: { l: Lease; contract: ContractState | null; onOpen: () => void }) {
+function contractSide(s: ContractState, role: Role, base: Pick<Side, "role" | "name">, acts: ContractActs): Side {
+  const party = s.parties.find((p) => p.role === role);
+  const mine = !!party?.is_me;
+  const live = !!s.contract && ["sent", "partially_signed", "signed"].includes(s.contract.status) && !s.stale;
+  const wait = (key: TextKey, tab?: TabAction | false): Side => ({ ...base, kind: "wait", text: t(key), tabs: tab ? [tab] : undefined });
+  if (live) {
+    const sig = party?.signature?.state;
+    if (sig === "accepted") return { ...base, kind: "signed", text: t("ct_sig_accepted") };
+    if (sig === "review") return { ...base, kind: "swap", text: t("dp_checking") };
+    const sign = mine && s.can_sign && { label: t("dp_sign"), onClick: acts.sign };
+    if (sig === "rejected" && !sign) return { ...base, kind: "no", text: t("dp_sig_rejected") };
+    return wait("dp_not_signed", sign);
+  }
+  if (!party?.legal_name) return wait("dp_name_wait", mine && { label: t("dp_name_write"), onClick: acts.name });
+  // ПІБ є в обох — договір формує власник.
+  if (role === "landlord" && !s.needs_names) return wait("dp_prepares", mine && s.can_generate && { label: t("dp_generate"), onClick: acts.generate });
+  return { ...base, kind: "done", text: t("dp_name_done") };
+}
+
+export function ContractPage({ l, contract, acts, busy, onOpen }: { l: Lease; contract: ContractState | null; acts: ContractActs; busy?: boolean; onOpen: () => void }) {
   const names = leaseNames(l);
-  const party = (role: Role) => contract?.parties.find((p) => p.role === role);
-  const side = (role: Role): Side => {
-    const sig = party(role)?.signature?.state ?? "none";
-    const mine = sig === "none" && !!contract?.can_sign && !!party(role)?.is_me;
-    return { role, name: names[role], state: mine ? "mine" : (SIGNATURE[sig as keyof typeof SIGNATURE] ?? "empty"), text: mine ? t("dp_mine") : t(`ct_sig_${sig}` as TextKey) };
-  };
-  // Договір, підписаний поза Домовиком, підтверджують цілком — місць для підписів немає.
-  const sides = contract && contract.contract?.source !== "uploaded_external" ? [side("landlord"), side("tenant")] : [];
-  const people = (["landlord", "tenant"] as const).flatMap((role): [string, ReactNode][] => {
-    const name = party(role)?.legal_name;
+  // Договір, підписаний поза Домовиком, підтверджують цілком — граф для підписів немає.
+  const sides = contract && contract.contract?.source !== "uploaded_external" ? ROLES.map((role) => contractSide(contract, role, { role, name: names[role] }, acts)) : [];
+  const people = ROLES.flatMap((role): [string, ReactNode][] => {
+    const name = contract?.parties.find((p) => p.role === role)?.legal_name;
     return name ? [[t(role === "landlord" ? "dp_landlord" : "dp_tenant"), name]] : [];
   });
   return (
     <>
       <Big small={t("dp_per_month")}>{money(l.rent_amount)}</Big>
       <Facts rows={[[t("lf_period"), periodText(l.start_date, l.end_date)], ...people]} />
-      <Sides sides={sides} />
+      <Sides sides={sides} busy={busy} />
       <Action icon="doc" label={t("dp_open")} onClick={onOpen} />
     </>
   );
 }
 
-/** Чий хід з договором — одним рядком. */
-export function contractState(s: ContractState | null): { text: string; tone?: "action" } {
-  if (!s) return { text: t("dp_title") };
-  const landlord = s.my_role === "landlord";
-  const role = (tenant: TextKey, owner: TextKey) => t(landlord ? tenant : owner);
-  const me = s.parties.find((p) => p.is_me);
-  const c = s.contract;
-  const live = c && ["sent", "partially_signed"].includes(c.status) && !s.stale;
-  if (live && c.source === "uploaded_external")
-    return s.awaiting_my_confirmation ? { text: t("ss_confirm_contract"), tone: "action" } : { text: role("ss_wait_tenant_confirm", "ap_wait_landlord") };
-  if (live) {
-    if (s.can_sign) return { text: t("ss_sign_contract"), tone: "action" };
-    if (me?.signature?.state === "review") return { text: t("ss_sign_review") };
-    return { text: role("ss_wait_tenant_sign", "ss_wait_landlord_sign") };
-  }
-  if (me && !me.legal_name) return { text: t("ss_my_name"), tone: "action" };
-  if (s.needs_names) return { text: role("ss_wait_tenant_name", "ss_wait_landlord_name") };
-  return s.can_generate ? { text: t("ss_make_contract"), tone: "action" } : { text: t("ap_wait_landlord") };
+/** Договір, підписаний поза Домовиком: граф немає, тож чий хід — рядком під аркушем. */
+export function externalState(s: ContractState | null): { text: string; tone?: "action" } | null {
+  if (s?.contract?.source !== "uploaded_external" || s.lease_status !== "awaiting_signatures") return null;
+  if (s.awaiting_my_confirmation) return { text: t("ss_confirm_contract"), tone: "action" };
+  return { text: t(s.my_role === "landlord" ? "ss_wait_tenant_confirm" : "ap_wait_landlord") };
 }
 
 // ------------------------------------------------------------ Ключі

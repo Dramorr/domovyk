@@ -6430,12 +6430,20 @@ div.sec-row:active {
 }
 
 .path-stack {
+  position: relative;
+  isolation: isolate;
   display: grid;
   max-width: 544px;
   margin: 0 auto;
   padding: 20px 24px 26px;
   overflow: hidden;
   touch-action: pan-y;
+}
+
+/* Мишею теж гортаємо, а не виділяємо текст. Чернетка — не в .path-desk: там пишуть. */
+.path-desk .path-stack {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .path-sheet {
@@ -6511,15 +6519,19 @@ div.sec-row:active {
   cursor: default;
 }
 
-.path-act {
-  min-height: 72px;
+/* Закладка договору веде до кроків під аркушем. */
+.path-desk ~ div .card {
+  scroll-margin-top: 12px;
+}
+
+.path-note {
+  margin: 16px 0 0;
 }
 
 .path-back {
   margin-top: 16px;
 }
 
-.path-act .state-line,
 .ask .state-line {
   margin-bottom: 12px;
 }
@@ -6528,6 +6540,10 @@ div.sec-row:active {
   .path-sheet,
   .path-dots button::before {
     transition: none;
+  }
+
+  .deal-ink.fresh {
+    animation: none;
   }
 }
 
@@ -6546,6 +6562,10 @@ div.sec-row:active {
 .sheet.desk .path-stack {
   margin: 0 -16px;
   padding-top: 10px;
+}
+
+.path-sheet.draft {
+  z-index: 1;
 }
 
 /* Пишемо просто на аркуші: лінійки замість рамки, поле росте разом з текстом. */
@@ -6644,69 +6664,234 @@ div.sec-row:active {
 }
 
 .deal-side {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
   font-size: 14px;
   line-height: 1.35;
 }
 
 .deal-side b {
+  display: block;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.deal-role,
-.deal-state {
+.deal-role {
+  display: block;
   color: var(--text-2);
   font-size: 13px;
 }
 
-/* Лінія під підпис. */
-.deal-mark {
+/* Графа (PaperSides.tsx, ADR 0044): стан від руки або закладки твоєї відповіді. */
+.deal-slot {
   display: flex;
   align-items: flex-end;
-  height: 40px;
-  margin-bottom: 6px;
-  padding-bottom: 3px;
+  height: 52px;
+  margin: 4px 0 6px;
+  padding-bottom: 6px;
   border-bottom: 1.5px solid var(--text-3);
   color: var(--brand-ink);
 }
 
-.deal-mark svg:not(.icon) {
+.deal-sides.two .deal-slot {
+  height: 97px;
+}
+
+.deal-slot.wait {
+  color: var(--text-2);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.deal-slot.swap {
+  border-color: var(--amber);
+  color: var(--amber-700);
+}
+
+.deal-slot.no {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.deal-slot:is(.done, .swap, .no) .deal-ink {
+  font: 600 24px/0.95 Caveat, cursive;
+}
+
+.deal-ink.fresh {
+  animation: ink 0.5s ease-out;
+}
+
+@keyframes ink {
+  from {
+    clip-path: inset(-4px 100% -4px 0);
+  }
+
+  to {
+    clip-path: inset(-4px -4px -4px 0);
+  }
+}
+
+.deal-ink svg {
+  display: block;
   width: 96px;
   height: 32px;
   fill: none;
-  stroke: var(--brand-ink);
+  stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.deal-side.review .deal-mark svg {
-  opacity: 0.45;
+/* Закладка «підпиши тут»: приклеєна до краю аркуша, вістрям до графи. */
+.paper-tab,
+.paper-roll {
+  --c: #a5d9b3;
+  --ci: #123c24;
 }
 
-.deal-side.mine .deal-mark,
-.deal-side.proposed .deal-mark {
-  border-bottom-color: var(--amber);
-  color: var(--amber-700);
+.paper-tab.no,
+.paper-roll.no {
+  --c: #f4b4ac;
+  --ci: #6d1610;
 }
 
-.deal-side.mine .deal-mark {
+.paper-tab.edit,
+.paper-roll.edit {
+  --c: #f6e3a1;
+  --ci: #4f3e08;
+}
+
+.deal-slot.act {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 0 5px;
   border-bottom-style: dashed;
 }
 
-.deal-side.mine .deal-state,
-.deal-side.proposed .deal-state {
-  color: var(--amber-700);
-  font-weight: 600;
+.deal-side.tenant .deal-slot.act {
+  align-items: flex-end;
 }
 
-.deal-side.rejected .deal-state {
-  color: var(--danger);
+.deal-slot.act,
+.deal-below {
+  filter: drop-shadow(0 1px 1.5px rgb(23 33 28 / 28%));
+}
+
+.deal-below:not(:has(.paper-tab)) {
+  filter: none;
+}
+
+.paper-tab {
+  flex: none;
+  width: calc(100% + 26px);
+  height: 40px;
+  margin-left: -26px;
+  padding: 0 20px 0 26px;
+  border: 0;
+  background: var(--c);
+  clip-path: polygon(0 0, calc(100% - 15px) 0, 100% 50%, calc(100% - 15px) 100%, 0 100%);
+  color: var(--ci);
+  font: 700 15px/1 Manrope, sans-serif;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.deal-side.tenant .paper-tab {
+  margin: 0 -26px 0 0;
+  padding: 0 26px 0 20px;
+  clip-path: polygon(15px 0, 100% 0, 100% 100%, 15px 100%, 0 50%);
+  text-align: right;
+}
+
+/* Обводку обрізало б разом з вістрям — фокус видно підкресленням. */
+.paper-tab:focus-visible {
+  outline: 0;
+  text-decoration: underline 2px;
+  text-underline-offset: 4px;
+}
+
+.paper-roll {
+  position: absolute;
+  left: 0;
+  width: 20px;
+  height: 48px;
+  filter: drop-shadow(0 1px 2px rgb(23 33 28 / 35%));
+  pointer-events: none;
+}
+
+.roll-c {
+  fill: var(--c);
+}
+
+.roll-ink {
+  fill: none;
+  stroke: var(--ci);
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+
+.deal-below {
+  display: block;
+  height: 46px;
+  padding-top: 4px;
+}
+
+.deal-below .link {
+  min-height: 40px;
+  padding: 0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* Стопка нових заявок (ApplicationStack.tsx). */
+.heap-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.path-desk.heap {
+  margin-top: 10px;
+}
+
+.path-sheet.heap {
+  min-height: 390px;
+}
+
+.heap-count {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: -16px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.heap-count button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-ink);
+  cursor: pointer;
+}
+
+.heap-count button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.heap-count .prev .icon {
+  transform: scaleX(-1);
 }
 
 .deal-terms {

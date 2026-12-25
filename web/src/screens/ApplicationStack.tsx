@@ -1,0 +1,221 @@
+// Стопка нових заявок (FR-APP-2, ADR 0044): власник гортає аркуші й відповідає закладкою просто
+// на заявці. Свайп лише гортає, рішення — тільки закладкою. Багато заявок — спершу списком.
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import { api, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
+import { t, type TextKey } from "../i18n";
+import { Icon } from "../icons";
+import { useSwipe } from "../swipe";
+import { errorText, Sheet, SheetHead } from "../ui";
+import { ApplicationPage, applicationSides } from "./DealPath";
+import { INK_MS, type Peel } from "./PaperSides";
+
+const REASONS: DeclineReason[] = ["rented", "terms", "other"];
+/** Стільки аркушів уже не гортають: починаємо зі списку. */
+const LIST_FROM = 20;
+const FLY_MS = 380;
+
+const pause = (ms: number) => new Promise((done) => window.setTimeout(done, ms));
+
+/** Причина стоїть і всередині речення, і окремою кнопкою. */
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Шторка «Причина відмови»: обрав — вона закривається, а закладка на аркуші скручується. */
+export function DeclineSheet({ onPick, onClose }: { onPick: (reason: DeclineReason) => void; onClose: () => void }) {
+  const [picked, setPicked] = useState(false);
+  return (
+    <Sheet label={t("ap_decline_title")} onClose={onClose}>
+      {(close) => (
+        <>
+          <SheetHead title={t("ap_decline_title")} onClose={close} />
+          <p className="hint small">{t("ap_decline_hint")}</p>
+          {REASONS.map((r) => (
+            <button
+              key={r}
+              className="button secondary"
+              disabled={picked}
+              onClick={() => {
+                setPicked(true);
+                close();
+                onPick(r);
+              }}
+            >
+              {capitalize(t(`ap_reason_${r}` as TextKey))}
+            </button>
+          ))}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+export function ApplicationStack({
+  items,
+  row,
+  onCard,
+  onSeen,
+}: {
+  /** Усі заявки квартири: нові відбираємо самі. */
+  items: Application[];
+  row: (item: Application, onOpen: () => void) => ReactNode;
+  /** Відповіли — заявка переходить у список. */
+  onCard: (card: ApplicationCard) => void;
+  onSeen: (id: string) => void;
+}) {
+  // Заявка, на яку саме відповідають: лишається в стопці, доки аркуш не відлетить.
+  const [held, setHeld] = useState<Application | null>(null);
+  // Першими — ті, на які раніше спливає час відповісти.
+  const people = items
+    .filter((x) => x.status === "pending" || x.id === held?.id)
+    .sort((a, b) => a.expires_at.localeCompare(b.expires_at) || a.id.localeCompare(b.id));
+  const [list, setList] = useState(people.length >= LIST_FROM);
+  const [cur, setCur] = useState<string | null>(null);
+  const [fly, setFly] = useState<{ dir: 1 | -1; to: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [declining, setDeclining] = useState<Peel | null>(null);
+  const top = useRef<HTMLElement>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const at = Math.max(0, people.findIndex((x) => x.id === cur));
+  const item = people[at];
+  const locked = busy || !!fly;
+  const turn = (dir: 1 | -1) => {
+    const to = people[at + dir];
+    if (to && !locked) void leave(dir, to.id);
+  };
+  const { shift, handlers } = useSwipe({ next: !locked && at < people.length - 1, prev: !locked && at > 0 }, turn);
+
+  // Аркуш побачили — орендареві «Переглянув».
+  const unseen = !list && item && !item.viewed ? item.id : null;
+  const seen = useRef(onSeen);
+  seen.current = onSeen;
+  useEffect(() => {
+    const el = top.current;
+    if (!unseen || !el) return;
+    const watch = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        watch.disconnect();
+        api
+          .application(unseen)
+          .then(() => seen.current(unseen))
+          .catch(() => undefined);
+      },
+      { threshold: 0.5 },
+    );
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [unseen]);
+
+  if (!item) return null;
+
+  async function leave(dir: 1 | -1, to: string | null) {
+    setError(null);
+    setFly({ dir, to });
+    await pause(FLY_MS);
+    setCur(to);
+    setFly(null);
+  }
+
+  async function decide(status: "approved" | "declined", action: () => Promise<ApplicationCard>, peel: Peel) {
+    if (!item) return;
+    const curl = peel();
+    setBusy(true);
+    setError(null);
+    setHeld(item);
+    try {
+      const [card] = await Promise.all([action(), curl.done]);
+      setHeld({ ...item, status });
+      await pause(INK_MS);
+      if (alive.current) await leave(1, (people[at + 1] ?? people[at - 1])?.id ?? null);
+      onCard(card);
+    } catch (e) {
+      curl.undo();
+      setError(errorText(e));
+    }
+    setHeld(null);
+    setBusy(false);
+  }
+
+  const title = `${t("ap_fresh")}${people.length > 1 ? ` · ${people.length}` : ""}`;
+  if (list)
+    return (
+      <>
+        <h2 className="section-title">{title}</h2>
+        <div className="sec-rows">
+          {people.map((x) =>
+            row(x, () => {
+              setCur(x.id);
+              setList(false);
+            }),
+          )}
+        </div>
+      </>
+    );
+
+  const next = fly?.to ? people.find((x) => x.id === fly.to) : null;
+  const sheet = (x: Application, onTop: boolean) => {
+    const x1 = onTop && fly ? `translateX(calc(${-fly.dir * 100}% - ${fly.dir * 13}px)) rotate(${-fly.dir * 2}deg)` : undefined;
+    const drag = onTop && shift ? { transform: `translateX(${shift}px) rotate(${shift / 70}deg)`, transition: "none" } : undefined;
+    const shown = held?.id === x.id ? held : x;
+    return (
+      <article key={x.id} ref={onTop ? top : undefined} className="path-sheet heap" style={{ zIndex: onTop ? 2 : 1, transform: x1, ...drag }}>
+        <span className="deal-title">{t("path_app")}</span>
+        <ApplicationPage
+          card={x}
+          busy={locked}
+          sides={applicationSides(shown, {
+            approve: (peel) => void decide("approved", () => api.approveApplication(x.id), peel),
+            decline: (peel) => setDeclining(() => peel),
+          })}
+        />
+      </article>
+    );
+  };
+
+  return (
+    <>
+      <div className="heap-head">
+        <h2 className="section-title">{title}</h2>
+        {people.length > 1 && (
+          <button type="button" className="link" disabled={locked} onClick={() => setList(true)}>
+            {t("ap_as_list")}
+          </button>
+        )}
+      </div>
+      <section className="path-desk heap">
+        <div className="path-stack" {...handlers}>
+          {people.length > 2 && <span className="path-sheet far" aria-hidden />}
+          {people.length > 1 && <span className="path-sheet next" aria-hidden />}
+          {next && sheet(next, false)}
+          {sheet(item, true)}
+        </div>
+        {people.length > 1 && (
+          <div className="heap-count">
+            <button type="button" className="prev" aria-label={t("ap_prev")} disabled={locked || at === 0} onClick={() => turn(-1)}>
+              <Icon name="chevron" size={22} />
+            </button>
+            <span aria-live="polite">{t("ap_n_of", { n: String(at + 1), of: String(people.length) })}</span>
+            <button type="button" aria-label={t("ap_next")} disabled={locked || at === people.length - 1} onClick={() => turn(1)}>
+              <Icon name="chevron" size={22} />
+            </button>
+          </div>
+        )}
+      </section>
+      {error && <p className="error">{error}</p>}
+      {declining && (
+        <DeclineSheet onPick={(reason) => void decide("declined", () => api.declineApplication(item.id, reason), declining)} onClose={() => setDeclining(null)} />
+      )}
+    </>
+  );
+}

@@ -1,10 +1,10 @@
 // Заявки (M6, BOT_FLOWS §5–6, FR-APP-1..3, 6, 7, ADR 0043). Заявка — перші два аркуші шляху оренди:
-// «Заявка» й «Умови»; погодили умови — власник переходить до договору. До схвалення сторони бачать
+// «Заявка» й «Умови»; відповідають закладками в графах підпису (ADR 0044). До схвалення сторони бачать
 // одна одну (ім'я, вік), але не контакти, квартиру й поверх (правило 9).
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { api, ApiFailure, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
+import { api, ApiFailure, type Application, type ApplicationCard } from "../api/client";
 import { loadDraft, saveDraft } from "../applyDraft";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
@@ -12,8 +12,10 @@ import { useLiveData } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
-import { Rows, SectionRow, StateLine, type Line, type Tone } from "../sections";
-import { ApplicationDraft, ApplicationPage, dealSides, DealPath, payText, TermsPage, type PathPage } from "./DealPath";
+import { Rows, SectionRow, type Line, type Tone } from "../sections";
+import { ApplicationStack, DeclineSheet } from "./ApplicationStack";
+import { ApplicationDraft, ApplicationPage, applicationSides, dealSides, DealPath, payText, TermsPage, type PathPage } from "./DealPath";
+import { INK_MS, Sides, type Peel } from "./PaperSides";
 import { PhotoImage } from "./Photos";
 import { formatSlot } from "./ShowingDays";
 import { ShowingOffer, ShowingRow } from "./Showings";
@@ -63,11 +65,6 @@ function money(n: number): string {
   return n.toLocaleString("uk-UA");
 }
 
-/** Причина стоїть і всередині речення, і окремою кнопкою. */
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 /** «Орендар · 27 років». */
 function personLine(p: Application["other"]): string {
   return [t("dp_tenant"), p.age != null ? tn("person_age", p.age) : null].filter(Boolean).join(" · ");
@@ -108,6 +105,7 @@ export function ApplySheet({
 }) {
   const [text, setText] = useState(() => loadDraft(me.id, listingId));
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [age, setAge] = useState<number | null>(null);
   useEffect(() => {
@@ -123,14 +121,17 @@ export function ApplySheet({
     saveDraft(me.id, listingId, next);
   }
 
-  async function send() {
+  async function send(peel: Peel) {
+    const curl = peel();
     setBusy(true);
     setError(null);
     try {
-      const sent = await api.apply(listingId, text.trim() || null);
+      const [sent] = await Promise.all([api.apply(listingId, text.trim() || null), curl.done]);
       saveDraft(me.id, listingId, "");
-      onSent(sent);
+      setDone(true);
+      window.setTimeout(() => onSent(sent), INK_MS);
     } catch (e) {
+      curl.undo();
       setError(applyError(e));
       setBusy(false);
     }
@@ -141,12 +142,8 @@ export function ApplySheet({
       {(close) => (
         <>
           <SheetHead title={t("ap_new_title")} onClose={close} />
-          <ApplicationDraft name={me.display_name} age={age} landlord={landlord} text={text} onText={write} />
+          <ApplicationDraft name={me.display_name} age={age} landlord={landlord} text={text} sent={done} busy={busy} onText={write} onSend={(peel) => void send(peel)} />
           {error && <p className="error">{error}</p>}
-          <button className="button" disabled={busy} onClick={send}>
-            <Icon name="send" size={20} />
-            {t("ap_new_send")}
-          </button>
         </>
       )}
     </Sheet>
@@ -226,7 +223,7 @@ export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen:
   );
 }
 
-/** Заявки на оголошення квартири (екран «Заявки й огляди»). */
+/** Заявки на оголошення квартири (екран «Заявки й огляди»): нові — стопкою, решта — списком. */
 export function IncomingApplications({
   propertyId,
   version,
@@ -237,7 +234,7 @@ export function IncomingApplications({
   version: number;
   onOpen: (id: string) => void;
 }) {
-  const { data: items, error, reload } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
+  const { data: items, error, set, reload } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
   const [liveOnly, setLiveOnly] = useState(true);
   useEffect(() => {
     if (version > 0) void reload();
@@ -245,11 +242,20 @@ export function IncomingApplications({
   if (!items && error) return <p className="error">{error}</p>;
   if (!items) return <div className="skeleton" />;
   if (items.length === 0) return <p className="hint">{t("ap_incoming_empty")}</p>;
-  const live = items.filter((x) => LIVE_APPLICATIONS.has(x.status));
-  const shown = liveOnly ? live : items;
+  const rest = items.filter((x) => x.status !== "pending");
+  const live = rest.filter((x) => LIVE_APPLICATIONS.has(x.status));
+  const shown = liveOnly ? live : rest;
+  const patch = (id: string, next: Partial<Application>) => set((now) => now?.map((x) => (x.id === id ? { ...x, ...next } : x)) ?? null);
   return (
     <>
-      {live.length < items.length && (
+      <ApplicationStack
+        items={items}
+        row={(x, open) => <ApplicationRow key={x.id} item={x} onOpen={open} />}
+        onCard={(card) => patch(card.id, card)}
+        onSeen={(id) => patch(id, { viewed: true })}
+      />
+      {rest.length > 0 && <h2 className="section-title">{t("ap_incoming_title")}</h2>}
+      {live.length < rest.length && (
         <label className="switch-row">
           <span>{t("ap_live_only")}</span>
           <input type="checkbox" checked={liveOnly} onChange={(e) => setLiveOnly(e.target.checked)} />
@@ -261,14 +267,12 @@ export function IncomingApplications({
           <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
         ))}
       </div>
-      {shown.length === 0 && <p className="hint">{t("ap_incoming_empty")}</p>}
+      {shown.length === 0 && rest.length === items.length && <p className="hint">{t("ap_incoming_empty")}</p>}
     </>
   );
 }
 
 // ------------------------------------------------------------- APP-CARD
-
-const REASONS: DeclineReason[] = ["rented", "terms", "other"];
 
 /** Людина рядком: аватар, ім'я й номер, коли контакти вже відкрито. */
 export function ContactRow({ card }: { card: ApplicationCard }) {
@@ -337,7 +341,8 @@ export function ApplicationScreen({
   const { data: card, error: failed, set: setCard, reload } = useLiveData<ApplicationCard>(useCallback(() => api.application(id), [id]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [declining, setDeclining] = useState(false);
+  /** Обирають причину відмови; закладка (якщо відмовляють нею) чекає, щоб скрутитись. */
+  const [declining, setDeclining] = useState<{ peel?: Peel } | null>(null);
 
   const leaseId = card?.lease_id;
   useEffect(() => {
@@ -349,12 +354,14 @@ export function ApplicationScreen({
     return <Screen onBack={onBack}>{failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 268 }} />}</Screen>;
   }
 
-  async function act(action: () => Promise<void>) {
+  async function act(action: (curled?: Promise<unknown>) => Promise<void>, peel?: Peel) {
+    const curl = peel?.();
     setBusy(true);
     setError(null);
     try {
-      await action();
+      await action(curl?.done);
     } catch (e) {
+      curl?.undo();
       // Поки людина читала, інша сторона змінила умови: показуємо нові.
       setError(errorReason(e) === "terms_changed" ? t("ap_err_terms_changed") : errorText(e));
       void reload();
@@ -362,64 +369,73 @@ export function ApplicationScreen({
       setBusy(false);
     }
   }
-  const run = (action: () => Promise<ApplicationCard>) =>
-    act(async () => {
-      setCard(await action());
-      setDeclining(false);
-    });
+  const run = (action: () => Promise<ApplicationCard>, peel?: Peel) =>
+    act(async (curled) => {
+      const [next] = await Promise.all([action(), curled]);
+      setCard(next);
+    }, peel);
 
   const landlord = card.my_role === "landlord";
   const { other, listing, contacts: c, deal, deal_turn: turn } = card;
   const pending = card.status === "pending";
 
-  // Відповісти на пропозицію й погодити умови може лише той, чий хід; решта — чекає.
   const mayEdit = !!deal && (landlord ? !deal.proposal : true);
+  const withdraw = async (peel?: Peel) => {
+    if (await confirm(webApp, t("ap_withdraw_confirm"))) await run(() => api.withdrawApplication(card.id), peel);
+  };
+
+  // Відповісти на пропозицію й погодити умови може лише той, чий хід; решта бачить стан.
+  const proposedAt = landlord && turn === "landlord" ? deal?.proposed_at : null;
+  const sides = dealSides(card, {
+    yes: proposedAt
+      ? (peel) => void run(() => api.answerTerms(card.id, proposedAt, true), peel)
+      : !landlord && turn === "tenant" && deal
+        ? (peel) => void run(() => api.agreeTerms(card.id, deal.now), peel)
+        : undefined,
+    no: proposedAt ? (peel) => void run(() => api.answerTerms(card.id, proposedAt, false), peel) : undefined,
+    edit: mayEdit ? onTerms : undefined,
+    setup: landlord && turn === "setup" ? () => onRentOffer(listing.property_id) : undefined,
+    contract: card.can_create_lease
+      ? (peel) =>
+          void act(async (curled) => {
+            const [lease] = await Promise.all([api.leaseFromApplication(card.id), curled]);
+            onLease(lease.id);
+          }, peel)
+      : undefined,
+  });
   const pages: PathPage[] = [
-    { title: t("path_app"), body: <ApplicationPage card={card} /> },
+    {
+      title: t("path_app"),
+      body: (
+        <ApplicationPage
+          card={card}
+          busy={busy}
+          sides={applicationSides(card, {
+            approve: card.can_approve ? (peel) => void run(() => api.approveApplication(card.id), peel) : undefined,
+            decline: card.can_decline ? (peel) => setDeclining({ peel }) : undefined,
+            withdraw: card.can_withdraw ? (peel) => void withdraw(peel) : undefined,
+          })}
+        />
+      ),
+    },
     {
       title: t("path_terms"),
       body: deal ? (
-        <TermsPage now={deal.now} next={deal.proposal} pay={deal.pay ? payText(deal.pay) : null} sides={dealSides(card)} onEdit={mayEdit ? onTerms : undefined} />
+        <TermsPage now={deal.now} next={deal.proposal} pay={deal.pay ? payText(deal.pay) : null} sides={sides} busy={busy} />
       ) : (
-        <p className="deal-quote">{t("ap_no_terms")}</p>
+        <>
+          <p className="deal-quote">{t("ap_no_terms")}</p>
+          <Sides sides={sides} busy={busy} />
+        </>
       ),
     },
     { title: t("path_contract") },
     { title: t("path_keys") },
   ];
 
-  const state = applicationState({ ...card, proposed_at: null });
   const closedHint = !pending && !turn ? k(`ap_hint_${card.my_role}_${card.status}`, { reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "" }) : null;
-  const main = (label: TextKey, action: () => void) => (
-    <button type="button" className="button" disabled={busy} onClick={action}>
-      {t(label)}
-    </button>
-  );
-  const pair = (no: TextKey, onNo: () => void, yes: TextKey, onYes: () => void) => (
-    <div className="buttons">
-      <button type="button" className="button secondary" disabled={busy} onClick={onNo}>
-        {t(no)}
-      </button>
-      {main(yes, onYes)}
-    </div>
-  );
-
-  let buttons: ReactNode = null;
-  if (card.can_approve) buttons = pair("ap_decline", () => setDeclining(true), "ap_approve", () => void run(() => api.approveApplication(card.id)));
-  else if (landlord && turn === "setup") buttons = main("ro_title", () => onRentOffer(listing.property_id));
-  else if (!landlord && turn === "tenant" && deal) buttons = main("ls_accept_terms", () => void run(() => api.agreeTerms(card.id, deal.now)));
-  else if (landlord && turn === "landlord" && deal?.proposed_at) {
-    const at = deal.proposed_at;
-    buttons = pair(
-      "ls_proposal_decline",
-      () => void run(() => api.answerTerms(card.id, at, false)),
-      "ls_proposal_accept",
-      () => void run(() => api.answerTerms(card.id, at, true)),
-    );
-  } else if (card.can_create_lease)
-    buttons = main("ap_to_contract", () => void act(async () => onLease((await api.leaseFromApplication(card.id)).id)));
-
-  const no = card.can_withdraw ? "ap_withdraw" : landlord && card.can_decline && !card.can_approve ? "ap_decline" : null;
+  // Поки заявка без відповіді, відповідають на аркуші; далі передумати можна внизу сторінки.
+  const no = pending ? null : card.can_withdraw ? "ap_withdraw" : landlord && card.can_decline ? "ap_decline" : null;
 
   return (
     <Screen onBack={onBack}>
@@ -445,13 +461,8 @@ export function ApplicationScreen({
 
       <ShowingOffer card={card} onCard={setCard} onReload={() => void reload()} />
 
-      <DealPath id={card.id} pages={pages} at={turn ? 1 : 0}>
-        <div className="path-act">
-          <StateLine text={pending && !landlord ? t("ap_wait_landlord") : pending ? t("ap_new") : state.text} tone={state.tone}>
-            {closedHint}
-          </StateLine>
-          {buttons}
-        </div>
+      <DealPath key={card.id} id={card.id} pages={pages} at={turn ? 1 : 0}>
+        {closedHint && <p className="hint path-note">{closedHint}</p>}
       </DealPath>
       {error && <p className="error">{error}</p>}
 
@@ -487,11 +498,7 @@ export function ApplicationScreen({
             type="button"
             className="link danger"
             disabled={busy}
-            onClick={async () => {
-              if (no === "ap_decline") return setDeclining(true);
-              if (!(await confirm(webApp, t("ap_withdraw_confirm")))) return;
-              await run(() => api.withdrawApplication(card.id));
-            }}
+            onClick={() => (no === "ap_decline" ? setDeclining({}) : void withdraw())}
           >
             {t(no)}
           </button>
@@ -499,19 +506,7 @@ export function ApplicationScreen({
       )}
 
       {declining && (
-        <Sheet label={t("ap_decline_title")} onClose={() => setDeclining(false)}>
-          {(close) => (
-            <>
-              <SheetHead title={t("ap_decline_title")} onClose={close} />
-              <p className="hint small">{t("ap_decline_hint")}</p>
-              {REASONS.map((r) => (
-                <button key={r} className="button secondary" disabled={busy} onClick={() => run(() => api.declineApplication(card.id, r))}>
-                  {capitalize(k(`ap_reason_${r}`))}
-                </button>
-              ))}
-            </>
-          )}
-        </Sheet>
+        <DeclineSheet onPick={(reason) => void run(() => api.declineApplication(card.id, reason), declining.peel)} onClose={() => setDeclining(null)} />
       )}
     </Screen>
   );
