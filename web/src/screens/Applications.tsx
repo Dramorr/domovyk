@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { api, ApiFailure, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
+import { loadDraft, saveDraft } from "../applyDraft";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLiveData } from "../live";
@@ -99,13 +100,13 @@ export function ApplySheet({
   onSent,
 }: {
   listingId: string;
-  /** Ім'я, яке побачить власник. */
-  me: string;
+  /** Хто відгукується: ім'я побачить власник. */
+  me: { id: string; display_name: string };
   landlord: string;
   onClose: () => void;
   onSent: (card: ApplicationCard) => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => loadDraft(me.id, listingId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [age, setAge] = useState<number | null>(null);
@@ -117,11 +118,18 @@ export function ApplySheet({
       .catch(() => undefined);
   }, []);
 
+  function write(next: string) {
+    setText(next);
+    saveDraft(me.id, listingId, next);
+  }
+
   async function send() {
     setBusy(true);
     setError(null);
     try {
-      onSent(await api.apply(listingId, text.trim() || null));
+      const sent = await api.apply(listingId, text.trim() || null);
+      saveDraft(me.id, listingId, "");
+      onSent(sent);
     } catch (e) {
       setError(applyError(e));
       setBusy(false);
@@ -133,7 +141,7 @@ export function ApplySheet({
       {(close) => (
         <>
           <SheetHead title={t("ap_new_title")} onClose={close} />
-          <ApplicationDraft name={me} age={age} landlord={landlord} text={text} onText={setText} />
+          <ApplicationDraft name={me.display_name} age={age} landlord={landlord} text={text} onText={write} />
           {error && <p className="error">{error}</p>}
           <button className="button" disabled={busy} onClick={send}>
             <Icon name="send" size={20} />

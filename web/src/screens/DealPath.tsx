@@ -2,12 +2,13 @@
 // відгортаються вбік, крапки внизу лише показують прогрес. Однаковий для орендаря й власника.
 // Чий хід і кнопка цього етапу — під аркушами (`children`).
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 
 import type { ApplicationCard, ContractState, Lease } from "../api/client";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { dayMonth, money } from "../sections";
+import { ScatterText } from "../ui";
 import { termsLines } from "./Leases";
 
 export type PathPage = { title: string; body?: ReactNode };
@@ -211,6 +212,15 @@ export function ApplicationDraft({
   text: string;
   onText: (text: string) => void;
 }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Поле росте разом з текстом (і зі збереженою чернеткою): свого прокручування на аркуші немає.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+
   return (
     <div className="path-stack">
       <span className="path-sheet next" aria-hidden />
@@ -218,20 +228,21 @@ export function ApplicationDraft({
       <article className="path-sheet draft">
         <span className="deal-title">{t("path_app")}</span>
         <Big>{personTitle(name, age)}</Big>
-        <textarea
-          className="deal-write"
-          rows={6}
-          maxLength={500}
-          value={text}
-          aria-label={t("ap_new_placeholder")}
-          placeholder={t("ap_new_placeholder")}
-          onChange={(e) => {
-            // Поле росте разом з текстом: свого прокручування на аркуші немає.
-            e.target.style.height = "auto";
-            e.target.style.height = `${e.target.scrollHeight}px`;
-            onText(e.target.value);
-          }}
-        />
+        <div className="deal-field">
+          <textarea
+            ref={field}
+            className="deal-write"
+            rows={6}
+            maxLength={500}
+            value={text}
+            aria-label={t("ap_new_placeholder")}
+            placeholder=" "
+            onChange={(e) => onText(e.target.value)}
+          />
+          <span className="deal-hint" aria-hidden>
+            <ScatterText text={t("ap_new_placeholder")} />
+          </span>
+        </div>
         <Sides
           sides={[
             { role: "landlord", name: landlord, state: "empty", text: "" },

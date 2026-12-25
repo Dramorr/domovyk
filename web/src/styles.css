@@ -1453,6 +1453,10 @@ p {
 
 .fl-name > span {
   white-space: pre;
+}
+
+.fl-name > span,
+.fly {
   transition: opacity 0.45s ease-out, transform 0.6s ease-out, filter 0.45s ease-out;
   transition-delay: var(--wait);
 }
@@ -1471,7 +1475,9 @@ p {
 
 .fl .input:focus ~ .fl-name > span,
 .fl .input:not(:placeholder-shown) ~ .fl-name > span,
-.fl.keep .fl-name > span {
+.fl.keep .fl-name > span,
+.deal-write:focus ~ .deal-hint .fly,
+.deal-write:not(:placeholder-shown) ~ .deal-hint .fly {
   opacity: 0;
   filter: blur(3px);
   transform: translate(var(--x), var(--y)) rotate(var(--turn));
@@ -1484,7 +1490,8 @@ p {
 
 @media (prefers-reduced-motion: reduce) {
   .fl-top,
-  .fl-name > span {
+  .fl-name > span,
+  .fly {
     transition: none;
   }
 }
@@ -6557,9 +6564,25 @@ div.sec-row:active {
   caret-color: var(--brand);
 }
 
-.deal-write::placeholder {
-  color: var(--text-3);
-  opacity: 1;
+.deal-field {
+  position: relative;
+}
+
+/* Підказка лежить на тих самих лінійках і розлітається у фокусі, як назви полів (.fl-name). */
+.deal-hint {
+  position: absolute;
+  inset: 0 0 auto;
+  color: var(--text-2);
+  font: 500 16px/30px Manrope, sans-serif;
+  pointer-events: none;
+}
+
+.fly-word {
+  white-space: nowrap;
+}
+
+.fly {
+  display: inline-block;
 }
 
 .deal-title {
