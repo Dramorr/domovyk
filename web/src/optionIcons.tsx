@@ -229,7 +229,6 @@ const BY_OPTION: Record<string, string> = {
   "field.meters": "filter",
   "field.area_kitchen": "cooker",
   "field.balconies": "fence",
-  "field.first_rental": "key",
   "bool.true": "check",
   "bool.false": "x",
   "none.none": "ban",

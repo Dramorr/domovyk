@@ -42,7 +42,6 @@ FULL = PropertyDetails(
     balconies=1,
     windows_view="yard",
     repair="cosmetic",
-    first_rental=False,
     heating="central",
     stove="gas",
     internet="fiber",
@@ -63,7 +62,7 @@ FULL = PropertyDetails(
 
 def test_answered_semantics() -> None:
     assert not is_answered("heating", None)
-    assert is_answered("first_rental", False)  # «ні» — теж відповідь
+    assert is_answered("internet", False)  # «ні» — теж відповідь
     assert is_answered("comfort", [])  # «нічого з переліку»
     assert is_answered("utilities_summer_uah", 0)
     assert not is_answered("description", "Здам квартиру")

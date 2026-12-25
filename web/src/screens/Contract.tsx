@@ -1,12 +1,13 @@
 // Договір у картці оренди (M4, BOT_FLOWS §8): ПІБ сторін → PDF → підписи на порталі Дії.
 // «Договір уже є» (CTR-EXT) — для оренди за запрошенням.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiFailure, type ContractParty, type ContractState } from "../api/client";
 import { botLink } from "../config";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { useLive } from "../live";
 import { downloadFile, openLink, type WebApp, confirm } from "../telegram";
 import { Field, errorCode, errorText, formatDate, Mascot } from "../ui";
 
@@ -120,12 +121,27 @@ export function ContractBlock({
   const [note, setNote] = useState<string | null>(null);
   const [editName, setEditName] = useState(false);
 
+  const runs = useRef(0);
   useEffect(() => {
     api.contract(leaseId).then(setS).catch((e: unknown) => setError(contractError(e)));
   }, [leaseId, setS]);
 
+  // Друга сторона підписала чи вписала ПІБ. Поки йде дія людини, її відповідь головніша.
+  useLive(() => {
+    const mine = runs.current;
+    api
+      .contract(leaseId)
+      .then((next) => {
+        if (mine !== runs.current) return;
+        setS(next);
+        if (next.lease_status === "active" && s?.lease_status !== "active") onActivated();
+      })
+      .catch(() => undefined);
+  });
+
   const run = useCallback(
     async (action: () => Promise<ContractState | void>, done?: string) => {
+      runs.current += 1;
       setBusy(true);
       setError(null);
       setNote(null);
@@ -151,7 +167,6 @@ export function ContractBlock({
 
   const c = s.contract;
   const me = s.parties.find((p) => p.is_me) ?? null;
-  const other = s.parties.find((p) => !p.is_me) ?? null;
   const live = c && ["sent", "partially_signed"].includes(c.status) && !s.stale;
   const signed = c?.status === "signed";
   const generated = c?.source === "generated";
@@ -313,9 +328,6 @@ export function ContractBlock({
           )}
         </>
       )}
-      {!s.can_generate && !live && s.my_role === "responsible" && !s.needs_names && (
-        <p className="hint small">{t("ct_wait_landlord")}</p>
-      )}
 
       {/* Крок 3: підписи на порталі Дії */}
       {live && c && (
@@ -361,7 +373,6 @@ export function ContractBlock({
               <input type="file" accept="application/pdf,.pdf" hidden onChange={onExternal} />
             </label>
           )}
-          {!s.can_sign && other && !other.signature && <p className="hint small">{t("ct_wait_other", { name: other.display_name })}</p>}
         </>
       )}
 

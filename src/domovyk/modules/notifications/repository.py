@@ -55,6 +55,10 @@ class NotificationsRepository(Protocol):
         ...
 
     async def unread_count(self, user_id: uuid.UUID) -> int: ...
+    async def last_id(self, user_id: uuid.UUID) -> int:
+        """Номер останнього сповіщення людини, навіть ще не надісланого; 0 — немає."""
+        ...
+
     async def mark_all_read(self, user_id: uuid.UUID, at: datetime) -> None: ...
 
 
@@ -182,6 +186,12 @@ class SqlNotificationsRepository:
             )
         )
         return int(count or 0)
+
+    async def last_id(self, user_id: uuid.UUID) -> int:
+        found = await self._s.scalar(
+            select(func.max(NotificationRow.id)).where(NotificationRow.user_id == user_id)
+        )
+        return int(found or 0)
 
     async def mark_all_read(self, user_id: uuid.UUID, at: datetime) -> None:
         await self._s.execute(

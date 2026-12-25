@@ -52,6 +52,7 @@ class LeaseRecord:
     termination_by: uuid.UUID | None = None
     termination_requested_at: datetime | None = None
     ended_at: datetime | None = None
+    application_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +192,7 @@ def _lease(r: LeaseRow) -> LeaseRecord:
         termination_by=r.termination_by,
         termination_requested_at=r.termination_requested_at,
         ended_at=r.ended_at,
+        application_id=r.application_id,
     )
 
 

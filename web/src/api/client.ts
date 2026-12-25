@@ -402,9 +402,14 @@ export const api = {
   declineApplication: (id: string, reason: DeclineReason | null) =>
     request<ApplicationCard>("POST", `${a(id)}/decline`, { reason }),
   withdrawApplication: (id: string) => request<ApplicationCard>("POST", `${a(id)}/withdraw`),
-  leaseFromApplication: (id: string, body: LeaseConditions) => request<Lease>("POST", `${a(id)}/lease`, body),
+  /** «До договору»: умови вже погоджено в заявці (ADR 0043). */
+  leaseFromApplication: (id: string) => request<Lease>("POST", `${a(id)}/lease`),
+  changeTerms: (id: string, body: S["ProposalIn"]) => request<ApplicationCard>("PUT", `${a(id)}/terms`, body),
+  agreeTerms: (id: string, seen: S["ProposalIn"]) => request<ApplicationCard>("POST", `${a(id)}/terms/agree`, seen),
+  answerTerms: (id: string, proposedAt: string, accept: boolean) =>
+    request<ApplicationCard>("POST", `${a(id)}/terms/answer`, { accept, proposed_at: proposedAt }),
 
-  // Покази (M6.5, FR-APP-4, 5)
+  // Огляди (M6.5, FR-APP-4, 5)
   showingsBoard: (propertyId: string) =>
     request<ShowingsBoard>("GET", `/api/v1/properties/${encodeURIComponent(propertyId)}/showings`),
   setShowingDay: (propertyId: string, body: S["DayIn"]) =>
@@ -425,6 +430,8 @@ export const api = {
   leaseOverview: (id: string) => request<LeaseOverview>("GET", `${l(id)}/overview`),
   // Стрічка сповіщень (дзвіночок у шапці)
   notifications: () => request<NotificationFeed>("GET", "/api/v1/notifications"),
+  /** Номер останньої події людини: змінився — екрану пора перечитати дані (live.ts). */
+  pulse: () => request<S["PulseOut"]>("GET", "/api/v1/pulse"),
   notificationsUnread: () => request<S["UnreadOut"]>("GET", "/api/v1/notifications/unread"),
   // Що чекає дії в кожному режимі — крапка біля перемикача (ADR 0023).
   attention: () => request<Attention>("GET", "/api/v1/me/attention"),

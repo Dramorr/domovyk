@@ -92,16 +92,20 @@ function payMethods(pay: { method: PayMethod; methods?: PayMethod[] }): Method[]
   return METHODS.filter((m) => all.includes(m));
 }
 
-export function fromLease(l: Lease): Form {
+/** Умови, які погоджують у заявці (ADR 0043). */
+export function fromDeal(d: Pick<Lease, "start_date" | "rent_amount" | "rent_due_day" | "terms"> & { months: number; deposit_amount?: number | null }): Form {
   return {
-    ...blankForm(l.start_date, String(l.rent_amount)),
-    months: l.months_total,
-    dueDay: l.rent_due_day,
-    deposit: l.deposit_amount ? String(l.deposit_amount) : "",
+    ...blankForm(d.start_date, String(d.rent_amount)),
+    months: d.months,
+    dueDay: d.rent_due_day,
+    deposit: d.deposit_amount ? String(d.deposit_amount) : "",
     depositTouched: true,
-    methods: payMethods(l.pay),
-    terms: { ...DEFAULT_TERMS, ...l.terms },
+    terms: { ...DEFAULT_TERMS, ...d.terms },
   };
+}
+
+export function fromLease(l: Lease): Form {
+  return { ...fromDeal({ ...l, months: l.months_total }), methods: payMethods(l.pay) };
 }
 
 /** Умови квартири (ADR 0027, 0028) у форму. Реквізити не повертаються (лише маски) —

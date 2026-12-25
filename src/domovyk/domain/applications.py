@@ -2,7 +2,9 @@
 
 Заявка відкрита (pending, approved, showing_scheduled, showing_done) — одна на оголошення
 від людини. Контакти, квартира й поверх відкриваються лише після схвалення (правило 9).
-Покази (M6.5): approved ⇄ showing_scheduled → showing_done | no_show.
+Огляди (M6.5): approved ⇄ showing_scheduled → showing_done | no_show.
+Умови оренди сторони погоджують у заявці, до оренди (ADR 0043); огляд цьому не заважає
+й не обов'язковий: домовитись про нього можна аж до підписання договору.
 """
 
 from __future__ import annotations
@@ -22,8 +24,8 @@ class ApplicationStatus(StrEnum):
     DECLINED = "declined"
     WITHDRAWN = "withdrawn"  # орендар відкликав
     EXPIRED = "expired"  # власник мовчав (FR-APP-3)
-    SHOWING_SCHEDULED = "showing_scheduled"  # записаний на показ (FR-APP-4)
-    SHOWING_DONE = "showing_done"  # показ відбувся (FR-APP-5) — заявка й далі відкрита
+    SHOWING_SCHEDULED = "showing_scheduled"  # записаний на огляд (FR-APP-4)
+    SHOWING_DONE = "showing_done"  # огляд відбувся (FR-APP-5) — заявка й далі відкрита
     NO_SHOW = "no_show"  # хтось не прийшов — заявку закрито
     LEASE_CREATED = "lease_created"  # з заявки створено оренду (FR-APP-6)
 
@@ -52,6 +54,34 @@ REVEALED = frozenset(
         ApplicationStatus.LEASE_CREATED,
     }
 )
+
+# Умови погоджують, доки заявка в цих станах (як CHECK у БД).
+NEGOTIABLE = frozenset(
+    {
+        ApplicationStatus.APPROVED,
+        ApplicationStatus.SHOWING_SCHEDULED,
+        ApplicationStatus.SHOWING_DONE,
+    }
+)
+
+
+class DealTurn(StrEnum):
+    """Чий зараз хід в умовах (ADR 0043)."""
+
+    SETUP = "setup"  # власник ще не задав умов квартири
+    TENANT = "tenant"  # погодити умови власника
+    LANDLORD = "landlord"  # відповісти на зміни орендаря
+    AGREED = "agreed"  # погодили обоє — власник переходить до договору
+
+
+def deal_turn(*, has_terms: bool, has_proposal: bool, tenant_agreed: bool) -> DealTurn:
+    """Чинні умови завжди власникові, тож окремої його згоди не питаємо."""
+    if not has_terms:
+        return DealTurn.SETUP
+    if has_proposal:
+        return DealTurn.LANDLORD
+    return DealTurn.AGREED if tenant_agreed else DealTurn.TENANT
+
 
 APPLICATION = TransitionTable[ApplicationStatus](
     "application",
@@ -84,7 +114,7 @@ APPLICATION = TransitionTable[ApplicationStatus](
         ),
         ApplicationStatus.SHOWING_DONE: frozenset(
             {
-                ApplicationStatus.SHOWING_SCHEDULED,  # ще один показ (прийти з рідними)
+                ApplicationStatus.SHOWING_SCHEDULED,  # ще один огляд (прийти з рідними)
                 ApplicationStatus.DECLINED,
                 ApplicationStatus.WITHDRAWN,
                 ApplicationStatus.LEASE_CREATED,

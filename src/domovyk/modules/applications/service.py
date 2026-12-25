@@ -1,12 +1,15 @@
-"""Публічний інтерфейс модуля applications: заявки й покази (FR-APP-1..7, ADR 0020, 0022).
+"""Публічний інтерфейс модуля applications: заявки й огляди (FR-APP-1..7, ADR 0020, 0022).
 
 Орендар відгукується на опубліковане оголошення. До схвалення сторони бачать одна одну
 (ім'я, вік, з якого часу на Домовику), але не контакти й не точну адресу (правило 9).
-Після схвалення відкриваються телефон, адреса й чат заявки, а власник одним кроком
-оформлює оренду. Власник мовчить 72 год — заявка закривається (FR-APP-3).
+Після схвалення відкриваються телефон, адреса й чат заявки. Власник мовчить 72 год —
+заявка закривається (FR-APP-3).
 
-Покази (M6.5, ADR 0040): власник відкриває години (модуль showings), орендар займає вільну або
-пропонує свою. За 2 год — нагадування обом, після показу — «як пройшло», і за 48 год заявка
+Умови (ADR 0043): сторони погоджують їх у заявці, починаючи з умов квартири. Погодили — власник
+переходить до договору, і лише тоді з'являється оренда. До цього домовлятись можна з кількома.
+
+Огляди (M6.5, ADR 0040): власник відкриває години (модуль showings), орендар займає вільну або
+пропонує свою. За 2 год — нагадування обом, після огляду — «як пройшло», і за 48 год заявка
 отримує підсумок.
 """
 
@@ -24,11 +27,20 @@ from domovyk.core.errors import Conflict, NotFound, PermissionDenied
 from domovyk.core.tx import Tx, TxManager
 from domovyk.domain.applications import (
     APPLICATION,
+    NEGOTIABLE,
     OPEN,
     REVEALED,
     ApplicationStatus,
+    DealTurn,
     DeclineReason,
     clean_application_message,
+    deal_turn,
+)
+from domovyk.domain.leases import (
+    default_due_day,
+    end_for_term,
+    validate_money,
+    validate_term,
 )
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.properties import display_street
@@ -42,6 +54,9 @@ from domovyk.modules.applications.schemas import (
     BoardSlot,
     BookingOut,
     ContactsOut,
+    DealAnswerIn,
+    DealOut,
+    DealTermsOut,
     DeclineIn,
     ListingBrief,
     ProposalAnswerIn,
@@ -54,7 +69,7 @@ from domovyk.modules.applications.schemas import (
     SlotChoice,
 )
 from domovyk.modules.chat.service import ChatService, MessageOut, MessagesPage, SystemCode
-from domovyk.modules.leases.service import LeaseConditions, LeaseCreate, LeaseOut, LeasesService
+from domovyk.modules.leases.service import LeaseOut, LeasesService, OfferedDeal, ProposalIn
 from domovyk.modules.listings.service import ListingOut, ListingsService
 from domovyk.modules.notifications.service import NotificationsService, NotificationType
 from domovyk.modules.properties.service import PropertiesService, PropertyOut
@@ -67,6 +82,7 @@ __all__ = [
     "ApplicationOut",
     "ApplicationsConfig",
     "ApplicationsService",
+    "DealAnswerIn",
     "DeclineIn",
     "ProposalAnswerIn",
     "ShowingAnswerIn",
@@ -78,22 +94,17 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 CHAT_NOTIFY_BUCKET_MIN = 10  # як у чаті оренди: не частіше разу на 10 хв
-# Доки заявка в цих станах, орендар може пропонувати час (як CHECK у БД).
-PROPOSING = frozenset(
-    {
-        ApplicationStatus.APPROVED,
-        ApplicationStatus.SHOWING_SCHEDULED,
-        ApplicationStatus.SHOWING_DONE,
-    }
-)
+# Доки заявка в цих станах, орендар може пропонувати час (як CHECK у БД). Огляд не прив'язано
+# до етапу: домовитись про нього можна аж до підписання договору (ADR 0043).
+PROPOSING = NEGOTIABLE | {ApplicationStatus.LEASE_CREATED}
 
 
 @dataclass(frozen=True)
 class ApplicationsConfig:
     expire_hours: int = 72  # FR-APP-3
     max_open_per_tenant: int = 10  # одночасно відкритих заявок (захист від розсилки «всім»)
-    reminder_before_minutes: int = 120  # нагадування про показ (FR-APP-4)
-    check_after_minutes: int = 120  # «як пройшов показ?» після початку (FR-APP-5)
+    reminder_before_minutes: int = 120  # нагадування про огляд (FR-APP-4)
+    check_after_minutes: int = 120  # «як пройшов огляд?» після початку (FR-APP-5)
     answer_window_hours: int = 48  # далі підсумок — з тих відповідей, що є
 
 
@@ -103,6 +114,7 @@ class _Ctx:
     listing: ListingOut
     prop: PropertyOut
     role: str  # "tenant" | "landlord"
+    signing: bool = False  # оренду створено, договір ще не підписано
 
 
 class ApplicationsService:
@@ -253,21 +265,150 @@ class ApplicationsService:
         await self._decline(ctx, data.reason or DeclineReason.OTHER, user.id)
         return await self.card(telegram_uid, application_id)
 
-    async def create_lease(
-        self, telegram_uid: int, application_id: uuid.UUID, data: LeaseConditions
-    ) -> LeaseOut:
-        """FR-APP-6: оренда з погодженої заявки — заявник одразу відповідальний орендар."""
+    async def create_lease(self, telegram_uid: int, application_id: uuid.UUID) -> LeaseOut:
+        """FR-APP-6: «До договору» — умови погоджено, заявник стає відповідальним орендарем."""
         user = await self._users.require_active(telegram_uid)
         ctx = await self._landlord_ctx(user, application_id)
         APPLICATION.transition(ctx.app.status, ApplicationStatus.LEASE_CREATED)
+        if ctx.app.deal is None or ctx.app.deal_proposal or ctx.app.tenant_agreed_at is None:
+            raise Conflict("Спершу погодьте умови", reason="terms_not_agreed")
         lease = await self._leases.create_from_application(
             telegram_uid,
-            LeaseCreate(property_id=ctx.prop.id, **data.model_dump()),
+            ctx.prop.id,
+            ProposalIn.model_validate(ctx.app.deal),
             tenant_user_id=ctx.app.tenant_user_id,
             application_id=ctx.app.id,
         )
         await self._move(ctx, ApplicationStatus.LEASE_CREATED, user.id, lease_id=lease.id)
         return lease
+
+    # ------------------------------------------------------- умови (ADR 0043)
+
+    async def agree_terms(
+        self, telegram_uid: int, application_id: uuid.UUID, seen: ProposalIn
+    ) -> ApplicationCard:
+        """«Погоджуюсь»: орендар погоджує саме ті умови, які бачив на екрані."""
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._ctx(user, application_id)
+        if ctx.role != "tenant":
+            raise PermissionDenied("Умови власника погоджує орендар")
+        offer = await self._leases.offered_deal(ctx.prop.id)
+        async with self._tx.begin() as tx:
+            app = await self._negotiable(tx, ctx)
+            if app.deal_proposal:
+                raise Conflict("Власник ще не відповів на зміни", reason="terms_changed")
+            now = self._current_deal(app, offer)
+            if now is None or now != seen:
+                raise Conflict("Умови щойно змінились", reason="terms_changed")
+            await self._save_agreement(tx, ctx, user, now)
+        return await self.card(telegram_uid, application_id)
+
+    async def change_terms(
+        self, telegram_uid: int, application_id: uuid.UUID, data: ProposalIn
+    ) -> ApplicationCard:
+        """Власник міняє умови одразу (згода орендаря знімається), орендар — пропонує зміни."""
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._ctx(user, application_id)
+        validate_term(data.start_date, end_for_term(data.start_date, data.months))
+        validate_money(
+            data.rent_amount,
+            data.rent_due_day or default_due_day(data.start_date),
+            data.deposit_amount,
+        )
+        offer = await self._leases.offered_deal(ctx.prop.id)
+        if offer is None:
+            raise Conflict("Спершу задай умови оренди квартири", field="rent_offer")
+        body = data.model_dump(mode="json")
+        now = self._clock.now()
+        async with self._tx.begin() as tx:
+            app = await self._negotiable(tx, ctx)
+            same = self._current_deal(app, offer) == data
+            if ctx.role == "tenant" and same:
+                # Повернувся до чинних умов — отже, погоджується з ними.
+                await self._save_agreement(tx, ctx, user, data)
+            elif ctx.role == "tenant":
+                await self._repo(tx).update(
+                    app.id,
+                    deal=app.deal or offer.terms.model_dump(mode="json"),
+                    deal_proposal=body,
+                    deal_proposed_at=now,
+                    tenant_agreed_at=None,
+                )
+                await self._tell_deal(tx, ctx, user, "terms_proposed", SystemCode.TERMS_PROPOSED)
+            elif not same or app.deal_proposal:
+                await self._repo(tx).update(
+                    app.id,
+                    deal=body,
+                    deal_proposal=None,
+                    deal_proposed_at=None,
+                    tenant_agreed_at=None,
+                )
+                await self._tell_deal(tx, ctx, user, "terms_updated", SystemCode.TERMS_UPDATED)
+        return await self.card(telegram_uid, application_id)
+
+    async def answer_terms(
+        self, telegram_uid: int, application_id: uuid.UUID, data: DealAnswerIn
+    ) -> ApplicationCard:
+        """Власник погоджує зміни орендаря (умови погоджено) або лишає свої."""
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._landlord_ctx(user, application_id)
+        async with self._tx.begin() as tx:
+            app = await self._negotiable(tx, ctx)
+            if not app.deal_proposal or app.deal_proposed_at != data.proposed_at:
+                raise Conflict("Пропозицію вже змінено", reason="terms_changed")
+            values: dict[str, Any] = {"deal_proposal": None, "deal_proposed_at": None}
+            if data.accept:
+                values.update(deal=app.deal_proposal, tenant_agreed_at=self._clock.now())
+            await self._repo(tx).update(app.id, **values)
+            event, code = (
+                ("terms_accepted", SystemCode.PROPOSAL_ACCEPTED)
+                if data.accept
+                else ("terms_declined", SystemCode.PROPOSAL_DECLINED)
+            )
+            await self._tell_deal(tx, ctx, user, event, code)
+        return await self.card(telegram_uid, application_id)
+
+    async def _negotiable(self, tx: Tx, ctx: _Ctx) -> ApplicationRecord:
+        """Заблокувати заявку й переконатись, що про умови ще домовляються."""
+        app = await self._repo(tx).get(ctx.app.id, lock=True)
+        if app is None or app.status not in NEGOTIABLE:
+            raise Conflict("Умови в цій заявці вже не змінюють", field="status")
+        return app
+
+    async def _save_agreement(self, tx: Tx, ctx: _Ctx, user: UserOut, deal: ProposalIn) -> None:
+        await self._repo(tx).update(
+            ctx.app.id,
+            deal=deal.model_dump(mode="json"),
+            deal_proposal=None,
+            deal_proposed_at=None,
+            tenant_agreed_at=self._clock.now(),
+        )
+        await self._tell_deal(tx, ctx, user, "terms_agreed", SystemCode.TERMS_ACCEPTED)
+
+    async def _tell_deal(
+        self, tx: Tx, ctx: _Ctx, user: UserOut, event: str, code: SystemCode
+    ) -> None:
+        """Рядок у чаті заявки й сповіщення іншій стороні."""
+        conversation = await self._chat.ensure_for_application(tx, ctx.app.id)
+        await self._chat.system(tx, conversation, code, {"name": user.display_name})
+        other = ctx.prop.owner_user_id if ctx.role == "tenant" else ctx.app.tenant_user_id
+        await self._notify(
+            tx,
+            other,
+            event,
+            ctx.app.id,
+            ctx.prop,
+            ctx.listing,
+            {},
+            dedupe=f"application:{ctx.app.id}:{event}:{self._clock.now().timestamp()}",
+        )
+
+    @staticmethod
+    def _current_deal(app: ApplicationRecord, offer: OfferedDeal | None) -> ProposalIn | None:
+        """Чинні умови: доки ніхто їх не чіпав — умови квартири, тож нова ціна видна одразу."""
+        if app.deal is not None:
+            return ProposalIn.model_validate(app.deal)
+        return offer.terms if offer else None
 
     # ---------------------------------------------------------------- обидві
 
@@ -295,8 +436,11 @@ class ApplicationsService:
         landlord = ctx.role == "landlord"
         slot = await self._slot_of(ctx.app)
         before_start = slot is not None and slot.starts_at > self._clock.now()
+        booked = status is ApplicationStatus.SHOWING_SCHEDULED or ctx.signing
         return ApplicationCard(
             **out.model_dump(),
+            deal=await self._deal(ctx),
+            can_view=self._can_view(ctx),
             contacts=contacts,
             can_approve=landlord and status is ApplicationStatus.PENDING,
             can_decline=landlord
@@ -306,10 +450,10 @@ class ApplicationsService:
             can_withdraw=not landlord
             and status in OPEN
             and APPLICATION.can(status, ApplicationStatus.WITHDRAWN),
-            can_create_lease=landlord and APPLICATION.can(status, ApplicationStatus.LEASE_CREATED),
+            can_create_lease=landlord and out.deal_turn is DealTurn.AGREED,
             can_chat=revealed,
-            can_book=not landlord and self._can_book(ctx.app, slot),
-            can_cancel_showing=status is ApplicationStatus.SHOWING_SCHEDULED and before_start,
+            can_book=not landlord and self._can_book(ctx, slot),
+            can_cancel_showing=booked and before_start,
         )
 
     async def messages(
@@ -367,10 +511,10 @@ class ApplicationsService:
             conversation = await self._chat.ensure_for_application(tx, application_id)
             await self._chat.mark_read(tx, conversation, user.id, message_id)
 
-    # ------------------------------------------------------- покази (M6.5)
+    # ------------------------------------------------------- огляди (M6.5)
 
     async def board(self, telegram_uid: int, property_id: uuid.UUID) -> ShowingsBoard:
-        """Календар показів власника: відкриті години, хто записався й хто пропонує свій час."""
+        """Календар оглядів власника: відкриті години, хто записався й хто пропонує свій час."""
         await self._users.require_active(telegram_uid)
         state = await self._listings.state(telegram_uid, property_id)  # чужий об'єкт — NotFound
         listing = state.listing
@@ -391,7 +535,7 @@ class ApplicationsService:
             booked = await repo.booked_on([s.id for s in slots])
             offers = [
                 (a, at)
-                for a in await repo.open_on_listings([listing.id])
+                for a in await repo.proposing_on(listing.id)
                 if (at := self._proposal(a)) is not None
             ]
         names: dict[uuid.UUID, str] = {}
@@ -427,7 +571,7 @@ class ApplicationsService:
         user = await self._users.require_active(telegram_uid)
         ctx = await self._ctx(user, application_id)
         hours = self._showings.hours().model_dump()
-        if ctx.role != "tenant" or not self._can_book(ctx.app, None):
+        if ctx.role != "tenant" or not self._can_book(ctx, None):
             return ShowingCalendar(slots=[], **hours)
         slots = [
             s for s in await self._showings.upcoming(ctx.listing.id) if s.status is SlotStatus.OPEN
@@ -453,14 +597,14 @@ class ApplicationsService:
     async def book(
         self, telegram_uid: int, application_id: uuid.UUID, data: ShowingIn
     ) -> ApplicationCard:
-        """FR-APP-4: орендар записується на слот (або змінює час до початку показу)."""
+        """FR-APP-4: орендар записується на слот (або змінює час до початку огляду)."""
         user = await self._users.require_active(telegram_uid)
         ctx = await self._ctx(user, application_id)
         if ctx.role != "tenant":
-            raise PermissionDenied("Час показу обирає орендар")
+            raise PermissionDenied("Час огляду обирає орендар")
         current = await self._slot_of(ctx.app)
-        if not self._can_book(ctx.app, current):
-            raise Conflict("Записатись на показ зараз не можна", field="status")
+        if not self._can_book(ctx, current):
+            raise Conflict("Записатись на огляд зараз не можна", field="status")
         now = self._clock.now()
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
@@ -473,10 +617,10 @@ class ApplicationsService:
                 or slot.listing_id != ctx.app.listing_id
                 or slot.status is not SlotStatus.OPEN
             ):
-                raise NotFound("Показ не знайдено")
+                raise NotFound("Огляд не знайдено")
             if slot.starts_at <= now:
-                raise Conflict("Цей показ уже почався", reason="past")
-            if fresh.slot_id == slot.id and fresh.status is ApplicationStatus.SHOWING_SCHEDULED:
+                raise Conflict("Цей огляд уже почався", reason="past")
+            if fresh.slot_id == slot.id and fresh.status is not ApplicationStatus.SHOWING_DONE:
                 return await self.card(telegram_uid, application_id)
             await self._seat(tx, ctx, slot, user.id)
             await self._notify(
@@ -498,9 +642,9 @@ class ApplicationsService:
         user = await self._users.require_active(telegram_uid)
         ctx = await self._ctx(user, application_id)
         if ctx.role != "tenant":
-            raise PermissionDenied("Час показу пропонує орендар")
-        if not self._can_book(ctx.app, await self._slot_of(ctx.app)):
-            raise Conflict("Записатись на показ зараз не можна", field="status")
+            raise PermissionDenied("Час огляду пропонує орендар")
+        if not self._can_book(ctx, await self._slot_of(ctx.app)):
+            raise Conflict("Записатись на огляд зараз не можна", field="status")
         starts = self._showings.moment(data)
         for slot in await self._showings.upcoming(ctx.listing.id):
             if slot.status is SlotStatus.OPEN and slot.starts_at == starts:
@@ -595,12 +739,13 @@ class ApplicationsService:
             raise Conflict("Заявку щойно змінено", field="status")
 
     async def _seat(self, tx: Tx, ctx: _Ctx, slot: SlotOut, actor: uuid.UUID) -> None:
-        """Записати заявку на заблокований слот. Година зайнята й показ не груповий — Conflict."""
+        """Записати заявку на заблокований слот. Година зайнята й огляд не груповий — Conflict."""
         repo = self._repo(tx)
         others = [a for a in await repo.booked_on([slot.id]) if a.id != ctx.app.id]
         if others and not await self._showings.group(ctx.prop.id, tx):
             raise Conflict("Цей час уже зайнято", reason="full")
-        target = ApplicationStatus.SHOWING_SCHEDULED
+        # Оренду вже оформлюють — заявка лишається «lease_created», огляд — лише запис.
+        target = ctx.app.status if ctx.signing else ApplicationStatus.SHOWING_SCHEDULED
         if ctx.app.status is not target:
             APPLICATION.transition(ctx.app.status, target)
             now = self._clock.now()
@@ -615,22 +760,16 @@ class ApplicationsService:
         )
 
     async def cancel_showing(self, telegram_uid: int, application_id: uuid.UUID) -> ApplicationCard:
-        """«Не зможу прийти»: будь-яка сторона до початку показу; заявка знову обирає час."""
+        """«Не зможу прийти»: будь-яка сторона до початку огляду; заявка знову обирає час."""
         user = await self._users.require_active(telegram_uid)
         ctx = await self._ctx(user, application_id)
         slot = await self._slot_of(ctx.app)
-        if ctx.app.status is not ApplicationStatus.SHOWING_SCHEDULED or slot is None:
-            raise Conflict("Запису на показ немає", field="status")
+        booked = ctx.app.status is ApplicationStatus.SHOWING_SCHEDULED or ctx.signing
+        if not booked or slot is None:
+            raise Conflict("Запису на огляд немає", field="status")
         if slot.starts_at <= self._clock.now():
-            raise Conflict("Показ уже почався — скажи, як він пройшов", reason="started")
-        await self._move(
-            ctx,
-            ApplicationStatus.APPROVED,
-            user.id,
-            slot_id=None,
-            showing_tenant_answer=None,
-            showing_landlord_answer=None,
-        )
+            raise Conflict("Огляд уже почався — скажи, як він пройшов", reason="started")
+        await self._unseat(ctx, user.id)
         other = ctx.prop.owner_user_id if ctx.role == "tenant" else ctx.app.tenant_user_id
         async with self._tx.begin() as tx:
             await self._notify(
@@ -645,6 +784,19 @@ class ApplicationsService:
             )
         return await self.card(telegram_uid, application_id)
 
+    async def _unseat(self, ctx: _Ctx, actor: uuid.UUID) -> None:
+        """Зняти запис: заявка знову обирає час, а коли оформлюють оренду, стан той самий."""
+        empty: dict[str, Any] = {
+            "slot_id": None,
+            "showing_tenant_answer": None,
+            "showing_landlord_answer": None,
+        }
+        if ctx.app.status is ApplicationStatus.LEASE_CREATED:
+            async with self._tx.begin() as tx:
+                await self._repo(tx).update(ctx.app.id, **empty)
+            return
+        await self._move(ctx, ApplicationStatus.APPROVED, actor, **empty)
+
     async def answer_showing(
         self, telegram_uid: int, application_id: uuid.UUID, data: ShowingAnswerIn
     ) -> ApplicationCard:
@@ -653,9 +805,9 @@ class ApplicationsService:
         ctx = await self._ctx(user, application_id)
         slot = await self._slot_of(ctx.app)
         if ctx.app.status is not ApplicationStatus.SHOWING_SCHEDULED or slot is None:
-            raise Conflict("Запису на показ немає", field="status")
+            raise Conflict("Запису на огляд немає", field="status")
         if slot.starts_at > self._clock.now():
-            raise Conflict("Показ ще не почався", reason="not_started")
+            raise Conflict("Огляд ще не почався", reason="not_started")
         column = "showing_tenant_answer" if ctx.role == "tenant" else "showing_landlord_answer"
         async with self._tx.begin() as tx:
             await self._repo(tx).update(ctx.app.id, **{column: data.answer.value})
@@ -676,6 +828,12 @@ class ApplicationsService:
         for app in apps:
             slot = slots.get(app.slot_id) if app.slot_id else None
             if slot is None:
+                continue
+            signing = app.status is ApplicationStatus.LEASE_CREATED
+            if signing and slot.starts_at <= now:
+                # Договір уже оформлюють: «як пройшло» не питаємо, запис більше не потрібен.
+                async with self._tx.begin() as tx:
+                    await self._repo(tx).update(app.id, slot_id=None)
                 continue
             check_at = slot.starts_at + timedelta(minutes=cfg.check_after_minutes)
             if check_at + timedelta(hours=cfg.answer_window_hours) <= now:
@@ -716,14 +874,7 @@ class ApplicationsService:
                 continue
             ctx = _Ctx(app, listing, prop, "landlord")
             try:
-                await self._move(
-                    ctx,
-                    ApplicationStatus.APPROVED,
-                    prop.owner_user_id,
-                    slot_id=None,
-                    showing_tenant_answer=None,
-                    showing_landlord_answer=None,
-                )
+                await self._unseat(ctx, prop.owner_user_id)
             except Conflict:
                 continue
             async with self._tx.begin() as tx:
@@ -738,13 +889,15 @@ class ApplicationsService:
                     dedupe=f"application:{app.id}:slot_cancelled:{slot_id}",
                 )
 
-    def _can_book(self, app: ApplicationRecord, slot: SlotOut | None) -> bool:
-        """Обрати час: погоджено або вже був показ; змінити — до початку записаного."""
-        if app.status in (ApplicationStatus.APPROVED, ApplicationStatus.SHOWING_DONE):
-            return True
-        if app.status is ApplicationStatus.SHOWING_SCHEDULED:
+    @staticmethod
+    def _can_view(ctx: _Ctx) -> bool:
+        return ctx.app.status in NEGOTIABLE or ctx.signing
+
+    def _can_book(self, ctx: _Ctx, slot: SlotOut | None) -> bool:
+        """Обрати час: від погодження до підписання; змінити — до початку записаного."""
+        if ctx.app.status is ApplicationStatus.SHOWING_SCHEDULED:
             return slot is None or slot.starts_at > self._clock.now()
-        return False
+        return self._can_view(ctx)
 
     async def _slot_of(self, app: ApplicationRecord) -> SlotOut | None:
         if app.slot_id is None:
@@ -754,7 +907,7 @@ class ApplicationsService:
     async def _settle(
         self, application_id: uuid.UUID, *, deadline_passed: bool, actor: uuid.UUID | None
     ) -> bool:
-        """Підсумок показу з відповідей сторін (domain.showings.resolve_showing)."""
+        """Підсумок огляду з відповідей сторін (domain.showings.resolve_showing)."""
         async with self._tx.begin() as tx:
             app = await self._repo(tx).get(application_id)
         if app is None or app.status is not ApplicationStatus.SHOWING_SCHEDULED:
@@ -833,6 +986,14 @@ class ApplicationsService:
     async def on_listings_rented(self, listing_ids: list[uuid.UUID]) -> None:
         """Оголошення здано: інші відкриті заявки закриваються «вже здано»."""
         await self._close_open(listing_ids, DeclineReason.RENTED)
+        # Договір підписано — огляд обраному орендарю вже не потрібен.
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            for app in await repo.by_listings(listing_ids):
+                if app.status is ApplicationStatus.LEASE_CREATED and (
+                    app.slot_id or app.proposed_at
+                ):
+                    await repo.update(app.id, slot_id=None, proposed_at=None)
 
     async def on_listings_blocked(self, listing_ids: list[uuid.UUID]) -> None:
         """Оголошення заблоковано: заявники дізнаються, що воно більше не дійсне."""
@@ -850,7 +1011,12 @@ class ApplicationsService:
             if app is None or app.status is not ApplicationStatus.LEASE_CREATED:
                 return
             now = self._clock.now()
-            values: dict[str, Any] = {"lease_id": None, "decided_at": now}
+            values: dict[str, Any] = {
+                "lease_id": None,
+                "decided_at": now,
+                "slot_id": None,
+                "proposed_at": None,
+            }
             target = ApplicationStatus.WITHDRAWN
             if actor != app.tenant_user_id:
                 target = ApplicationStatus.DECLINED
@@ -928,7 +1094,10 @@ class ApplicationsService:
             role = "landlord"
         else:
             raise NotFound("Заявку не знайдено")
-        return _Ctx(app, listing, prop, role)
+        signing = app.status is ApplicationStatus.LEASE_CREATED and (
+            app.lease_id is not None and await self._leases.is_signing(app.lease_id)
+        )
+        return _Ctx(app, listing, prop, role, signing)
 
     async def _landlord_ctx(self, user: UserOut, application_id: uuid.UUID) -> _Ctx:
         ctx = await self._ctx(user, application_id)
@@ -968,6 +1137,34 @@ class ApplicationsService:
             out.append(await self._out(user, _Ctx(app, listing, prop, role)))
         return out
 
+    async def _deal(self, ctx: _Ctx) -> DealOut | None:
+        if ctx.app.status not in NEGOTIABLE:
+            return None
+        offer = await self._leases.offered_deal(ctx.prop.id)
+        now = self._current_deal(ctx.app, offer)
+        if now is None:
+            return None
+        proposal = ctx.app.deal_proposal
+        return DealOut(
+            now=_deal_terms(now),
+            proposal=_deal_terms(ProposalIn.model_validate(proposal)) if proposal else None,
+            proposed_at=ctx.app.deal_proposed_at,
+            pay=offer.pay if offer else None,
+        )
+
+    async def _turn(self, ctx: _Ctx) -> DealTurn | None:
+        app = ctx.app
+        if app.status not in NEGOTIABLE:
+            return None
+        has_terms = app.deal is not None or (
+            await self._leases.offered_deal(ctx.prop.id) is not None
+        )
+        return deal_turn(
+            has_terms=has_terms,
+            has_proposal=app.deal_proposal is not None,
+            tenant_agreed=app.tenant_agreed_at is not None,
+        )
+
     async def _out(self, user: UserOut, ctx: _Ctx) -> ApplicationOut:
         other_id = ctx.prop.owner_user_id if ctx.role == "tenant" else ctx.app.tenant_user_id
         other = await self._users.party_profile(other_id)
@@ -982,9 +1179,12 @@ class ApplicationsService:
                     unread = await self._chat.unread(tx, conversation, user.id)
         showing = None
         slot = await self._slot_of(ctx.app)
-        if slot is not None and ctx.app.status in (
-            ApplicationStatus.SHOWING_SCHEDULED,
-            ApplicationStatus.SHOWING_DONE,
+        signing = ctx.app.status is ApplicationStatus.LEASE_CREATED
+        if slot is not None and (
+            slot.starts_at > self._clock.now()
+            if signing
+            else ctx.app.status
+            in (ApplicationStatus.SHOWING_SCHEDULED, ApplicationStatus.SHOWING_DONE)
         ):
             mine = (
                 ctx.app.showing_tenant_answer
@@ -1021,6 +1221,7 @@ class ApplicationsService:
                 area=ctx.prop.area,
                 district=ctx.prop.district,
                 street=ctx.prop.street,
+                house_number=ctx.prop.house_number,
                 cover_photo_id=photos[0].id if photos else None,
             ),
             other=other,
@@ -1028,6 +1229,7 @@ class ApplicationsService:
             lease_id=ctx.app.lease_id,
             showing=showing,
             proposed_at=self._proposal(ctx.app),
+            deal_turn=await self._turn(ctx),
         )
 
     async def _notify(
@@ -1043,7 +1245,7 @@ class ApplicationsService:
         dedupe: str | None = None,
         send_after: datetime | None = None,
     ) -> bool:
-        """Коротко: вулиця. Повну адресу (з будинком) додають лише події показу."""
+        """Коротко: вулиця. Повну адресу (з будинком) додають лише події огляду."""
         return await self._notifications.enqueue(
             tx,
             user_id,
@@ -1059,3 +1261,15 @@ class ApplicationsService:
             dedupe_key=dedupe or f"application:{application_id}:{event}:{user_id}",
             send_after=send_after,
         )
+
+
+def _deal_terms(d: ProposalIn) -> DealTermsOut:
+    return DealTermsOut(
+        start_date=d.start_date,
+        end_date=end_for_term(d.start_date, d.months),
+        months=d.months,
+        rent_amount=d.rent_amount,
+        rent_due_day=d.rent_due_day or default_due_day(d.start_date),
+        deposit_amount=d.deposit_amount,
+        terms=d.terms,
+    )

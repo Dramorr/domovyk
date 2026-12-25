@@ -4368,12 +4368,7 @@ a.button {
   font-size: 15px;
 }
 
-/* Покази (M6.5) */
-.slot-when {
-  margin: 6px 0;
-  font-size: 17px;
-}
-
+/* Огляди (M6.5) */
 .answer-list {
   display: flex;
   flex-direction: column;
@@ -4385,7 +4380,7 @@ a.button {
   margin: 0;
 }
 
-/* Календар показів: п'ять тижнів сіткою. */
+/* Календар оглядів: п'ять тижнів сіткою. */
 .cal {
   margin: 8px 0 4px;
 }
@@ -4413,8 +4408,8 @@ a.button {
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-  margin-top: 6px;
+  gap: 4px;
+  margin-top: 4px;
 }
 
 .cal-week {
@@ -4458,6 +4453,11 @@ a.button {
 
 .cal-day.asked {
   border: 1.5px dashed var(--brand);
+}
+
+.cal-day {
+  min-height: 36px;
+  border-radius: 10px;
 }
 
 .cal-day:disabled {
@@ -4957,6 +4957,14 @@ p.about.open {
 .lst-sub {
   margin: 2px 0 0;
   color: var(--text-2);
+}
+
+.lst-owner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+  font-weight: 600;
 }
 
 .lst-block {
@@ -5564,6 +5572,12 @@ p.field + .pq-options,
   overflow-wrap: anywhere;
 }
 
+/* Адреса довша за назву розділу: дрібніше, щоб уміщалась в один рядок. */
+.screen .page-title.address,
+.who .page-title {
+  font-size: 20px;
+}
+
 .screen .page-lead,
 .screen .page-over {
   margin: 6px 0 0;
@@ -5677,12 +5691,64 @@ p.field + .pq-options,
   border-bottom: 0;
 }
 
+/* Два списки поспіль — для ока один. */
+.sec-rows + .sec-rows {
+  margin-top: 0;
+  border-top: 1px solid var(--line);
+}
+
 .sec-row:active,
 .obj-row:active {
   background: var(--brand-50);
   box-shadow:
     -16px 0 0 var(--brand-50),
     16px 0 0 var(--brand-50);
+}
+
+.sec-row > .icon:last-child {
+  flex: none;
+  color: var(--brand-ink);
+}
+
+/* Рядок, що розгортається на місці. */
+.sec-fold {
+  border-bottom: 1px solid var(--line);
+}
+
+.sec-fold > .sec-row {
+  border-bottom: 0;
+}
+
+.sec-fold .sec-chevron {
+  transform: rotate(90deg);
+  transition: transform 0.2s;
+}
+
+.sec-fold.open > .sec-row .sec-chevron {
+  transform: rotate(-90deg);
+}
+
+.sec-fold-body {
+  padding-bottom: 16px;
+}
+
+.cal-booked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cal-booked .sec-row {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+
+.cal-booked .link {
+  flex: none;
+  width: auto;
+  margin: 0;
 }
 
 .sec-row > .icon:first-child,
@@ -5889,7 +5955,7 @@ div.sec-row:active {
 .who {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   margin: 12px 0 0;
 }
 
@@ -6121,9 +6187,6 @@ div.sec-row:active {
   background: var(--bg);
 }
 
-.with-hero .page-title {
-  font-size: 25px;
-}
 
 .menu-row.danger,
 .menu-row.danger .icon {
@@ -6351,49 +6414,122 @@ div.sec-row:active {
   cursor: pointer;
 }
 
-/* ------------------------------------------------ договір аркушем (DealPaper)
-   Стіл — світла смуга на всю ширину, на ньому аркуш із загнутим кутиком, під ним — другий. */
-.deal-desk {
-  position: relative;
-  margin: 12px calc(50% - 50vw) 16px;
-  padding: 22px max(24px, calc(50vw - 248px)) 26px;
+/* ------------------------------------------------ шлях оренди аркушами (DealPath.tsx, ADR 0043)
+   Стіл — світла смуга на всю ширину; етап — аркуш, пройдені відгортаються вліво, наступні видно краєм. */
+.path-desk {
+  margin: 18px calc(50% - 50vw) 0;
+  padding-bottom: 6px;
   background: var(--brand-50);
 }
 
-.deal-paper {
-  --fold: 26px;
+.path-stack {
+  display: grid;
+  max-width: 544px;
+  margin: 0 auto;
+  padding: 20px 24px 26px;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.path-sheet {
   position: relative;
-  display: block;
-  width: 100%;
-  padding: 18px 18px 0;
-  border: 0;
-  border-radius: 4px;
-  background: linear-gradient(225deg, transparent calc(var(--fold) * 0.707), var(--surface) 0);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  filter: drop-shadow(0 1px 1px rgb(23 33 28 / 10%)) drop-shadow(0 6px 14px rgb(23 33 28 / 10%));
-}
-
-.deal-paper::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: var(--fold);
-  height: var(--fold);
-  border-bottom-left-radius: 4px;
-  background: linear-gradient(225deg, transparent 50%, var(--brand-100) 0);
-}
-
-.deal-desk::before {
-  content: "";
-  position: absolute;
-  inset: 26px max(28px, calc(50vw - 244px)) 22px;
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px;
   border-radius: 4px;
   background: var(--surface);
-  box-shadow: 0 1px 3px rgb(23 33 28 / 12%);
+  box-shadow:
+    0 1px 2px rgb(23 33 28 / 12%),
+    0 6px 16px rgb(23 33 28 / 12%);
+  transition: transform 0.55s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.path-sheet.past {
+  transform: translateX(calc(-100% - 13px)) rotate(-2deg);
+}
+
+.path-sheet.next {
+  transform: rotate(1.4deg);
+}
+
+.path-sheet.far {
   transform: rotate(-1.6deg);
+}
+
+.path-sheet.next > *,
+.path-sheet.far > * {
+  visibility: hidden;
+}
+
+/* Прогрес: крапка на етап, видовжена — сторінка, яку видно. Тапнути зручно й повз саму крапку. */
+.path-dots {
+  display: flex;
+  justify-content: center;
+  margin: -12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.path-dots button {
+  display: block;
+  padding: 14px 5px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.path-dots button::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--brand-100);
+  box-shadow: inset 0 0 0 1px rgb(23 33 28 / 8%);
+  transition: width 0.3s;
+}
+
+.path-dots button.done::before {
+  background: var(--brand);
+  box-shadow: none;
+}
+
+.path-dots button.here::before {
+  width: 22px;
+}
+
+.path-dots button:disabled {
+  cursor: default;
+}
+
+.path-act {
+  min-height: 72px;
+}
+
+.path-back {
+  margin-top: 16px;
+}
+
+.path-act .state-line,
+.ask .state-line {
+  margin-bottom: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path-sheet,
+  .path-dots button::before {
+    transition: none;
+  }
+}
+
+.deal-quote {
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .deal-title {
@@ -6429,12 +6565,19 @@ div.sec-row:active {
   text-align: right;
 }
 
-.deal-paper s {
+/* Було й стало — рядок під рядком. */
+.path-sheet dd s,
+.path-sheet dd ins {
+  display: block;
+  white-space: nowrap;
+}
+
+.path-sheet s {
   color: var(--text-3);
   font-weight: 500;
 }
 
-.deal-paper ins {
+.path-sheet ins {
   color: var(--amber-700);
   text-decoration: none;
 }
@@ -6443,7 +6586,8 @@ div.sec-row:active {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
-  margin-top: 18px;
+  margin-top: auto;
+  padding-top: 18px;
 }
 
 .deal-side {
@@ -6512,10 +6656,6 @@ div.sec-row:active {
   color: var(--danger);
 }
 
-.deal-paper.tappable {
-  cursor: pointer;
-}
-
 .deal-terms {
   margin-top: 10px;
   border-top: 1px solid var(--line);
@@ -6555,11 +6695,11 @@ div.sec-row:active {
   list-style: none;
 }
 
-/* Дії аркуша: договір і зміни. На вузькому екрані стають одна під одну. */
+/* Дія аркуша: змінити умови чи відкрити договір. */
 .deal-actions {
   display: flex;
   flex-wrap: wrap;
-  margin: 16px -18px 0;
+  margin: 16px -18px -18px;
   border-top: 1px solid var(--line);
 }
 
@@ -6576,36 +6716,6 @@ div.sec-row:active {
   color: var(--brand-ink);
   font: 700 14px/1.2 Manrope, sans-serif;
   white-space: nowrap;
-}
-
-.deal-actions button + button {
-  box-shadow: -1px 0 0 var(--line);
-}
-
-/* Чат — у рядку стану, поки оренду оформлюють. */
-.deal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.deal-decide {
-  margin-bottom: 32px;
-}
-
-.chat-pill {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--brand-50);
-  color: var(--brand-ink);
-  font: 700 15px/1 Manrope, sans-serif;
 }
 
 /* ------------------------------------------------ карта й шторка (Explore.tsx, ADR 0038) */

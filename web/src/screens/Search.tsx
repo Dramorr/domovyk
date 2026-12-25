@@ -11,7 +11,7 @@ import { Option } from "../choice";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
-import { Field, areaText, Avatar, EmptyState, errorText, formatAddress, formatDate, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { Field, areaText, Avatar, EmptyState, errorText, formatAddress, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { Facade } from "../facade";
 import { dayMonth, Rows, SectionRow } from "../sections";
 import { applicationState, ApplySheet } from "./Applications";
@@ -35,7 +35,6 @@ const EMPTY: Filter = {
   price_min: null,
   price_max: null,
   area_min: null,
-  floor_not_first: false,
   pets: false,
   children: false,
   registration: false,
@@ -78,7 +77,7 @@ function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
 }
 
-const LIVING = ["pets", "children", "registration", "floor_not_first"] as const;
+const LIVING = ["pets", "children", "registration"] as const;
 
 function roomsLabel(r: number): string {
   if (r === 0) return t("rooms_studio");
@@ -561,6 +560,7 @@ export function ListingView({
   const details = card.details as Record<string, unknown>;
   const about = typeof details.description === "string" ? details.description.trim() : "";
   const sections = digestSections(details);
+  const utilities = utilityLines(details);
   const state = mine ? applicationState(mine) : null;
 
   return (
@@ -588,6 +588,10 @@ export function ListingView({
       <p className="lst-sub">
         {[card.district ?? card.city, card.kind === "house" ? t("src_kind_house") : null, roomsText(card.rooms), card.area ? areaText(card.area) : null].filter(Boolean).join(" · ")}
       </p>
+      <p className="lst-owner">
+        <Avatar userId={card.owner.user_id} version={card.owner.avatar_version} name={card.owner.display_name} size={32} />
+        {card.owner.display_name}
+      </p>
       {!card.actual && <p className="hint">{t("fav_stale_hint")}</p>}
       {error && <p className="error">{error}</p>}
       {mine && state && (
@@ -606,8 +610,8 @@ export function ListingView({
           <div>
             <dt>{t("ls_utilities")}</dt>
             <dd>
-              {t(card.utilities_included ? "src_utilities_in_full" : "src_utilities_out")}
-              {!card.utilities_included && utilityLines(details).map((line) => <small key={line}>{line}</small>)}
+              {/* Ціни відомі — кажуть самі за себе, «окремо» зайве. */}
+              {card.utilities_included ? t("src_utilities_in_full") : utilities.length === 0 ? t("src_utilities_out") : utilities.map((line) => <span key={line}>{line}</span>)}
             </dd>
           </div>
         </dl>
@@ -623,16 +627,6 @@ export function ListingView({
           {sections.length > 0 && <ProfileDigest sections={sections} />}
         </section>
       )}
-
-      <section className="lst-block person">
-        <Avatar userId={card.owner.user_id} version={card.owner.avatar_version} name={card.owner.display_name} size={48} />
-        <div>
-          <p className="row-title">{k("src_owner_name", { name: card.owner.display_name })}</p>
-          <p className="hint small">
-            {k("src_owner_since", { date: formatDate(card.owner.member_since) })}. {t("src_owner_verified")}
-          </p>
-        </div>
-      </section>
 
       {!card.is_mine && card.actual && (
         <>

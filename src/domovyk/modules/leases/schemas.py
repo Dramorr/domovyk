@@ -119,6 +119,13 @@ class PayDisplay(BaseModel):
     masks: dict[str, str] = Field(default_factory=dict)
 
 
+class OfferedDeal(BaseModel):
+    """Умови квартири як умови майбутньої оренди: звідси починають домовлятись (ADR 0043)."""
+
+    terms: ProposalIn
+    pay: PayDisplay
+
+
 def _pay_methods(
     single: PayMethod | None, many: list[PayMethod]
 ) -> tuple[PayMethod, list[PayMethod]]:
@@ -270,6 +277,7 @@ class LeaseOut(LeaseSummary):
     can_edit: bool
     can_invite_co_tenant: bool
     created_at: datetime
+    application_id: uuid.UUID | None = None  # заявка, з якої оренда виросла
 
 
 class LeaseForContract(BaseModel):

@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from domovyk.domain.applications import ApplicationStatus, DeclineReason
+from domovyk.domain.applications import ApplicationStatus, DealTurn, DeclineReason
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.showings import ShowingAnswer
+from domovyk.modules.leases.schemas import LeaseTerms, PayDisplay
 from domovyk.modules.showings.schemas import CalendarHours
 from domovyk.modules.users.schemas import PartyProfile
 
@@ -34,7 +35,7 @@ class DeclineIn(BaseModel):
 
 
 class ShowingIn(BaseModel):
-    """Записатись на слот показу (FR-APP-4)."""
+    """Записатись на слот огляду (FR-APP-4)."""
 
     slot_id: uuid.UUID
 
@@ -45,19 +46,26 @@ class ProposalAnswerIn(BaseModel):
     starts_at: datetime
 
 
+class DealAnswerIn(BaseModel):
+    """Відповідь власника на зміни умов: саме на ті, які він бачив."""
+
+    accept: bool
+    proposed_at: datetime
+
+
 class ShowingAnswerIn(BaseModel):
-    """Як пройшов показ (FR-APP-5)."""
+    """Як пройшов огляд (FR-APP-5)."""
 
     answer: ShowingAnswer
 
 
 class ShowingOut(BaseModel):
-    """Запис на показ у заявці."""
+    """Запис на огляд у заявці."""
 
     slot_id: uuid.UUID
     starts_at: datetime
     my_answer: ShowingAnswer | None
-    can_answer: bool  # показ почався, а я ще не відповів
+    can_answer: bool  # огляд почався, а я ще не відповів
 
 
 class SlotChoice(BaseModel):
@@ -70,7 +78,7 @@ class SlotChoice(BaseModel):
 
 
 class ShowingCalendar(CalendarHours):
-    """Календар показів очима орендаря."""
+    """Календар оглядів очима орендаря."""
 
     slots: list[SlotChoice]
 
@@ -89,13 +97,13 @@ class BoardSlot(BaseModel):
 
 
 class ProposalOut(BookingOut):
-    """Орендар пропонує свій час показу."""
+    """Орендар пропонує свій час огляду."""
 
     starts_at: datetime
 
 
 class ShowingsBoard(CalendarHours):
-    """Календар показів власника: відкриті години, записані й пропозиції."""
+    """Календар оглядів власника: відкриті години, записані й пропозиції."""
 
     listing_id: uuid.UUID | None
     can_add: bool
@@ -105,7 +113,7 @@ class ShowingsBoard(CalendarHours):
 
 
 class ListingBrief(BaseModel):
-    """Оголошення в заявці — без точної адреси, доки заявку не схвалено (FR-LST-4)."""
+    """Оголошення в заявці — без квартири й поверху, доки заявку не схвалено (FR-LST-4)."""
 
     listing_id: uuid.UUID
     property_id: uuid.UUID
@@ -116,7 +124,29 @@ class ListingBrief(BaseModel):
     area: Decimal | None
     district: str | None
     street: str
+    house_number: str  # публічний, як і вулиця (ADR 0021)
     cover_photo_id: uuid.UUID | None
+
+
+class DealTermsOut(BaseModel):
+    """Умови майбутньої оренди в заявці (ADR 0043)."""
+
+    start_date: date
+    end_date: date
+    months: int
+    rent_amount: int
+    rent_due_day: int
+    deposit_amount: int | None
+    terms: LeaseTerms
+
+
+class DealOut(BaseModel):
+    """Умови, які сторони погоджують, і зміни, які пропонує орендар."""
+
+    now: DealTermsOut
+    proposal: DealTermsOut | None = None
+    proposed_at: datetime | None = None
+    pay: PayDisplay | None = None  # куди платити — з умов квартири
 
 
 class ContactsOut(BaseModel):
@@ -145,6 +175,7 @@ class ApplicationOut(BaseModel):
     lease_id: uuid.UUID | None
     showing: ShowingOut | None = None
     proposed_at: datetime | None = None  # час, який пропонує орендар; минулий не показуємо
+    deal_turn: DealTurn | None = None  # чий хід в умовах; None — зараз не домовляються
 
 
 class ApplicationCard(ApplicationOut):
@@ -154,5 +185,7 @@ class ApplicationCard(ApplicationOut):
     can_withdraw: bool
     can_create_lease: bool
     can_chat: bool
-    can_book: bool = False  # орендар обирає (або змінює) час показу
-    can_cancel_showing: bool = False  # будь-яка сторона, до початку показу
+    deal: DealOut | None = None  # None — домовлятись рано або власник ще не задав умов
+    can_view: bool = False  # про огляд ще можна домовитись (до підписання договору)
+    can_book: bool = False  # орендар обирає (або змінює) час огляду
+    can_cancel_showing: bool = False  # будь-яка сторона, до початку огляду

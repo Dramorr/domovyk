@@ -139,7 +139,7 @@ class WorkerSettings:
         # Раз на добу й після кожного запуску: геокодер безкоштовний, не більше 1 запиту на секунду.
         cron(locate_buildings, hour={4}, minute={20}, run_at_startup=True),
         cron(expire_applications, minute={12, 42}),
-        # Нагадування за 2 год до показу: перевірка кожні 5 хв, дублі відсікає dedupe_key.
+        # Нагадування за 2 год до огляду: перевірка кожні 5 хв, дублі відсікає dedupe_key.
         cron(showings_tick, minute=set(range(0, 60, 5))),
     ]
     on_startup = startup

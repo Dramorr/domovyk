@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal
 
 from domovyk.domain.applications import OPEN as OPEN_APPLICATIONS
-from domovyk.domain.applications import ApplicationStatus
+from domovyk.domain.applications import ApplicationStatus, DealTurn
 from domovyk.domain.leases import LeaseStatus
 from domovyk.domain.overview import (
     SIGNING_STATUSES,
@@ -62,6 +62,7 @@ _OPEN = frozenset(
 _LIVE = frozenset({LeaseStatus.ACTIVE, LeaseStatus.ENDING})
 _PAID = frozenset({PaymentStatus.AUTO_ACCEPTED, PaymentStatus.CONFIRMED})
 _PAYABLE = frozenset({ChargeStatus.DUE, ChargeStatus.OVERDUE})
+_MY_DEAL = frozenset({DealTurn.SETUP, DealTurn.LANDLORD, DealTurn.AGREED})
 _UNPAID = _PAYABLE | {ChargeStatus.UPCOMING}
 
 
@@ -123,6 +124,8 @@ class OverviewService:
             incoming = await self._applications.incoming(telegram_uid, property_id)
             open_apps = [a for a in incoming if a.status in OPEN_APPLICATIONS]
         new_apps = [a for a in open_apps if a.status is ApplicationStatus.PENDING]
+        # Поки з кимось оформлюють оренду, до договору з іншим не перейти.
+        deals = [a for a in open_apps if a.deal_turn in _MY_DEAL] if current is None else []
 
         lease: LeaseOut | None = None
         pays: PaymentsOverview | None = None
@@ -138,6 +141,7 @@ class OverviewService:
                     publishable=bool(completeness and completeness.publishable),
                     listing=listing_status,
                     new_applications=len(new_apps),
+                    deals_waiting=len(deals),
                 )
             )
         out = PropertyOverview(
@@ -152,6 +156,7 @@ class OverviewService:
             has_history=any(x.status not in _OPEN for x in mine),
             open_applications=len(open_apps),
             answer_until=min((a.expires_at for a in new_apps), default=None),
+            deals_waiting=len(deals),
         )
         return out, lease, pays
 
@@ -184,6 +189,8 @@ class OverviewService:
             lease = await self._leases.get(telegram_uid, item.id)
             pays = await self._pays(telegram_uid, lease)
             tenant += (await self._lease_now(telegram_uid, lease, pays)).tone is Tone.ACTION
+        apps = await self._applications.mine(telegram_uid)
+        tenant += sum(1 for a in apps if a.deal_turn is DealTurn.TENANT)
         return AttentionOut(landlord=landlord, tenant=tenant)
 
     async def _pays(self, telegram_uid: int, lease: LeaseOut) -> PaymentsOverview | None:

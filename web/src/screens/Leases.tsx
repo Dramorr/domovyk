@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import {
   api,
   ApiFailure,
+  type ApplicationCard,
   type Invite,
   type InvitePreview,
   type Lease,
@@ -25,6 +26,7 @@ import { OneOf } from "../choice";
 import {
   blankForm,
   type Form,
+  fromDeal,
   fromLease,
   fromOffer,
   isoDate,
@@ -196,9 +198,8 @@ export function LeaseForm({
   onCreated,
   onSaved,
   onOpenLease,
-  propose = false,
-  applicationId,
-  initialRent,
+  propose: proposeLease = false,
+  application,
   offer,
   offerMode = false,
   canPublish = false,
@@ -208,7 +209,7 @@ export function LeaseForm({
   lease?: Lease;
   onBack: () => void;
   onCreated?: (lease: Lease, invite: Invite) => void;
-  onSaved?: (lease: Lease) => void;
+  onSaved?: (lease?: Lease) => void;
   /** Умови квартири (ADR 0027): заготовка нової оренди. */
   offer?: RentOffer | null;
   /** Перше заповнення умов квартири, а не оренда: мінімальний строк і «вільна з» замість дат. */
@@ -220,29 +221,34 @@ export function LeaseForm({
   onOpenLease?: (id: string) => void;
   /** Орендар пропонує зміни (FR-LSE-10): без реквізитів оплати. */
   propose?: boolean;
-  /** Оренда з погодженої заявки (FR-APP-6): без запрошення, заявник уже відповідальний. */
-  applicationId?: string;
-  /** Ціна з оголошення — щоб не вводити вдруге. */
-  initialRent?: number;
+  /** Умови, які погоджують у заявці (ADR 0043): куди платити, тут не питаємо. */
+  application?: ApplicationCard;
 }) {
+  const deal = application?.deal;
+  // Свою ще не погоджену пропозицію орендар править далі, а не починає з чинних умов.
+  const mine = application?.my_role === "tenant" ? (deal?.proposal ?? deal?.now) : deal?.now;
+  const propose = proposeLease || !!mine;
+  const asks = proposeLease || application?.my_role === "tenant";
+  const existing = !!lease || !!mine;
   const today = isoDate(new Date());
   function initial(): Form {
     if (lease) return fromLease(lease);
+    if (mine) return fromDeal(mine);
     if (offerMode && property) return offerForm(null, property, today);
     const next = firstOfNextMonth();
     if (offer) return fromOffer(offer, offer.available_from && offer.available_from > next ? offer.available_from : next);
-    return blankForm(next, initialRent ? String(initialRent) : "");
+    return blankForm(next);
   }
-  const [f, setF] = useState<Form>(() => (lease ? initial() : withPropertyRules(initial(), property, !!offer)));
+  const [f, setF] = useState<Form>(() => (existing ? initial() : withPropertyRules(initial(), property, !!offer)));
   // Зміна наявного відкривається з підсумку: олівцем — у потрібний розділ.
-  const [at, setAt] = useState(lease ? 3 : 0);
+  const [at, setAt] = useState(existing ? 3 : 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Незавершені оренди цього об'єкта: другу на те саме не створити (сервер відповість 409).
   const [taken, setTaken] = useState<LeaseSummary[]>([]);
   const set = (patch: Partial<Form>) => setF((s) => ({ ...s, ...patch }));
   const pay = usePay(f, lease?.pay ?? offer?.pay ?? null, set);
-  const rules = useRules(f, { all: offerMode, legacyPets: !!lease, onChange: set });
+  const rules = useRules(f, { all: offerMode, legacyPets: existing, onChange: set });
 
   useEffect(() => {
     if (!property || lease || offerMode) return;
@@ -284,21 +290,14 @@ export function LeaseForm({
     try {
       if (offerMode && property) {
         await onOfferSaved?.(await api.saveRentOffer(property.id, offerBody(f, today)), publish);
-      } else if (lease && propose) {
-        onSaved?.(
-          await api.proposeChanges(lease.id, {
-            start_date: f.start,
-            months: f.months,
-            rent_amount: rent,
-            rent_due_day: f.dueDay,
-            deposit_amount: deposit || null,
-            terms: f.terms,
-          }),
-        );
+      } else if (propose) {
+        const terms = { start_date: f.start, months: f.months, rent_amount: rent, rent_due_day: f.dueDay, deposit_amount: deposit || null, terms: f.terms };
+        if (application) {
+          await api.changeTerms(application.id, terms);
+          onSaved?.();
+        } else if (lease) onSaved?.(await api.proposeChanges(lease.id, terms));
       } else if (lease) {
         onSaved?.(await api.updateConditions(lease.id, body()));
-      } else if (applicationId) {
-        onSaved?.(await api.leaseFromApplication(applicationId, body()));
       } else if (property) {
         const r = await api.createLease({ ...body(), property_id: property.id, unit_id: f.unitId });
         onCreated?.(r.lease, r.invite);
@@ -335,7 +334,7 @@ export function LeaseForm({
       : {
           key: "dates",
           title: t("ls_step_dates_title"),
-          text: lease ? undefined : applicationId ? t("ls_new_hint_app") : t("ls_new_hint"),
+          text: existing ? undefined : t("ls_new_hint"),
           fields: ["unit_id", "start_date", "months", "end_date"],
           content: (
             <>
@@ -433,7 +432,7 @@ export function LeaseForm({
     },
     {
       key: "confirm",
-      title: t(lease ? "ls_step_confirm_edit_title" : "ls_step_confirm_title"),
+      title: t(existing ? "ls_step_confirm_edit_title" : "ls_step_confirm_title"),
       content: (
         <section className="card">
           <dl className="summary-list">
@@ -449,9 +448,9 @@ export function LeaseForm({
         </section>
       ),
       action: {
-        label: busy ? t("saving") : lease ? t(propose ? "ls_propose_send" : "ls_save") : t("ls_create"),
+        label: busy ? t("saving") : existing ? t(asks ? "ls_propose_send" : "ls_save") : t("ls_create"),
         final: true,
-        icon: lease ? "check" : "send",
+        icon: existing ? "check" : "send",
         disabled: busy || !moneyOk || !!blocking,
         onClick: () => void submit(),
       },
@@ -460,8 +459,8 @@ export function LeaseForm({
   // Умови квартири перевіряти окремим екраном нема потреби: далі вони — звичайна сторінка (RentTerms.tsx).
   const steps = offerMode ? all.slice(0, 3) : all;
 
-  const title = offerMode ? t("ro_title") : propose ? t("ls_propose_title") : lease ? t("ls_edit_title") : t("ls_new_title");
-  const where = property ? formatAddress(property) : lease ? leaseAddress(lease) : undefined;
+  const title = offerMode ? t("ro_title") : asks ? t("ls_propose_title") : existing ? t("ls_edit_title") : t("ls_new_title");
+  const where = property ? formatAddress(property) : lease ? leaseAddress(lease) : application ? formatAddress({ ...application.listing, apartment: application.contacts?.apartment }) : undefined;
   return (
     <>
       <Stepper
@@ -472,7 +471,7 @@ export function LeaseForm({
         title={title}
         subtitle={where}
         error={error}
-        open={!!lease}
+        open={existing}
       />
       {/* Поза слайдером: свайп у шторці не має гортати кроки. */}
       {pay.sheet}

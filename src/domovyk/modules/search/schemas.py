@@ -25,7 +25,6 @@ class SearchIn(BaseModel):
     price_min: int | None = None
     price_max: int | None = None
     area_min: Decimal | None = None
-    floor_not_first: bool = False
     pets: bool = False
     children: bool = False
     registration: bool = False

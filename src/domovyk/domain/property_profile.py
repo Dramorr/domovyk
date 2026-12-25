@@ -327,7 +327,6 @@ FIELDS: tuple[FieldWeight, ...] = (
     FieldWeight("balconies", Section.APARTMENT, 1),
     FieldWeight("windows_view", Section.APARTMENT, 1),
     FieldWeight("repair", Section.APARTMENT, 3, important=True),
-    FieldWeight("first_rental", Section.APARTMENT, 1),
     # комуналка
     FieldWeight("heating", Section.UTILITIES, 4, important=True),
     FieldWeight("meters", Section.UTILITIES, 3, important=True),

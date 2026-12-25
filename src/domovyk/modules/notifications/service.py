@@ -153,6 +153,15 @@ class NotificationsService:
         async with self._tx.begin() as tx:
             return await self._repo(tx).unread_count(user.id)
 
+    async def pulse(self, telegram_uid: int) -> int:
+        """Чи сталося щось нове для людини (FR-NTF-5): число росте з кожною подією.
+
+        Відкритий екран питає це раз на кілька секунд, а дані перечитує, лише коли число інше.
+        """
+        user = await self._users.require_active(telegram_uid)
+        async with self._tx.begin() as tx:
+            return await self._repo(tx).last_id(user.id)
+
     async def mark_all_read(self, telegram_uid: int) -> None:
         """Людина відкрила стрічку — усе доставлене вважаємо прочитаним."""
         user = await self._users.require_active(telegram_uid)

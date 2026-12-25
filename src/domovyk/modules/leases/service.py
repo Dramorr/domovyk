@@ -76,6 +76,7 @@ from domovyk.modules.leases.schemas import (
     LeaseSummary,
     LeaseTerms,
     MemberOut,
+    OfferedDeal,
     PartyRole,
     PayDetailsIn,
     PayDisplay,
@@ -116,7 +117,9 @@ __all__ = [
     "LeasesService",
     "MessageOut",
     "MessagesPage",
+    "OfferedDeal",
     "PayDetailsIn",
+    "PayDisplay",
     "ProposalIn",
     "RentOfferIn",
     "RentOfferOut",
@@ -400,29 +403,56 @@ class LeasesService:
             await self._opened_hook([u.id for u in prop.units])
         return out, invite
 
+    async def offered_deal(self, property_id: uuid.UUID) -> OfferedDeal | None:
+        """Умови квартири для заявки: з них починають домовлятись. None — ще не задано."""
+        async with self._tx.begin() as tx:
+            offer = await self._repo(tx).rent_offer(property_id)
+        if offer is None:
+            return None
+        return OfferedDeal(
+            terms=ProposalIn(
+                start_date=self._offer_start(offer),
+                months=self._offer_months(offer),
+                rent_amount=offer.rent_amount,
+                deposit_amount=offer.deposit_amount,
+                terms=LeaseTerms.model_validate(offer.terms),
+            ),
+            pay=_pay_display(offer.pay_method, offer.pay_details),
+        )
+
+    async def is_signing(self, lease_id: uuid.UUID) -> bool:
+        """Договір ще не підписано (огляд можна призначити до цього моменту)."""
+        async with self._tx.begin() as tx:
+            lease = await self._repo(tx).get(lease_id)
+        return lease is not None and lease.status in EDITABLE_STATUSES
+
     async def create_from_application(
         self,
         telegram_uid: int,
-        data: LeaseCreate,
+        property_id: uuid.UUID,
+        deal: ProposalIn,
         *,
         tenant_user_id: uuid.UUID,
         application_id: uuid.UUID,
     ) -> LeaseOut:
-        """FR-APP-6: оренда одним кроком із погодженої заявки — без запрошення.
+        """FR-APP-6: оренда з умовами, які сторони погодили в заявці, — одразу до договору.
 
-        Заявник одразу стає відповідальним орендарем і погоджує умови в картці оренди.
-        Права на заявку перевіряє модуль заявок; тут — власність і вільний об'єкт.
+        Права на заявку й згоду сторін перевіряє модуль заявок; тут — власність і вільний
+        об'єкт. Куди платити, береться з умов квартири.
         """
         user = await self._users.require_active(telegram_uid)
-        prop = await self._properties.require_verified_owner(user.id, data.property_id)
-        unit = self._pick_unit(prop, data.unit_id)
-        conditions = self._conditions(data, await self._offer_pay(prop.id))
+        prop = await self._properties.require_verified_owner(user.id, property_id)
+        unit = self._pick_unit(prop, None)
+        end = end_for_term(deal.start_date, deal.months)
         tenant = await self._users.get_by_id(tenant_user_id)
         if tenant is None:
             raise NotFound("Орендаря не знайдено")
         now = self._clock.now()
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
+            offer = await repo.rent_offer(prop.id)
+            if offer is None:
+                raise Conflict("Спершу задай умови оренди", field="rent_offer")
             await self._check_unit_free(repo, prop, unit)
             if await self._over_limit(repo, tenant_user_id):
                 raise LeaseLimitReached(
@@ -435,12 +465,22 @@ class LeasesService:
                     origin=LeaseOrigin.APPLICATION,
                     status=LeaseStatus.AWAITING_TENANT,
                     application_id=application_id,
-                    **asdict(conditions),
+                    start_date=deal.start_date,
+                    end_date=end,
+                    rent_amount=deal.rent_amount,
+                    rent_due_day=deal.rent_due_day or default_due_day(deal.start_date),
+                    deposit_amount=deal.deposit_amount,
+                    pay_method=offer.pay_method,
+                    pay_details=offer.pay_details,
+                    pay_details_enc=offer.pay_details_enc,
+                    terms=deal.terms.model_dump(),
                 )
             )
-            await repo.update(lease_id, landlord_accepted_at=now)
+            # Обидві сторони погодили умови ще в заявці (ADR 0043).
+            await repo.update(lease_id, landlord_accepted_at=now, terms_accepted_at=now)
             await repo.revoke_property_invites(prop.id, now)
             await repo.add_member(lease_id, tenant_user_id, MemberRole.RESPONSIBLE, now)
+            await self._maybe_ready(repo, lease_id)
             conversation = await self._chat.ensure_for_lease(tx, lease_id)
             await self._chat.system(tx, conversation, SystemCode.LEASE_CREATED)
             await self._chat.system(
@@ -1576,6 +1616,7 @@ class LeasesService:
             can_edit=ctx.my_role == "landlord" and lease.status in EDITABLE_STATUSES,
             can_invite_co_tenant=can_manage and is_open(lease.status),
             created_at=lease.created_at,
+            application_id=lease.application_id,
         )
 
     async def _notify_lease(

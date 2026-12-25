@@ -272,6 +272,11 @@
             "title": "Can Decline",
             "type": "boolean"
           },
+          "can_view": {
+            "default": false,
+            "title": "Can View",
+            "type": "boolean"
+          },
           "can_withdraw": {
             "title": "Can Withdraw",
             "type": "boolean"
@@ -290,6 +295,26 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "deal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DealOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deal_turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DealTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "decided_at": {
             "anyOf": [
@@ -443,6 +468,16 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "deal_turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DealTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "decided_at": {
             "anyOf": [
@@ -1479,7 +1514,7 @@
         "type": "string"
       },
       "DayIn": {
-        "description": "Години дня за Києвом: від першого до останнього початку показу. Без годин — день закрито.",
+        "description": "Години дня за Києвом: від першого до останнього початку огляду. Без годин — день закрито.",
         "properties": {
           "day": {
             "format": "date",
@@ -1516,6 +1551,134 @@
         ],
         "title": "DayIn",
         "type": "object"
+      },
+      "DealAnswerIn": {
+        "description": "Відповідь власника на зміни умов: саме на ті, які він бачив.",
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "proposed_at": {
+            "format": "date-time",
+            "title": "Proposed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accept",
+          "proposed_at"
+        ],
+        "title": "DealAnswerIn",
+        "type": "object"
+      },
+      "DealOut": {
+        "description": "Умови, які сторони погоджують, і зміни, які пропонує орендар.",
+        "properties": {
+          "now": {
+            "$ref": "#/components/schemas/DealTermsOut"
+          },
+          "pay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayDisplay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DealTermsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed At"
+          }
+        },
+        "required": [
+          "now"
+        ],
+        "title": "DealOut",
+        "type": "object"
+      },
+      "DealTermsOut": {
+        "description": "Умови майбутньої оренди в заявці (ADR 0043).",
+        "properties": {
+          "deposit_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Amount"
+          },
+          "end_date": {
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "rent_amount": {
+            "title": "Rent Amount",
+            "type": "integer"
+          },
+          "rent_due_day": {
+            "title": "Rent Due Day",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/LeaseTerms"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "months",
+          "rent_amount",
+          "rent_due_day",
+          "deposit_amount",
+          "terms"
+        ],
+        "title": "DealTermsOut",
+        "type": "object"
+      },
+      "DealTurn": {
+        "description": "Чий зараз хід в умовах (ADR 0043).",
+        "enum": [
+          "setup",
+          "tenant",
+          "landlord",
+          "agreed"
+        ],
+        "title": "DealTurn",
+        "type": "string"
       },
       "DecisionIn": {
         "properties": {
@@ -2271,6 +2434,18 @@
             ],
             "title": "Apartment"
           },
+          "application_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
           "can_edit": {
             "title": "Can Edit",
             "type": "boolean"
@@ -2770,7 +2945,7 @@
         "type": "object"
       },
       "ListingBrief": {
-        "description": "Оголошення в заявці — без точної адреси, доки заявку не схвалено (FR-LST-4).",
+        "description": "Оголошення в заявці — без квартири й поверху, доки заявку не схвалено (FR-LST-4).",
         "properties": {
           "area": {
             "anyOf": [
@@ -2806,6 +2981,10 @@
               }
             ],
             "title": "District"
+          },
+          "house_number": {
+            "title": "House Number",
+            "type": "string"
           },
           "listing_id": {
             "format": "uuid",
@@ -2847,6 +3026,7 @@
           "area",
           "district",
           "street",
+          "house_number",
           "cover_photo_id"
         ],
         "title": "ListingBrief",
@@ -4127,6 +4307,7 @@
           "fill_profile",
           "publish_listing",
           "new_applications",
+          "deals_waiting",
           "listing_paused",
           "listing_blocked",
           "wait_applications",
@@ -5302,17 +5483,6 @@
             ],
             "title": "Description"
           },
-          "first_rental": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Rental"
-          },
           "furnishing": {
             "anyOf": [
               {
@@ -5630,17 +5800,6 @@
               }
             ],
             "title": "Description"
-          },
-          "first_rental": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Rental"
           },
           "furnishing": {
             "anyOf": [
@@ -6042,6 +6201,11 @@
             ],
             "title": "Cover Photo Id"
           },
+          "deals_waiting": {
+            "default": 0,
+            "title": "Deals Waiting",
+            "type": "integer"
+          },
           "ends_on": {
             "anyOf": [
               {
@@ -6330,6 +6494,20 @@
           "payment_url"
         ],
         "title": "ProviderOut",
+        "type": "object"
+      },
+      "PulseOut": {
+        "description": "Росте з кожною подією для людини: інше число — екрану пора перечитати дані.",
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PulseOut",
         "type": "object"
       },
       "QueueItem": {
@@ -6919,11 +7097,6 @@
             "title": "District Ids",
             "type": "array"
           },
-          "floor_not_first": {
-            "default": false,
-            "title": "Floor Not First",
-            "type": "boolean"
-          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/PropertyKind"
@@ -7035,11 +7208,6 @@
             "maxItems": 50,
             "title": "District Ids",
             "type": "array"
-          },
-          "floor_not_first": {
-            "default": false,
-            "title": "Floor Not First",
-            "type": "boolean"
           },
           "kinds": {
             "items": {
@@ -7264,7 +7432,7 @@
         "type": "string"
       },
       "ShowingAnswerIn": {
-        "description": "Як пройшов показ (FR-APP-5).",
+        "description": "Як пройшов огляд (FR-APP-5).",
         "properties": {
           "answer": {
             "$ref": "#/components/schemas/ShowingAnswer"
@@ -7277,7 +7445,7 @@
         "type": "object"
       },
       "ShowingCalendar": {
-        "description": "Календар показів очима орендаря.",
+        "description": "Календар оглядів очима орендаря.",
         "properties": {
           "horizon_days": {
             "title": "Horizon Days",
@@ -7312,7 +7480,7 @@
         "type": "object"
       },
       "ShowingIn": {
-        "description": "Записатись на слот показу (FR-APP-4).",
+        "description": "Записатись на слот огляду (FR-APP-4).",
         "properties": {
           "slot_id": {
             "format": "uuid",
@@ -7327,7 +7495,7 @@
         "type": "object"
       },
       "ShowingOut": {
-        "description": "Запис на показ у заявці.",
+        "description": "Запис на огляд у заявці.",
         "properties": {
           "can_answer": {
             "title": "Can Answer",
@@ -7364,7 +7532,7 @@
         "type": "object"
       },
       "ShowingsBoard": {
-        "description": "Календар показів власника: відкриті години, записані й пропозиції.",
+        "description": "Календар оглядів власника: відкриті години, записані й пропозиції.",
         "properties": {
           "can_add": {
             "title": "Can Add",
@@ -7717,7 +7885,7 @@
         "type": "object"
       },
       "SlotIn": {
-        "description": "Година показу за Києвом, яку пропонує орендар (FR-APP-4).",
+        "description": "Година огляду за Києвом, яку пропонує орендар (FR-APP-4).",
         "properties": {
           "day": {
             "format": "date",
@@ -8473,7 +8641,7 @@
         "type": "string"
       },
       "domovyk__modules__applications__schemas__ProposalOut": {
-        "description": "Орендар пропонує свій час показу.",
+        "description": "Орендар пропонує свій час огляду.",
         "properties": {
           "application_id": {
             "format": "uuid",
@@ -9003,6 +9171,7 @@
     },
     "/api/v1/applications/{application_id}/lease": {
       "post": {
+        "description": "«До договору»: оренда з умовами, погодженими в заявці (ADR 0043).",
         "operationId": "lease_from_application_api_v1_applications__application_id__lease_post",
         "parameters": [
           {
@@ -9032,16 +9201,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LeaseConditions"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "201": {
             "content": {
@@ -9712,6 +9871,204 @@
           }
         },
         "summary": "Cancel Showing"
+      }
+    },
+    "/api/v1/applications/{application_id}/terms": {
+      "put": {
+        "operationId": "change_application_terms_api_v1_applications__application_id__terms_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Application Terms"
+      }
+    },
+    "/api/v1/applications/{application_id}/terms/agree": {
+      "post": {
+        "operationId": "agree_application_terms_api_v1_applications__application_id__terms_agree_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agree Application Terms"
+      }
+    },
+    "/api/v1/applications/{application_id}/terms/answer": {
+      "post": {
+        "operationId": "answer_application_terms_api_v1_applications__application_id__terms_answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DealAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Application Terms"
       }
     },
     "/api/v1/applications/{application_id}/withdraw": {
@@ -16618,6 +16975,53 @@
           }
         },
         "summary": "Set Group Showings"
+      }
+    },
+    "/api/v1/pulse": {
+      "get": {
+        "description": "Легке питання відкритого екрана «чи є нове» (раз на кілька секунд).",
+        "operationId": "pulse_api_v1_pulse_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PulseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pulse"
       }
     },
     "/api/v1/readings/{reading_id}": {

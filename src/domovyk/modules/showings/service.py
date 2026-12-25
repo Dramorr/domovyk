@@ -1,4 +1,4 @@
-"""Публічний інтерфейс модуля showings: календар показів власника (FR-APP-4, ADR 0022, 0040).
+"""Публічний інтерфейс модуля showings: календар оглядів власника (FR-APP-4, ADR 0022, 0040).
 
 Слот — година, на яку власник відкрив запис; на день він задає проміжок годин (ADR 0041).
 Хто на неї записаний і хто пропонує свій час — справа заявок (`applications.slot_id`,
@@ -76,7 +76,7 @@ class ShowingsService:
         state = await self._listings.state(telegram_uid, property_id)  # чужий об'єкт — NotFound
         listing = state.listing
         if listing is None or listing.status not in _SLOT_LISTING:
-            raise Conflict("Покази — лише для опублікованого оголошення", reason="no_listing")
+            raise Conflict("Огляди — лише для опублікованого оголошення", reason="no_listing")
         now = self._clock.now()
         starts: list[datetime] = []
         if data.first is not None and data.last is not None:

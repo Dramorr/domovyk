@@ -128,7 +128,7 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
 
   return (
     <Screen onBack={onBack}>
-      <h1 className="page-title">{formatAddress(p)}</h1>
+      <h1 className="page-title address">{formatAddress(p)}</h1>
       <p className="page-lead">
         {roomsText(p.rooms)}
         {p.area && ` · ${areaText(p.area)}`}
@@ -365,7 +365,7 @@ export function SignatureReview({ sid, onBack }: { sid: string; onBack: () => vo
 
   return (
     <Screen onBack={onBack}>
-      <h1 className="page-title">{formatAddress(item)}</h1>
+      <h1 className="page-title address">{formatAddress(item)}</h1>
       <p className="page-lead">
         {item.display_name} · {t(`mod_sig_role_${item.party_role}` as TextKey)}
       </p>

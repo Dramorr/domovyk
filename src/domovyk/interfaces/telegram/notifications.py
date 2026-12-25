@@ -232,7 +232,7 @@ def make_renderer(base_url: str) -> Renderer:
 
 
 def _when(raw: object) -> str:
-    """Час показу за Києвом: «21.11 о 11:00»."""
+    """Час огляду за Києвом: «21.11 о 11:00»."""
     if not raw:
         return ""
     local = to_kyiv(datetime.fromisoformat(str(raw)))

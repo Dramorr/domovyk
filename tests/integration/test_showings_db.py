@@ -107,7 +107,7 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     assert len(booked) == 2
     await s.applications.cancel_showing(loser_tg, loser)
 
-    it_clock.advance(timedelta(hours=20))  # 6.11 08:00 UTC — показ о 09:00 UTC
+    it_clock.advance(timedelta(hours=20))  # 6.11 08:00 UTC — огляд о 09:00 UTC
     stats = await s.applications.showings_tick()
     assert stats["reminders"] == 2
     it_clock.advance(timedelta(hours=2))
@@ -130,7 +130,7 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
             .scalars()
             .all()
         )
-        with pytest.raises(IntegrityError):  # після показу заявка ще відкрита — дубль не можна
+        with pytest.raises(IntegrityError):  # після огляду заявка ще відкрита — дубль не можна
             await conn.execute(
                 text(
                     "INSERT INTO applications (listing_id, tenant_user_id, expires_at) "
