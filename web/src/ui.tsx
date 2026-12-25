@@ -1,4 +1,4 @@
-import { cloneElement, createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { Fragment, cloneElement, createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { api, ApiFailure } from "./api/client";
@@ -351,6 +351,27 @@ function scatter(i: number): CSSProperties {
   const y = -8 - ((i * 53) % 17);
   const turn = ((i * 71) % 61) - 30;
   return { "--x": `${x}px`, "--y": `${y}px`, "--turn": `${turn}deg`, "--wait": `${(i * 29) % 110}ms` } as CSSProperties;
+}
+
+/** Довга підказка, літери якої розсіюються так само, як назва поля. Слова не рвуться між рядками. */
+export function ScatterText({ text }: { text: string }) {
+  let i = 0;
+  return (
+    <>
+      {text.split(" ").map((word, w) => (
+        <Fragment key={w}>
+          {w > 0 && " "}
+          <span className="fly-word">
+            {[...word].map((ch, n) => (
+              <span key={n} className="fly" style={scatter(i++)}>
+                {ch}
+              </span>
+            ))}
+          </span>
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 /** Поле з назвою всередині: у фокусі літери розсіюються, а назва лишається дрібно вгорі.

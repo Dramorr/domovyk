@@ -531,8 +531,8 @@ export function ListingView({
   onMap,
 }: {
   id: string;
-  /** Моє ім'я — на аркуші заявки. */
-  me: string;
+  /** Я — для аркуша заявки. */
+  me: { id: string; display_name: string };
   webApp: WebApp;
   onBack: () => void;
   onApplication: (id: string) => void;
