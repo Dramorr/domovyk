@@ -10,7 +10,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
 import { useEffect, useRef } from "react";
 
 import type { MapPin } from "../api/client";
-import { MAP_STYLE_URL } from "../config";
+import { MAP_PICK_ZOOM, MAP_STYLE_URL } from "../config";
 import { t } from "../i18n";
 import { footprint } from "./footprint";
 
@@ -41,8 +41,6 @@ const NEAR_X = 68;
 const NEAR_Y = 32;
 // Далі наближати нема сенсу: це вже один будинок.
 const ZOOM_MAX = 17;
-// Тап по ціні підводить сюди: видно будинок і вулиці довкола.
-const ZOOM_PICK = 16.3;
 const FLY_MS = 900;
 // Об'єм: що ближче, то більше нахил і вищі будинки (від плаского міста до кварталу).
 const TILT_FROM = 14;
@@ -149,7 +147,7 @@ export default function CityMap(props: Props) {
   function flyTo(center: LngLat) {
     const m = map.current;
     if (!m) return;
-    flight.current = { center, zoom: Math.max(m.getZoom(), ZOOM_PICK), until: performance.now() + FLY_MS };
+    flight.current = { center, zoom: Math.max(m.getZoom(), MAP_PICK_ZOOM), until: performance.now() + FLY_MS };
     fly();
   }
 
@@ -204,6 +202,8 @@ export default function CityMap(props: Props) {
     if (!key || m.getZoom() < TILT_FROM || !m.areTilesLoaded()) return;
     const spots = new Map(pins.filter((p) => picked.includes(p.id)).map((p) => [`${p.lon},${p.lat}`, p]));
     const buildings = m.querySourceFeatures("openmaptiles", { sourceLayer: "building" });
+    // Стиль уже є, а плитки ще не почали вантажитись — спробуємо на наступному «idle».
+    if (!buildings.length) return;
     source.setData({ type: "FeatureCollection", features: [...spots.values()].flatMap((p) => footprint(buildings, [p.lon, p.lat])) });
     lit.current = key;
   }

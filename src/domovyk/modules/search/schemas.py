@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.properties import PropertyKind
+from domovyk.domain.property_profile import ChildrenPolicy, PetsPolicy
 from domovyk.domain.search import Amenity
 from domovyk.modules.properties.schemas import DistrictOut, PhotoOut, PropertyDetails
 
@@ -69,6 +70,8 @@ class ListingSummary(BaseModel):
     photos_count: int
     photos: list[PhotoOut]  # слайдер у картці результату; самі файли — окремими запитами
     available_from: date | None
+    pets: PetsPolicy | None  # «чи пустять» видно ще в списку (ADR 0042); None — не вказано
+    children: ChildrenPolicy | None
     published_at: datetime | None
     is_favorite: bool
 

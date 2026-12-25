@@ -206,7 +206,7 @@ class PetsPolicy(StrEnum):
     """Детальніше за «так/ні» (як на OLX): власник одразу каже, кого можна."""
 
     NO = "no"
-    CATS = "cats"
+    CATS = "cats"  # лише в старих орендах; квартирам більше не пропонуємо (ADR 0042)
     SMALL_DOGS = "small_dogs"  # до 10 кг
     ANY = "any"
     DISCUSS = "discuss"

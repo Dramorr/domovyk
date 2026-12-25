@@ -18,3 +18,6 @@ export const CITY = "Львів";
 
 /** Стиль карти: OpenFreeMap (OpenStreetMap), без ключа й лімітів (ADR 0038). */
 export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+
+/** Наближення до одного житла: видно будинок і вулиці довкола. */
+export const MAP_PICK_ZOOM = 16.3;

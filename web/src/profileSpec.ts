@@ -110,7 +110,8 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
   {
     key: "rules",
     fields: [
-      { key: "pets", kind: "choice", options: ["no", "cats", "small_dogs", "any", "discuss"] },
+      // «Лише котів» лишилось тільки в старих договорах (ADR 0042).
+      { key: "pets", kind: "choice", options: ["no", "small_dogs", "any", "discuss"] },
       { key: "children", kind: "choice", options: ["yes", "no", "discuss"] },
       { key: "max_occupants", kind: "int", min: 1, max: 20 },
       { key: "residence_registration", kind: "bool" },

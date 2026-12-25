@@ -3,9 +3,10 @@
 // Згорнута шторка показує лише щось одне: обрану квартиру → живу заявку → нові квартири.
 // Розгорнута — той самий пошук списком.
 
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointer, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer, type ReactNode } from "react";
 
 import { api, type Application, type ListingSummary, type MapPin, type SearchOptions, type SearchPage } from "../api/client";
+import { MAP_PICK_ZOOM } from "../config";
 import { Facade } from "../facade";
 import { t } from "../i18n";
 import { Icon, type IconName } from "../icons";
@@ -14,7 +15,7 @@ import { errorText, Screen } from "../ui";
 import { LIVE_APPLICATIONS, ApplicationRow, applicationState } from "./Applications";
 import type { Camera } from "./CityMap";
 import { PhotoImage } from "./Photos";
-import { addressText, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, rentText, ResultCard, SaveSearch } from "./Search";
+import { addressText, Answers, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, placeText, rentText, ResultCard, SaveSearch } from "./Search";
 
 const CityMap = lazy(() => import("./CityMap"));
 
@@ -27,6 +28,8 @@ const DRAG_SNAP = 56;
 
 export type ExploreNav = {
   onListing: (id: string) => void;
+  /** Кнопка «на карті» над фото: ця сама карта, наведена на одне житло. */
+  onMap: (x: ListingSummary) => void;
   onApplication: (id: string) => void;
   onApplications: () => void;
   onFavorites: () => void;
@@ -40,13 +43,22 @@ export type ExploreNav = {
 type Session = { key: string; page: SearchPage; items: ListingSummary[]; pins: MapPin[] };
 let lastSession: Session | null = null;
 let lastScroll = 0;
-let lastView: { key: string; camera: Camera | null; picked: ListingSummary[]; open: boolean } | null = null;
+type View = { key: string; camera: Camera | null; picked: ListingSummary[]; open: boolean };
+let lastView: View | null = null;
 
-export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreNav; onBack?: () => void }) {
+const viewOf = (x: ListingSummary, key: string): View => ({
+  key,
+  camera: x.lon != null && x.lat != null ? { center: [x.lon, x.lat], zoom: MAP_PICK_ZOOM } : null,
+  picked: [x],
+  open: false,
+});
+
+/** `focus` — відкрити карту на цьому житлі, навіть якщо фільтр його ховає. */
+export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: ExploreNav; focus?: ListingSummary; onBack?: () => void }) {
   const [filter, setFilter] = useState(loadFilter);
   const [filtering, setFiltering] = useState(false);
   const key = filterKey(filter);
-  const restored = lastView?.key === key ? lastView : null;
+  const restored = focus ? viewOf(focus, key) : lastView?.key === key ? lastView : null;
   const [data, setData] = useState<Session | null>(lastSession?.key === key ? lastSession : null);
   const [options, setOptions] = useState<SearchOptions | null>(null);
   const [apps, setApps] = useState<Application[]>([]);
@@ -64,8 +76,9 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
     lastSession = data;
   }, [data]);
   useEffect(() => {
-    lastView = { key, camera, picked, open };
-  }, [key, camera, picked, open]);
+    // Карта одного житла — окремий екран: звідки прийшли, там усе лишається як було.
+    if (!focus) lastView = { key, camera, picked, open };
+  }, [focus, key, camera, picked, open]);
 
   // Карту тягнуть пальцем униз — Telegram не має сприймати це як «закрити застосунок».
   useEffect(() => holdVerticalSwipes(webApp), [webApp]);
@@ -139,6 +152,14 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
     setData((d) => d && { ...d, items: swap(d.items) });
   }
 
+  // Обране житло може не проходити фільтр або вже бути зняте — на карті воно все одно є.
+  const pins = useMemo(() => {
+    const found = data?.pins ?? NO_PINS;
+    const known = new Set(found.map((p) => p.id));
+    const extra = picked.flatMap(({ id, lat, lon, price_amount }) => (known.has(id) || lat == null || lon == null ? [] : [{ id, lat, lon, price_amount }]));
+    return extra.length ? [...found, ...extra] : found;
+  }, [data?.pins, picked]);
+
   const c = counts(filter, options?.completeness_min ?? 40);
   const items = data?.items ?? [];
   const live = apps.filter((a) => LIVE_APPLICATIONS.has(a.status)).sort((a, b) => Number(applicationState(b).tone === "action") - Number(applicationState(a).tone === "action"));
@@ -204,7 +225,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
       {nothing}
       <div className="result-list">
         {items.map((x) => (
-          <ResultCard key={x.id} item={x} onOpen={() => nav.onListing(x.id)} onChange={change} />
+          <ResultCard key={x.id} item={x} onOpen={() => nav.onListing(x.id)} onMap={nav.onMap} onChange={change} />
         ))}
       </div>
       {data && items.length < data.page.total && (
@@ -223,7 +244,7 @@ export function Explore({ webApp, nav, onBack }: { webApp: WebApp; nav: ExploreN
         {!mapFailed && (
           <Suspense fallback={null}>
             <CityMap
-              pins={data?.pins ?? NO_PINS}
+              pins={pins}
               fitKey={data?.key ?? key}
               center={options?.lon != null && options.lat != null ? [options.lon, options.lat] : null}
               camera={camera}
@@ -286,7 +307,11 @@ function PickCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: ()
     <div className="flat-pick">
       <button type="button" className="flat" onClick={onOpen}>
         <Pic item={item} />
-        <Words item={item} />
+        <span className="flat-words">
+          <b>{rentText(item.price_amount)}</b>
+          <span>{placeText(item)}</span>
+        </span>
+        <Answers item={item} />
       </button>
       <FavoriteToggle item={item} onChange={onChange} />
     </div>

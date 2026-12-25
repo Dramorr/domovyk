@@ -30,6 +30,10 @@ def test_upgrade_downgrade_upgrade(migrated_url: str, pg_url: str) -> None:
         status = conn.execute(text("SELECT status FROM listings")).scalar()
     assert comfort == ["shower", "water_heater"]  # «Гаряча вода: бойлер» стала зручністю
     assert status == "blocked"  # автор забанений
+    with engine.connect() as conn:  # «лише котів» стало «котик чи песик до 10 кг»
+        pets = conn.execute(text("SELECT details ->> 'pets' FROM properties")).scalar()
+        offer = conn.execute(text("SELECT terms ->> 'pets' FROM rent_offers")).scalar()
+    assert pets == "small_dogs" and offer == "small_dogs"
     with engine.connect() as conn:  # оренди за заявкою вже немає — заявку закрито
         app = conn.execute(text("SELECT status FROM applications")).scalar()
         last = conn.execute(text("SELECT to_status FROM application_status_history")).scalar()
@@ -55,10 +59,18 @@ def _seed_before_0028(engine: Engine) -> None:
             text(
                 "INSERT INTO properties (owner_user_id, building_id, apartment_number, "
                 "apartment_number_norm, rooms, details) VALUES (:u, :b, '1', '1', 1, "
-                '\'{"hot_water": "electric_boiler", "comfort": ["shower"]}\') RETURNING id'
+                '\'{"hot_water": "electric_boiler", "comfort": ["shower"], "pets": "cats"}\') '
+                "RETURNING id"
             ),
             {"u": user, "b": building},
         ).scalar()
+        conn.execute(
+            text(
+                "INSERT INTO rent_offers (property_id, rent_amount, pay_method, terms) "
+                "VALUES (:p, 9000, 'cash', '{\"pets\": \"cats\"}')"
+            ),
+            {"p": prop},
+        )
         unit = conn.execute(
             text("INSERT INTO units (property_id, name) VALUES (:p, 'Усе') RETURNING id"),
             {"p": prop},
