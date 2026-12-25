@@ -195,6 +195,54 @@ const both = (one: Side, two: Side): Side[] => (one.role === "landlord" ? [one, 
 
 // ------------------------------------------------------------ Заявка
 
+const personTitle = (name: string, age?: number | null) => [name, age != null ? tn("person_age", age) : null].filter(Boolean).join(", ");
+
+/** Та сама заявка, ще не надіслана: ім'я й вік уже вписані, лишилось розповісти про себе. */
+export function ApplicationDraft({
+  name,
+  age,
+  landlord,
+  text,
+  onText,
+}: {
+  name: string;
+  age: number | null;
+  landlord: string;
+  text: string;
+  onText: (text: string) => void;
+}) {
+  return (
+    <div className="path-stack">
+      <span className="path-sheet next" aria-hidden />
+      <span className="path-sheet far" aria-hidden />
+      <article className="path-sheet draft">
+        <span className="deal-title">{t("path_app")}</span>
+        <Big>{personTitle(name, age)}</Big>
+        <textarea
+          className="deal-write"
+          rows={6}
+          maxLength={500}
+          value={text}
+          aria-label={t("ap_new_placeholder")}
+          placeholder={t("ap_new_placeholder")}
+          onChange={(e) => {
+            // Поле росте разом з текстом: свого прокручування на аркуші немає.
+            e.target.style.height = "auto";
+            e.target.style.height = `${e.target.scrollHeight}px`;
+            onText(e.target.value);
+          }}
+        />
+        <Sides
+          sides={[
+            { role: "landlord", name: landlord, state: "empty", text: "" },
+            { role: "tenant", name: t("dp_you"), state: "mine", text: t("dp_mine") },
+          ]}
+        />
+      </article>
+    </div>
+  );
+}
+
 export function ApplicationPage({ card }: { card: ApplicationCard }) {
   const me: Role = card.my_role === "landlord" ? "landlord" : "tenant";
   const { display_name: name, age } = card.other;
@@ -213,7 +261,7 @@ export function ApplicationPage({ card }: { card: ApplicationCard }) {
   const tenant: Side = { role: "tenant", name: nameOf("tenant"), state: "agreed", text: t("dp_side_sent") };
   return (
     <>
-      {me === "landlord" ? <Big>{[name, age != null ? tn("person_age", age) : null].filter(Boolean).join(", ")}</Big> : <Big small={t("dp_per_month")}>{price}</Big>}
+      {me === "landlord" ? <Big>{personTitle(name, age)}</Big> : <Big small={t("dp_per_month")}>{price}</Big>}
       <Facts rows={rows} />
       {card.message && <p className="deal-quote">«{card.message}»</p>}
       {/* Закриту заявку вже ніхто не погоджує. */}

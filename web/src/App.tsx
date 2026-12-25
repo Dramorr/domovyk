@@ -373,6 +373,7 @@ export function App() {
         <ListingView
           key={route.id}
           id={route.id}
+          me={user.display_name}
           webApp={webApp}
           onBack={back}
           onApplication={(id) => push({ name: "application", id })}

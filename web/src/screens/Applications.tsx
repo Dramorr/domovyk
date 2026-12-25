@@ -9,10 +9,10 @@ import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLiveData } from "../live";
 import { confirm, type WebApp } from "../telegram";
-import { Field, Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
+import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
 import { Rows, SectionRow, StateLine, type Line, type Tone } from "../sections";
-import { ApplicationPage, dealSides, DealPath, payText, TermsPage, type PathPage } from "./DealPath";
+import { ApplicationDraft, ApplicationPage, dealSides, DealPath, payText, TermsPage, type PathPage } from "./DealPath";
 import { PhotoImage } from "./Photos";
 import { formatSlot } from "./ShowingDays";
 import { ShowingOffer, ShowingRow } from "./Showings";
@@ -84,18 +84,38 @@ function applyError(e: unknown): string {
 
 // ------------------------------------------------------------- APP-NEW: відгук
 
+/** Повних років сьогодні за Києвом — те саме число, що його побачить власник. */
+function ageOf(birthDate: string): number {
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+  const years = Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4));
+  return today.slice(5) < birthDate.slice(5) ? years - 1 : years;
+}
+
 export function ApplySheet({
   listingId,
+  me,
+  landlord,
   onClose,
   onSent,
 }: {
   listingId: string;
+  /** Ім'я, яке побачить власник. */
+  me: string;
+  landlord: string;
   onClose: () => void;
   onSent: (card: ApplicationCard) => void;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [age, setAge] = useState<number | null>(null);
+  useEffect(() => {
+    // Без віку заявку теж приймаємо, тож помилку не показуємо.
+    api
+      .personal()
+      .then((p) => setAge(p.birth_date ? ageOf(p.birth_date) : null))
+      .catch(() => undefined);
+  }, []);
 
   async function send() {
     setBusy(true);
@@ -109,26 +129,16 @@ export function ApplySheet({
   }
 
   return (
-    <Sheet label={t("ap_new_title")} onClose={onClose}>
+    <Sheet label={t("ap_new_title")} className="desk" onClose={onClose}>
       {(close) => (
         <>
           <SheetHead title={t("ap_new_title")} onClose={close} />
-      <p className="hint small">{t("ap_new_hint")}</p>
-      <Field label={t("ap_new_message")}>
-        <textarea
-          className="input"
-          rows={4}
-          maxLength={500}
-          value={text}
-          placeholder={t("ap_new_placeholder")}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </Field>
-      {error && <p className="error">{error}</p>}
-      <button className="button" disabled={busy} onClick={send}>
-        <Icon name="send" size={20} />
-        {t("ap_new_send")}
-      </button>
+          <ApplicationDraft name={me} age={age} landlord={landlord} text={text} onText={setText} />
+          {error && <p className="error">{error}</p>}
+          <button className="button" disabled={busy} onClick={send}>
+            <Icon name="send" size={20} />
+            {t("ap_new_send")}
+          </button>
         </>
       )}
     </Sheet>
