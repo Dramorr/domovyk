@@ -76,7 +76,6 @@ class Criteria:
     price_min: int | None = None
     price_max: int | None = None
     area_min: float | None = None
-    floor_not_first: bool = False
     pets: bool = False
     children: bool = False
     registration: bool = False
@@ -106,7 +105,6 @@ def clean_criteria(
     price_min: int | None,
     price_max: int | None,
     area_min: float | None,
-    floor_not_first: bool,
     pets: bool,
     children: bool,
     registration: bool,
@@ -133,7 +131,6 @@ def clean_criteria(
         price_min=price_min or None,
         price_max=price_max or None,
         area_min=area_min or None,
-        floor_not_first=floor_not_first,
         pets=pets,
         children=children,
         registration=registration,
@@ -151,7 +148,6 @@ def matches(c: Criteria, x: Candidate) -> bool:
         c.price_min is None or x.price >= c.price_min,
         c.price_max is None or x.price <= c.price_max,
         c.area_min is None or (x.area is not None and x.area >= c.area_min),
-        not c.floor_not_first or (x.floor is not None and x.floor > 1),
         not c.pets or d.get("pets") in PETS_OK,
         not c.children or d.get("children") in CHILDREN_OK,
         not c.registration or d.get("residence_registration") is True,

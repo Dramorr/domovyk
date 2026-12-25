@@ -18,11 +18,19 @@ class ApplicationDb:
     history: list[tuple[uuid.UUID, str | None, str, uuid.UUID | None]] = field(default_factory=list)
 
 
+def _booked(a: ApplicationRecord) -> bool:
+    return a.status is ApplicationStatus.SHOWING_SCHEDULED or (
+        a.status is ApplicationStatus.LEASE_CREATED and a.slot_id is not None
+    )
+
+
 class FakeApplicationsRepository:
     def __init__(self, db: ApplicationDb) -> None:
         self.db = db
 
-    async def get(self, application_id: uuid.UUID) -> ApplicationRecord | None:
+    async def get(
+        self, application_id: uuid.UUID, *, lock: bool = False
+    ) -> ApplicationRecord | None:
         return self.db.apps.get(application_id)
 
     async def open_for(
@@ -104,14 +112,17 @@ class FakeApplicationsRepository:
         ]
 
     async def booked_on(self, slot_ids: list[uuid.UUID]) -> list[ApplicationRecord]:
-        return [
-            a
-            for a in self.db.apps.values()
-            if a.slot_id in slot_ids and a.status is ApplicationStatus.SHOWING_SCHEDULED
-        ]
+        return [a for a in self.db.apps.values() if a.slot_id in slot_ids and _booked(a)]
 
     async def by_lease(self, lease_id: uuid.UUID) -> ApplicationRecord | None:
         return next((a for a in self.db.apps.values() if a.lease_id == lease_id), None)
 
     async def scheduled(self) -> list[ApplicationRecord]:
-        return [a for a in self.db.apps.values() if a.status is ApplicationStatus.SHOWING_SCHEDULED]
+        return [a for a in self.db.apps.values() if _booked(a)]
+
+    async def proposing_on(self, listing_id: uuid.UUID) -> list[ApplicationRecord]:
+        return [
+            a
+            for a in self.db.apps.values()
+            if a.listing_id == listing_id and a.proposed_at is not None
+        ]

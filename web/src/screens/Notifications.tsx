@@ -1,11 +1,12 @@
-// Стрічка сповіщень (дзвіночок у шапці): те саме, що приходило в бот, найновіше зверху.
+// Стрічка сповіщень (дзвіночок у шапці): найновіше зверху.
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
-import { api, type NotificationItem } from "../api/client";
+import { api, type NotificationFeed } from "../api/client";
 import { t } from "../i18n";
 import { Icon } from "../icons";
-import { EmptyState, errorText, formatDateTime, Screen } from "../ui";
+import { useLiveData } from "../live";
+import { EmptyState, formatDateTime, Screen } from "../ui";
 
 export function NotificationsScreen({
   onBack,
@@ -18,20 +19,15 @@ export function NotificationsScreen({
   /** Стрічку відкрили — непрочитаних більше немає. */
   onRead: () => void;
 }) {
-  const [items, setItems] = useState<NotificationItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data: feed, error } = useLiveData<NotificationFeed>(api.notifications);
+  const items = feed?.items;
 
+  // Стрічка на екрані — отже, прочитано, і те, що прийшло вже при ній.
+  const unread = feed?.unread ?? 0;
   useEffect(() => {
-    api
-      .notifications()
-      .then((feed) => {
-        setItems(feed.items);
-        if (feed.unread > 0) api.notificationsRead().then(onRead).catch(() => undefined);
-      })
-      .catch((e: unknown) => setError(errorText(e)));
-    // Позначаємо прочитаним один раз при відкритті.
+    if (unread > 0) api.notificationsRead().then(onRead).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [feed]);
 
   return (
     <Screen onBack={onBack} title={t("ntf_feed_title")}>
@@ -68,7 +64,6 @@ export function NotificationsScreen({
           })}
         </div>
       )}
-      <p className="hint small">{t("ntf_feed_hint")}</p>
     </Screen>
   );
 }

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiFailure, type Charge, type PayInfo, type PaymentsOverview, type PaymentItem } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { useLiveData } from "../live";
 import { confirm, openLink, type WebApp } from "../telegram";
 import { chargeTitle, Strip, type Tone } from "../sections";
 import { Field, errorText, formatDate, formatDateTime, Sheet } from "../ui";
@@ -399,7 +400,7 @@ export function PaymentsBlock({
   webApp: WebApp;
   live?: boolean;
 }) {
-  const [o, setO] = useState<PaymentsOverview | null>(null);
+  const { data: o, error: failed, set: setO } = useLiveData<PaymentsOverview>(useCallback(() => api.payments(leaseId), [leaseId]));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState<Charge | null>(null);
@@ -408,11 +409,6 @@ export function PaymentsBlock({
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [utility, setUtility] = useState(false);
-
-  const load = useCallback(() => {
-    api.payments(leaseId).then(setO).catch((e: unknown) => setError(errorText(e)));
-  }, [leaseId]);
-  useEffect(load, [load]);
 
   async function run(action: () => Promise<PaymentsOverview>) {
     setBusy(true);
@@ -426,7 +422,7 @@ export function PaymentsBlock({
     }
   }
 
-  if (!o) return error ? <p className="error">{error}</p> : <div className="skeleton" style={{ height: 120 }} />;
+  if (!o) return failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 120 }} />;
 
   const landlord = o.my_role === "landlord";
   const next = o.next_charge;

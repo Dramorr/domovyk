@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 
 from domovyk.core.tx import Tx, session_of
 from domovyk.domain.applications import OPEN, ApplicationStatus
@@ -32,6 +32,10 @@ class ApplicationRecord:
     showing_landlord_answer: str | None = None
     viewed_at: datetime | None = None
     proposed_at: datetime | None = None
+    deal: dict[str, Any] | None = None
+    tenant_agreed_at: datetime | None = None
+    deal_proposal: dict[str, Any] | None = None
+    deal_proposed_at: datetime | None = None
 
 
 def _record(r: ApplicationRow) -> ApplicationRecord:
@@ -52,11 +56,30 @@ def _record(r: ApplicationRow) -> ApplicationRecord:
         showing_landlord_answer=r.showing_landlord_answer,
         viewed_at=r.viewed_at,
         proposed_at=r.proposed_at,
+        deal=dict(r.deal) if r.deal else None,
+        tenant_agreed_at=r.tenant_agreed_at,
+        deal_proposal=dict(r.deal_proposal) if r.deal_proposal else None,
+        deal_proposed_at=r.deal_proposed_at,
     )
 
 
+# Запис на огляд лишається і в заявці, з якої вже створили оренду, — до підписання.
+_BOOKED = or_(
+    ApplicationRow.status == ApplicationStatus.SHOWING_SCHEDULED,
+    and_(
+        ApplicationRow.status == ApplicationStatus.LEASE_CREATED,
+        ApplicationRow.slot_id.is_not(None),
+    ),
+)
+
+
 class ApplicationsRepository(Protocol):
-    async def get(self, application_id: uuid.UUID) -> ApplicationRecord | None: ...
+    async def get(
+        self, application_id: uuid.UUID, *, lock: bool = False
+    ) -> ApplicationRecord | None:
+        """lock — заблокувати рядок до кінця транзакції (сторони міняють умови одночасно)."""
+        ...
+
     async def open_for(
         self, listing_id: uuid.UUID, tenant_id: uuid.UUID
     ) -> ApplicationRecord | None: ...
@@ -86,14 +109,18 @@ class ApplicationsRepository(Protocol):
         ...
 
     async def open_on_listings(self, listing_ids: list[uuid.UUID]) -> list[ApplicationRecord]: ...
+    async def proposing_on(self, listing_id: uuid.UUID) -> list[ApplicationRecord]:
+        """Заявки, де орендар пропонує свій час огляду."""
+        ...
+
     async def by_lease(self, lease_id: uuid.UUID) -> ApplicationRecord | None: ...
     async def expired_pending(self, now: datetime) -> list[ApplicationRecord]: ...
     async def booked_on(self, slot_ids: list[uuid.UUID]) -> list[ApplicationRecord]:
-        """Записані на слоти (showing_scheduled) — чи година вільна і хто прийде."""
+        """Записані на слоти — чи година вільна і хто прийде."""
         ...
 
     async def scheduled(self) -> list[ApplicationRecord]:
-        """Усі записи на покази — для нагадувань і опитування після показу."""
+        """Усі записи на огляди — для нагадувань і опитування після огляду."""
         ...
 
 
@@ -101,8 +128,12 @@ class SqlApplicationsRepository:
     def __init__(self, tx: Tx) -> None:
         self._s = session_of(tx)
 
-    async def get(self, application_id: uuid.UUID) -> ApplicationRecord | None:
-        row = await self._s.get(ApplicationRow, application_id, populate_existing=True)
+    async def get(
+        self, application_id: uuid.UUID, *, lock: bool = False
+    ) -> ApplicationRecord | None:
+        row = await self._s.get(
+            ApplicationRow, application_id, populate_existing=True, with_for_update=lock or None
+        )
         return _record(row) if row else None
 
     async def open_for(
@@ -192,6 +223,14 @@ class SqlApplicationsRepository:
         )
         return [_record(r) for r in rows]
 
+    async def proposing_on(self, listing_id: uuid.UUID) -> list[ApplicationRecord]:
+        rows = await self._s.scalars(
+            select(ApplicationRow).where(
+                ApplicationRow.listing_id == listing_id, ApplicationRow.proposed_at.is_not(None)
+            )
+        )
+        return [_record(r) for r in rows]
+
     async def by_lease(self, lease_id: uuid.UUID) -> ApplicationRecord | None:
         row = await self._s.scalar(
             select(ApplicationRow).where(ApplicationRow.lease_id == lease_id)
@@ -212,10 +251,7 @@ class SqlApplicationsRepository:
             return []
         rows = await self._s.scalars(
             select(ApplicationRow)
-            .where(
-                ApplicationRow.slot_id.in_(slot_ids),
-                ApplicationRow.status == ApplicationStatus.SHOWING_SCHEDULED,
-            )
+            .where(ApplicationRow.slot_id.in_(slot_ids), _BOOKED)
             .order_by(ApplicationRow.updated_at)
             .execution_options(populate_existing=True)
         )
@@ -223,8 +259,6 @@ class SqlApplicationsRepository:
 
     async def scheduled(self) -> list[ApplicationRecord]:
         rows = await self._s.scalars(
-            select(ApplicationRow)
-            .where(ApplicationRow.status == ApplicationStatus.SHOWING_SCHEDULED)
-            .execution_options(populate_existing=True)
+            select(ApplicationRow).where(_BOOKED).execution_options(populate_existing=True)
         )
         return [_record(r) for r in rows]

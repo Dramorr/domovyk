@@ -1,7 +1,7 @@
-"""Доменні правила показів (FR-APP-4, FR-APP-5). Чиста логіка без I/O.
+"""Доменні правила оглядів (FR-APP-4, FR-APP-5). Чиста логіка без I/O.
 
 Власник відкриває проміжок годин на день. Схвалений орендар записується на вільну або пропонує
-свою. Тривалості немає: важить лише початок. Після показу обидві сторони кажуть, чи він відбувся.
+свою. Тривалості немає: важить лише початок. Після огляду обидві сторони кажуть, чи він відбувся.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ class SlotStatus(StrEnum):
 
 
 class ShowingAnswer(StrEnum):
-    DONE = "done"  # показ відбувся
+    DONE = "done"  # огляд відбувся
     NO_SHOW = "no_show"  # інша сторона не прийшла
     MOVED = "moved"  # домовились на інший час
 
@@ -42,7 +42,7 @@ def showing_hours(rules: SlotRules) -> list[time]:
 def day_slots(
     day: date, first: time, last: time, now: datetime, rules: SlotRules
 ) -> list[datetime]:
-    """Початки показів дня від першого до останнього включно; що вже минуло — пропускаємо."""
+    """Початки оглядів дня від першого до останнього включно; що вже минуло — пропускаємо."""
     if first > last:
         raise InvalidInput("Початок пізніше за кінець", field="first", reason="bad_hour")
     clean_slot(day, last, now, rules)  # жодної досяжної години — помилка з причиною
@@ -59,22 +59,22 @@ def day_slots(
 
 
 def clean_slot(day: date, start: time, now: datetime, rules: SlotRules) -> datetime:
-    """День і година за Києвом → початок показу в UTC. Помилка — з полем форми."""
+    """День і година за Києвом → початок огляду в UTC. Помилка — з полем форми."""
     if start.replace(tzinfo=None) not in showing_hours(rules):
         raise InvalidInput("Такої години в календарі немає", field="start", reason="bad_hour")
     starts = datetime.combine(day, start.replace(second=0, microsecond=0), tzinfo=KYIV)
     starts = starts.astimezone(UTC)
     if starts < now + timedelta(minutes=rules.min_lead_minutes):
-        raise InvalidInput("Показ має бути пізніше", field="start", reason="too_soon")
+        raise InvalidInput("Огляд має бути пізніше", field="start", reason="too_soon")
     if starts > now + timedelta(days=rules.horizon_days):
-        raise InvalidInput("Показ надто далеко", field="day", reason="too_far")
+        raise InvalidInput("Огляд надто далеко", field="day", reason="too_far")
     return starts
 
 
 def resolve_showing(
     tenant: ShowingAnswer | None, landlord: ShowingAnswer | None, *, deadline_passed: bool
 ) -> ApplicationStatus | None:
-    """FR-APP-5: результат показу з відповідей сторін; None — ще чекаємо.
+    """FR-APP-5: результат огляду з відповідей сторін; None — ще чекаємо.
 
     «Перенесли» від будь-кого — назад до вибору часу. Обидва відповіли (або вікно минуло):
     хтось каже «відбувся» — відбувся (обидві відповіді лишаються в історії для розгляду);

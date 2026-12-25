@@ -10,6 +10,7 @@ import { MAP_PICK_ZOOM } from "../config";
 import { Facade } from "../facade";
 import { t } from "../i18n";
 import { Icon, type IconName } from "../icons";
+import { useLiveData } from "../live";
 import { holdVerticalSwipes, type WebApp } from "../telegram";
 import { errorText, Screen } from "../ui";
 import { LIVE_APPLICATIONS, ApplicationRow, applicationState } from "./Applications";
@@ -61,7 +62,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
   const restored = focus ? viewOf(focus, key) : lastView?.key === key ? lastView : null;
   const [data, setData] = useState<Session | null>(lastSession?.key === key ? lastSession : null);
   const [options, setOptions] = useState<SearchOptions | null>(null);
-  const [apps, setApps] = useState<Application[]>([]);
+  const { data: apps } = useLiveData<Application[]>(api.myApplications);
   const [picked, setPicked] = useState<ListingSummary[]>(restored?.picked ?? []);
   const [open, setOpen] = useState(restored?.open ?? false);
   const [camera, setCamera] = useState<Camera | null>(restored?.camera ?? null);
@@ -98,9 +99,6 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
       .then(setOptions)
       .catch(() => undefined);
   }, [filter, key]);
-  useEffect(() => {
-    api.myApplications().then(setApps).catch(() => undefined);
-  }, []);
 
   async function more() {
     if (!data) return;
@@ -162,7 +160,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
 
   const c = counts(filter, options?.completeness_min ?? 40);
   const items = data?.items ?? [];
-  const live = apps.filter((a) => LIVE_APPLICATIONS.has(a.status)).sort((a, b) => Number(applicationState(b).tone === "action") - Number(applicationState(a).tone === "action"));
+  const live = (apps ?? []).filter((a) => LIVE_APPLICATIONS.has(a.status)).sort((a, b) => Number(applicationState(b).tone === "action") - Number(applicationState(a).tone === "action"));
   const found = c.total > 0 && data ? t("src_found", { n: String(data.page.total) }) : t("ts_fresh");
   const title = <h2>{found}</h2>;
   const nothing = data && items.length === 0 && <p className="hint left">{t(c.total > 0 ? "src_nothing" : "src_nothing_all")}</p>;

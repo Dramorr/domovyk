@@ -1,13 +1,15 @@
-// Покази (M6.5, BOT_FLOWS §6, FR-APP-4, FR-APP-5, ADR 0022, 0040). Власник відкриває години в календарі
-// над заявками; погоджений орендар займає вільну або пропонує свою. Після показу обидва кажуть,
-// чи він відбувся. Нагадування за 2 години й питання «як пройшло» приходять у бот.
+// Огляди (M6.5, BOT_FLOWS §6, FR-APP-4, FR-APP-5, ADR 0022, 0040, 0043). Власник відкриває години
+// в календарі; погоджений орендар займає вільну або пропонує свою. Огляд не етап: він доступний від
+// погодження заявки до підписання договору. Після огляду обидва кажуть, чи він відбувся.
 
 import { useCallback, useEffect, useState } from "react";
 
 import { api, type ApplicationCard, type ShowingAnswer, type ShowingCalendar, type ShowingsBoard } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { useLiveData } from "../live";
 import { DualSlider, Slider } from "../range";
+import { FoldRow, StateLine, type Line } from "../sections";
 import { confirm, type WebApp } from "../telegram";
 import { errorReason, errorText, Sheet, SheetHead, toast } from "../ui";
 import { canPick, DayGrid, type DayMark, dayOf, dayTitle, formatSlot, hourOf } from "./ShowingDays";
@@ -53,30 +55,41 @@ function dayRange(hours: string[], slots: { starts_at: string }[]): [number, num
 
 // ---------------------------------------------------------------- власник: календар
 
-export function ShowingsBlock({
-  propertyId,
-  webApp,
-  onApplication,
-  onChange,
-}: {
+type LandlordProps = {
   propertyId: string;
   webApp: WebApp;
   onApplication: (id: string) => void;
-  /** Змінився запис чи пропозиція — список заявок під календарем треба оновити. */
+  /** Змінився запис чи пропозиція — решту екрана треба перечитати. */
   onChange: () => void;
-}) {
-  const [board, setBoard] = useState<ShowingsBoard | null>(null);
-  const [day, setDay] = useState<string | null>(null);
+};
 
-  const reload = useCallback(
-    () =>
-      api
-        .showingsBoard(propertyId)
-        .then(setBoard)
-        .catch((e: unknown) => toast(errorText(e))),
-    [propertyId],
+type LiveBoard = { data: ShowingsBoard | null; set: (b: ShowingsBoard) => void; reload: () => Promise<void> };
+
+function useBoard(propertyId: string): LiveBoard {
+  return useLiveData<ShowingsBoard>(useCallback(() => api.showingsBoard(propertyId), [propertyId]));
+}
+
+/** Рядок «Години оглядів» на екрані заявок: календар розгортається тут же. */
+export function ShowingsRow(props: LandlordProps) {
+  const board = useBoard(props.propertyId);
+  const b = board.data;
+  if (!b?.can_add) return null;
+  const next = b.slots.filter((s) => s.booked.length > 0).map((s) => s.starts_at).sort()[0];
+  const line: Line | null =
+    b.proposals.length > 0 ? { text: t("row_app_proposal"), tone: "action" } : next ? { text: k("row_app_showing", { when: formatSlot(next) }) } : null;
+  return (
+    <FoldRow icon="clock" label={t("sh_hours")} line={line}>
+      <LandlordCalendar {...props} board={board} />
+    </FoldRow>
   );
-  useEffect(() => void reload(), [reload]);
+}
+
+function OwnCalendar(props: LandlordProps) {
+  return <LandlordCalendar {...props} board={useBoard(props.propertyId)} />;
+}
+
+function LandlordCalendar({ propertyId, webApp, onApplication, onChange, board: { data: board, set: setBoard, reload } }: LandlordProps & { board: LiveBoard }) {
+  const [day, setDay] = useState<string | null>(null);
 
   if (!board) return <div className="skeleton" style={{ height: 210 }} />;
   if (!board.can_add) return null;
@@ -87,7 +100,7 @@ export function ShowingsBlock({
   ]);
 
   async function setGroup(group: boolean) {
-    setBoard((b) => b && { ...b, group });
+    if (board) setBoard({ ...board, group });
     try {
       setBoard(await api.setGroupShowings(propertyId, group));
     } catch (e) {
@@ -150,7 +163,7 @@ function LandlordDay({
   const [busy, setBusy] = useState(false);
 
   async function save(close: () => void, first: string | null, last: string | null) {
-    // Час показу могли відкрити й поза сіткою — межі порівнюємо як текст «18:00».
+    // Час огляду могли відкрити й поза сіткою — межі порівнюємо як текст «18:00».
     const lost = slots.some((s) => s.booked.length > 0 && (!first || !last || hourOf(s.starts_at) < first || hourOf(s.starts_at) > last));
     if (lost && !(await confirm(webApp, t("sh_close_confirm")))) return;
     setBusy(true);
@@ -177,6 +190,19 @@ function LandlordDay({
     setBusy(false);
   }
 
+  async function cancel(id: string) {
+    if (!(await confirm(webApp, t("sh_cancel_confirm")))) return;
+    setBusy(true);
+    try {
+      await api.cancelShowing(id);
+      onPeople();
+    } catch (e) {
+      toast(slotError(e));
+    }
+    await onReload();
+    setBusy(false);
+  }
+
   return (
     <Sheet label={dayTitle(day)} onClose={onClose}>
       {(close) => (
@@ -190,7 +216,20 @@ function LandlordDay({
           ))}
           {slots.flatMap((s) =>
             s.booked.map((b) => (
-              <PersonRow key={b.application_id} hour={hourOf(s.starts_at)} name={b.display_name} onClick={() => onApplication(b.application_id)} />
+              <div key={b.application_id} className="cal-booked">
+                <PersonRow hour={hourOf(s.starts_at)} name={b.display_name} onClick={() => onApplication(b.application_id)} />
+                {new Date(s.starts_at) > new Date() && (
+                  <button
+                    type="button"
+                    className="link danger"
+                    aria-label={t("sh_cancel_one")}
+                    disabled={busy}
+                    onClick={() => void cancel(b.application_id)}
+                  >
+                    {t("cancel")}
+                  </button>
+                )}
+              </div>
             )),
           )}
           {hours.length > 0 && (
@@ -253,27 +292,9 @@ function ProposalButtons({ busy, onAnswer }: { busy: boolean; onAnswer: (accept:
 
 // ------------------------------------------------------------------- обидва: заявка
 
-/** Блок «Показ» у картці заявки: обрати час, запис, «як пройшло». */
-export function ApplicationShowing({
-  card,
-  webApp,
-  onCard,
-  onReload,
-  onShowings,
-}: {
-  card: ApplicationCard;
-  webApp: WebApp;
-  onCard: (c: ApplicationCard) => void;
-  onReload: () => void;
-  onShowings: () => void;
-}) {
-  const [choosing, setChoosing] = useState(false);
+/** Дія з оглядом: оновлює картку, а помилку каже коротко й перечитує екран. */
+function useShowingAction(onCard: (c: ApplicationCard) => void, onReload: () => void) {
   const [busy, setBusy] = useState(false);
-  const landlord = card.my_role === "landlord";
-  const sh = card.showing;
-  const offer = card.proposed_at;
-  if (!["approved", "showing_scheduled", "showing_done"].includes(card.status)) return null;
-
   async function run(action: () => Promise<ApplicationCard>): Promise<boolean> {
     setBusy(true);
     try {
@@ -287,100 +308,69 @@ export function ApplicationShowing({
       setBusy(false);
     }
   }
+  return { busy, run };
+}
 
-  // Часу ще немає — календар одразу на екрані; є запис чи показ уже був — за кнопкою.
-  const calendar = card.can_book && (choosing || card.status === "approved");
+type CardProps = { card: ApplicationCard; onCard: (c: ApplicationCard) => void; onReload: () => void };
 
+/** Орендар пропонує час огляду — відповідь власника вгорі сторінки. */
+export function ShowingOffer({ card, onCard, onReload }: CardProps) {
+  const { busy, run } = useShowingAction(onCard, onReload);
+  const offer = card.proposed_at;
+  if (card.my_role !== "landlord" || !offer || !card.can_view) return null;
   return (
-    <section className="card">
-      <h2>{t("sh_card_title")}</h2>
-
-      {sh && card.status === "showing_scheduled" && (
-        <>
-          <p className="row-title slot-when">{formatSlot(sh.starts_at)}</p>
-          {sh.can_answer && (
-            <>
-              <p className="hint small">{t("sh_how_was_it")}</p>
-              <div className="answer-list">
-                {ANSWERS.map((a) => (
-                  <button key={a} className={a === "done" ? "button" : "button secondary"} disabled={busy} onClick={() => void run(() => api.answerShowing(card.id, a))}>
-                    {k(`sh_answer_${a}`)}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {sh.my_answer && <p className="hint small">{k("sh_answered", { answer: k(`sh_answer_${sh.my_answer}`) })}</p>}
-          {!sh.can_answer && !sh.my_answer && <p className="hint small">{t("sh_reminder_note")}</p>}
-        </>
-      )}
-      {sh && card.status === "showing_done" && <p className="hint small">{k("sh_was", { when: formatSlot(sh.starts_at) })}</p>}
-
-      {offer &&
-        (landlord ? (
-          <>
-            <p className="row-title slot-when">{k("ap_proposes", { when: formatSlot(offer) })}</p>
-            <ProposalButtons busy={busy} onAnswer={(ok) => void run(() => api.answerProposal(card.id, offer, ok))} />
-          </>
-        ) : (
-          <p className="hint">
-            {k("sh_proposed", { when: formatSlot(offer) })}{" "}
-            <button type="button" className="link" disabled={busy} onClick={() => void run(() => api.withdrawProposal(card.id))}>
-              {t("sh_withdraw")}
-            </button>
-          </p>
-        ))}
-
-      {landlord && card.status === "approved" && (
-        <button className="button secondary" onClick={onShowings}>
-          <Icon name="clock" size={20} />
-          {t("sh_manage")}
-        </button>
-      )}
-
-      {calendar && <TenantCalendar card={card} run={run} onDone={() => setChoosing(false)} />}
-      {card.can_book && !calendar && (
-        <button className="button secondary" disabled={busy} onClick={() => setChoosing(true)}>
-          <Icon name="clock" size={20} />
-          {t(card.status === "showing_done" ? "sh_again" : "sh_change")}
-        </button>
-      )}
-      {card.can_cancel_showing && (
-        <button
-          className="link danger"
-          disabled={busy}
-          onClick={async () => {
-            if (!(await confirm(webApp, t("sh_cancel_confirm")))) return;
-            await run(() => api.cancelShowing(card.id));
-          }}
-        >
-          {t("sh_cant_come")}
-        </button>
-      )}
+    <section className="ask">
+      <StateLine text={t("sh_offer_title")} tone="action">
+        {formatSlot(offer)}
+      </StateLine>
+      <ProposalButtons busy={busy} onAnswer={(ok) => void run(() => api.answerProposal(card.id, offer, ok))} />
     </section>
   );
 }
 
-function TenantCalendar({
-  card,
-  run,
-  onDone,
-}: {
-  card: ApplicationCard;
-  run: (action: () => Promise<ApplicationCard>) => Promise<boolean>;
-  onDone: () => void;
-}) {
-  const [data, setData] = useState<ShowingCalendar | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [day, setDay] = useState<string | null>(null);
+/** Рядок «Огляд»: коли він, календар і «як пройшло» — розгортаються на місці. */
+export function ShowingRow({ card, webApp, onCard, onReload, onApplication }: CardProps & { webApp: WebApp; onApplication: (id: string) => void }) {
+  const { busy, run } = useShowingAction(onCard, onReload);
+  const landlord = card.my_role === "landlord";
+  const sh = card.showing;
+  if (!card.can_view) return null;
 
-  // Запис, пропозиція чи відмова змінюють зайняті години.
-  useEffect(() => {
-    api
-      .showingCalendar(card.id)
-      .then(setData)
-      .catch((e: unknown) => setError(errorText(e)));
-  }, [card]);
+  const was = card.status === "showing_done";
+  const waiting = !landlord && !!card.proposed_at;
+  const line: Line | null = sh?.can_answer
+    ? { text: t("sh_how_was_it"), tone: "action" }
+    : waiting && card.proposed_at
+      ? { text: `${formatSlot(card.proposed_at)}. ${t("ap_wait_landlord")}` }
+      : sh
+        ? { text: was ? k("sh_was", { when: formatSlot(sh.starts_at) }) : formatSlot(sh.starts_at) }
+        : null;
+  return (
+    <FoldRow key={sh?.can_answer ? "ask" : "row"} icon="clock" label={t(sh || waiting ? "sh_card_title" : landlord ? "sh_hours" : "sh_arrange")} line={line} startOpen={sh?.can_answer}>
+      {sh?.can_answer && (
+        <div className="answer-list">
+          {ANSWERS.map((a) => (
+            <button key={a} className={a === "done" ? "button" : "button secondary"} disabled={busy} onClick={() => void run(() => api.answerShowing(card.id, a))}>
+              {k(`sh_answer_${a}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      {sh?.my_answer && !was && <p className="hint small">{k("sh_answered", { answer: k(`sh_answer_${sh.my_answer}`) })}</p>}
+      {landlord ? (
+        <OwnCalendar propertyId={card.listing.property_id} webApp={webApp} onApplication={onApplication} onChange={onReload} />
+      ) : (
+        card.can_book && <TenantCalendar card={card} webApp={webApp} run={run} />
+      )}
+    </FoldRow>
+  );
+}
+
+function TenantCalendar({ card, webApp, run }: { card: ApplicationCard; webApp: WebApp; run: (action: () => Promise<ApplicationCard>) => Promise<boolean> }) {
+  const [day, setDay] = useState<string | null>(null);
+  const { data, error, reload } = useLiveData<ShowingCalendar>(useCallback(() => api.showingCalendar(card.id), [card.id]));
+
+  // Запис чи пропозиція змінюють зайняті години.
+  useEffect(() => void reload(), [reload, card.showing?.slot_id, card.proposed_at]);
 
   if (!data) return error ? <p className="error">{error}</p> : <div className="skeleton" style={{ height: 210 }} />;
 
@@ -392,7 +382,7 @@ function TenantCalendar({
     <>
       <DayGrid rules={data} marks={marks} onPick={setDay} />
       {!data.slots.some((s) => s.free) && <p className="hint">{t("sh_no_slots")}</p>}
-      {day && <TenantDay data={data} card={card} day={day} run={run} onDone={onDone} onClose={() => setDay(null)} />}
+      {day && <TenantDay data={data} card={card} day={day} webApp={webApp} run={run} onClose={() => setDay(null)} />}
     </>
   );
 }
@@ -401,15 +391,15 @@ function TenantDay({
   data,
   card,
   day,
+  webApp,
   run,
-  onDone,
   onClose,
 }: {
   data: ShowingCalendar;
   card: ApplicationCard;
   day: string;
+  webApp: WebApp;
   run: (action: () => Promise<ApplicationCard>) => Promise<boolean>;
-  onDone: () => void;
   onClose: () => void;
 }) {
   const slots = data.slots.filter((s) => dayOf(s.starts_at) === day);
@@ -424,6 +414,14 @@ function TenantDay({
   const [busy, setBusy] = useState(false);
   const slot = at(picked);
   const taken = !!slot && (slot.mine || !slot.free);
+  const booked = card.can_cancel_showing && !!card.showing && dayOf(card.showing.starts_at) === day;
+
+  async function act(close: () => void, action: () => Promise<ApplicationCard>) {
+    setBusy(true);
+    const ok = await run(action);
+    setBusy(false);
+    if (ok) close();
+  }
 
   return (
     <Sheet label={dayTitle(day)} onClose={onClose}>
@@ -463,22 +461,31 @@ function TenantDay({
                 {t("sh_other")}
               </button>
             ))}
-          <button
-            type="button"
-            className="button"
-            disabled={!picked || taken || busy}
-            onClick={async () => {
-              if (!picked) return;
-              setBusy(true);
-              const ok = await run(() => (slot ? api.bookShowing(card.id, slot.id) : api.proposeShowing(card.id, { day, start: picked })));
-              setBusy(false);
-              if (!ok) return;
-              close();
-              onDone();
-            }}
-          >
-            {!picked ? t("sh_choose") : taken ? t(slot?.mine ? "sh_yours" : "sh_taken") : k(slot ? "sh_book" : "sh_propose", { time: picked })}
-          </button>
+          <div className="buttons">
+            {(asked || booked) && (
+              <button
+                type="button"
+                className="button danger"
+                disabled={busy}
+                onClick={async () => {
+                  if (asked) return act(close, () => api.withdrawProposal(card.id));
+                  if (await confirm(webApp, t("sh_cancel_confirm"))) await act(close, () => api.cancelShowing(card.id));
+                }}
+              >
+                {t(asked ? "sh_withdraw" : "sh_cant_come")}
+              </button>
+            )}
+            {hours.length > 0 && (
+              <button
+                type="button"
+                className="button"
+                disabled={!picked || taken || busy || picked === asked}
+                onClick={() => picked && void act(close, () => (slot ? api.bookShowing(card.id, slot.id) : api.proposeShowing(card.id, { day, start: picked })))}
+              >
+                {!picked ? t("sh_choose") : slot?.mine ? t("sh_yours") : taken ? t("sh_taken") : k(slot ? "sh_book" : "sh_propose", { time: picked })}
+              </button>
+            )}
+          </div>
         </>
       )}
     </Sheet>

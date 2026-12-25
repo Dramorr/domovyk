@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -17,27 +17,39 @@ from domovyk.core.errors import (
     NotFound,
     PermissionDenied,
 )
-from domovyk.domain.applications import ApplicationStatus, DeclineReason, clean_application_message
+from domovyk.domain.applications import (
+    ApplicationStatus,
+    DealTurn,
+    DeclineReason,
+    clean_application_message,
+)
 from domovyk.domain.leases import PayMethod
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.interfaces.telegram.notifications import make_renderer
-from domovyk.modules.applications.schemas import ApplicationIn, DeclineIn
-from domovyk.modules.leases.schemas import LeaseConditions, PayDetailsIn
+from domovyk.modules.applications.schemas import (
+    ApplicationCard,
+    ApplicationIn,
+    DealAnswerIn,
+    DeclineIn,
+    ProposalAnswerIn,
+    ShowingIn,
+)
+from domovyk.modules.leases.schemas import PayDetailsIn, ProposalIn, RentOfferIn
 from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.notifications.service import PendingNotification
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
+from domovyk.modules.showings.schemas import DayIn, SlotIn
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_property_profile import FULL
 
 OWNER, TENANT, OTHER, STRANGER = 42, 43, 44, 45
 CARD = "4111 1111 1111 1111"  # тестовий номер (Luhn), не справжня картка
 HELLO = ApplicationIn(message="Шукаю з дружиною на рік, без тварин, заїхати з 1 грудня.")
-CONDITIONS = LeaseConditions(
-    start_date=date(2026, 12, 1),
-    months=11,
+OFFER = RentOfferIn(
     rent_amount=15000,
-    rent_due_day=1,
+    deposit_amount=15000,
+    available_from=date(2026, 12, 1),
     pay_method=PayMethod.CARD,
     pay_details=PayDetailsIn(card=CARD, recipient_name="Ірина Тестова"),
 )
@@ -71,6 +83,7 @@ async def _listing(s: Services, db: FakeDb) -> tuple[uuid.UUID, uuid.UUID]:
     )
     db.prop.properties[prop.id].ownership = OwnershipStatus.VERIFIED
     await s.properties.update_profile(OWNER, prop.id, FULL)
+    await s.leases.save_rent_offer(OWNER, prop.id, OFFER)
     await s.listings.save(OWNER, prop.id, ListingIn(price_amount=15000))
     state = await s.listings.publish(OWNER, prop.id)
     assert state.listing is not None
@@ -89,6 +102,20 @@ async def _uid(s: Services, tg: int) -> uuid.UUID:
     user = await s.users.find_by_telegram(tg)
     assert user is not None
     return user.id
+
+
+def _seen(card: ApplicationCard) -> ProposalIn:
+    """Умови, які людина бачить на екрані, — саме їх вона й погоджує."""
+    assert card.deal is not None
+    return ProposalIn.model_validate(card.deal.now.model_dump())
+
+
+async def _agreed(s: Services, app_id: uuid.UUID, tenant: int = TENANT) -> None:
+    """Заявку схвалено, умови погоджено — можна до договору."""
+    await s.applications.approve(OWNER, app_id)
+    await s.applications.agree_terms(
+        tenant, app_id, _seen(await s.applications.card(tenant, app_id))
+    )
 
 
 # ------------------------------------------------------------------ домен
@@ -192,13 +219,15 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     pid, listing = await _listing(s, db)
     chosen = await s.applications.apply(TENANT, listing, HELLO)
     other = await s.applications.apply(OTHER, listing, ApplicationIn())
-    conditions = CONDITIONS
     with pytest.raises(InvalidTransition):  # спершу схвалити
-        await s.applications.create_lease(OWNER, chosen.id, conditions)
-    await s.applications.approve(OWNER, chosen.id)
-    lease = await s.applications.create_lease(OWNER, chosen.id, conditions)
+        await s.applications.create_lease(OWNER, chosen.id)
+    await _agreed(s, chosen.id)
+    lease = await s.applications.create_lease(OWNER, chosen.id)
 
-    assert lease.status.value == "awaiting_tenant"
+    # Умови погоджено ще в заявці — одразу до договору (ADR 0043).
+    assert lease.status.value == "awaiting_signatures" and lease.application_id == chosen.id
+    assert (lease.rent_amount, lease.start_date) == (15000, date(2026, 12, 1))
+    assert lease.pay.masked is not None and lease.agreement.tenant == "agreed"
     tenant_id = await _uid(s, TENANT)
     assert (tenant_id, "responsible") in [(m.user_id, m.role) for m in lease.members]
     card = await s.applications.card(OWNER, chosen.id)
@@ -219,7 +248,6 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     assert ov.answer_until == waiting.expires_at and ov.life is None
 
     # Підписали на папері — «здано», інші відкриті заявки закрито з причиною «вже здано».
-    await s.leases.accept_terms(TENANT, lease.id)
     contract = await s.contracts.upload_external(OWNER, lease.id, "scan.pdf", b"%PDF-1.4 scan")
     assert contract.contract is not None
     await s.contracts.decide_external(TENANT, contract.contract.id, True)
@@ -228,7 +256,7 @@ async def test_lease_from_application(env: tuple[Services, FakeDb]) -> None:
     rest = await s.applications.card(OTHER, other.id)
     assert rest.status is ApplicationStatus.DECLINED
     assert rest.decline_reason is DeclineReason.RENTED
-    # Орендар бачить оренду у своєму списку й отримав сповіщення погодити умови.
+    # Орендар бачить оренду у своєму списку.
     assert any(x.id == lease.id for x in await s.leases.list_mine(TENANT))
 
 
@@ -239,8 +267,8 @@ async def test_failed_lease_returns_listing(env: tuple[Services, FakeDb], who: s
     _, listing = await _listing(s, db)
     chosen = await s.applications.apply(TENANT, listing, HELLO)
     other = await s.applications.apply(OTHER, listing, ApplicationIn())
-    await s.applications.approve(OWNER, chosen.id)
-    lease = await s.applications.create_lease(OWNER, chosen.id, CONDITIONS)
+    await _agreed(s, chosen.id)
+    lease = await s.applications.create_lease(OWNER, chosen.id)
     assert await s.listings.active() == []
     if who == "tenant":
         await s.leases.decline(TENANT, lease.id)
@@ -265,9 +293,9 @@ async def test_own_pause_survives_failed_lease(env: tuple[Services, FakeDb]) -> 
     s, db = env
     pid, listing = await _listing(s, db)
     chosen = await s.applications.apply(TENANT, listing, HELLO)
-    await s.applications.approve(OWNER, chosen.id)
+    await _agreed(s, chosen.id)
     await s.listings.pause(OWNER, pid)
-    lease = await s.applications.create_lease(OWNER, chosen.id, CONDITIONS)
+    lease = await s.applications.create_lease(OWNER, chosen.id)
     await s.leases.cancel(OWNER, lease.id)
     state = await s.listings.state(OWNER, pid)
     assert state.listing is not None and state.listing.status is ListingStatus.PAUSED
@@ -284,6 +312,144 @@ async def test_blocked_listing_closes_applications(env: tuple[Services, FakeDb])
     assert card.decline_reason is DeclineReason.REMOVED
     with pytest.raises(ValidationError):  # власник таку причину не ставить
         DeclineIn(reason=DeclineReason.REMOVED)
+
+
+async def test_terms_follow_offer_until_agreed(env: tuple[Services, FakeDb]) -> None:
+    """ADR 0043: доки ніхто не погодив, у заявці чинні умови квартири."""
+    s, db = env
+    pid, listing = await _listing(s, db)
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    assert app.deal is None and app.deal_turn is None  # до схвалення домовлятись рано
+    assert app.listing.house_number == "7"  # будинок публічний (ADR 0021), квартира — ні
+    await s.applications.approve(OWNER, app.id)
+    card = await s.applications.card(TENANT, app.id)
+    assert card.deal_turn is DealTurn.TENANT and card.deal is not None
+    assert (card.deal.now.rent_amount, card.deal.now.months) == (15000, 6)
+    assert card.deal.now.end_date == date(2027, 5, 31)
+    stale = _seen(card)
+
+    await s.leases.save_rent_offer(OWNER, pid, OFFER.model_copy(update={"rent_amount": 16000}))
+    with pytest.raises(Conflict):  # погодити можна лише те, що бачиш
+        await s.applications.agree_terms(TENANT, app.id, stale)
+    with pytest.raises(PermissionDenied):
+        await s.applications.agree_terms(OWNER, app.id, stale)
+    with pytest.raises(NotFound):
+        await s.applications.agree_terms(STRANGER, app.id, stale)
+    with pytest.raises(Conflict):  # без згоди орендаря договору не буде
+        await s.applications.create_lease(OWNER, app.id)
+
+    fresh = _seen(await s.applications.card(TENANT, app.id))
+    assert fresh.rent_amount == 16000
+    agreed = await s.applications.agree_terms(TENANT, app.id, fresh)
+    assert agreed.deal_turn is DealTurn.AGREED and not agreed.can_create_lease
+    assert (await s.applications.card(OWNER, app.id)).can_create_lease
+    assert _events(db, await _uid(s, OWNER))[-1] == "terms_agreed"
+    ov = await s.overview.property(OWNER, pid)
+    assert ov.deals_waiting == 1 and ov.now.code.value == "deals_waiting"
+    # Нова ціна квартири вже погодженого не міняє.
+    await s.leases.save_rent_offer(OWNER, pid, OFFER.model_copy(update={"rent_amount": 17000}))
+    kept = await s.applications.card(TENANT, app.id)
+    assert kept.deal is not None and kept.deal.now.rent_amount == 16000
+
+
+async def test_terms_proposal_and_owner_change(
+    env: tuple[Services, FakeDb], clock: FixedClock
+) -> None:
+    s, db = env
+    _, listing = await _listing(s, db)
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    await s.applications.approve(OWNER, app.id)
+    base = _seen(await s.applications.card(TENANT, app.id))
+    assert (await s.overview.attention(TENANT)).tenant == 1
+    cheaper = base.model_copy(update={"rent_amount": 14000})
+    card = await s.applications.change_terms(TENANT, app.id, cheaper)
+    assert card.deal is not None and card.deal.proposal is not None and card.deal.proposed_at
+    assert (card.deal.now.rent_amount, card.deal.proposal.rent_amount) == (15000, 14000)
+    assert card.deal_turn is DealTurn.LANDLORD
+    with pytest.raises(Conflict):
+        await s.applications.agree_terms(TENANT, app.id, base)
+    old = DealAnswerIn(accept=True, proposed_at=card.deal.proposed_at - timedelta(minutes=1))
+    with pytest.raises(Conflict):  # власник відповідає саме на ту пропозицію, яку бачив
+        await s.applications.answer_terms(OWNER, app.id, old)
+    answer = DealAnswerIn(accept=False, proposed_at=card.deal.proposed_at)
+    with pytest.raises(PermissionDenied):
+        await s.applications.answer_terms(TENANT, app.id, answer)
+    declined = await s.applications.answer_terms(OWNER, app.id, answer)
+    assert declined.deal_turn is DealTurn.TENANT and declined.deal is not None
+    assert declined.deal.proposal is None and declined.deal.now.rent_amount == 15000
+
+    clock.advance(timedelta(minutes=5))
+    again = await s.applications.change_terms(TENANT, app.id, cheaper)
+    assert again.deal is not None and again.deal.proposed_at is not None
+    done = await s.applications.answer_terms(
+        OWNER, app.id, DealAnswerIn(accept=True, proposed_at=again.deal.proposed_at)
+    )
+    assert done.can_create_lease and done.deal is not None
+    assert done.deal.now.rent_amount == 14000
+    # Власник передумав: згода орендаря знімається, договору ще не буде.
+    changed = await s.applications.change_terms(OWNER, app.id, base)
+    assert changed.deal_turn is DealTurn.TENANT and not changed.can_create_lease
+    with pytest.raises(Conflict):
+        await s.applications.create_lease(OWNER, app.id)
+    # Орендар «запропонував» те саме, що й так чинне, — це згода.
+    same = await s.applications.change_terms(TENANT, app.id, base)
+    assert same.deal_turn is DealTurn.AGREED
+    got = _events(db, await _uid(s, TENANT))
+    assert got == ["approved", "terms_declined", "terms_accepted", "terms_updated"]
+    owner = _events(db, await _uid(s, OWNER))
+    assert owner == ["new", "terms_proposed", "terms_proposed", "terms_agreed"]
+
+
+async def test_viewing_until_signed(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    """Огляд не етап: запис живе й тоді, коли оренду вже оформлюють (ADR 0043)."""
+    s, db = env
+    pid, listing = await _listing(s, db)
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    await _agreed(s, app.id)
+    day = date(2026, 11, 20)
+    await s.showings.set_day(OWNER, pid, DayIn(day=day, first=time(11, 0), last=time(12, 0)))
+    slots = (await s.applications.calendar(TENANT, app.id)).slots
+    await s.applications.book(TENANT, app.id, ShowingIn(slot_id=slots[0].id))
+    lease = await s.applications.create_lease(OWNER, app.id)
+    card = await s.applications.card(TENANT, app.id)
+    assert card.status is ApplicationStatus.LEASE_CREATED and card.showing is not None
+    assert card.can_view and card.can_book and card.can_cancel_showing
+    moved = await s.applications.book(TENANT, app.id, ShowingIn(slot_id=slots[1].id))
+    assert moved.showing is not None and moved.showing.slot_id == slots[1].id
+    board = await s.applications.board(OWNER, pid)
+    assert [len(x.booked) for x in board.slots] == [0, 1, 0]
+    off = await s.applications.cancel_showing(OWNER, app.id)
+    assert off.status is ApplicationStatus.LEASE_CREATED and off.showing is None
+
+    offer = await s.applications.propose(TENANT, app.id, SlotIn(day=day, start=time(18, 0)))
+    assert offer.proposed_at is not None
+    assert len((await s.applications.board(OWNER, pid)).proposals) == 1
+    await s.applications.accept_proposal(
+        OWNER, app.id, ProposalAnswerIn(starts_at=offer.proposed_at)
+    )
+    clock.advance(timedelta(days=2, hours=5))  # за годину до огляду
+    assert (await s.applications.showings_tick())["reminders"] == 2
+    clock.advance(timedelta(hours=4))  # минув — «як пройшло» не питаємо
+    assert (await s.applications.showings_tick())["checks"] == 0
+    after = await s.applications.card(TENANT, app.id)
+    assert after.showing is None and after.can_book
+    await s.applications.propose(
+        TENANT, app.id, SlotIn(day=day + timedelta(days=2), start=time(18, 0))
+    )
+    await s.leases.cancel(OWNER, lease.id)
+    closed = await s.applications.card(TENANT, app.id)
+    assert closed.proposed_at is None and not closed.can_view
+
+
+async def test_pulse_grows_with_events(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    _, listing = await _listing(s, db)
+    assert await s.notifications.pulse(OWNER) == 0
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    first = await s.notifications.pulse(OWNER)
+    assert first > 0 and await s.notifications.pulse(TENANT) == 0
+    await s.applications.withdraw(TENANT, app.id)
+    assert await s.notifications.pulse(OWNER) > first
 
 
 def test_application_texts() -> None:

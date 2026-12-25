@@ -1,18 +1,21 @@
-// Заявки (M6, BOT_FLOWS §5–6, FR-APP-1..3, 6, 7). До схвалення сторони бачать одна одну
-// (ім'я, вік, з якого часу на Домовику), але не контакти й не точну адресу (правило 9).
+// Заявки (M6, BOT_FLOWS §5–6, FR-APP-1..3, 6, 7, ADR 0043). Заявка — перші два аркуші шляху оренди:
+// «Заявка» й «Умови»; погодили умови — власник переходить до договору. До схвалення сторони бачать
+// одна одну (ім'я, вік), але не контакти, квартиру й поверх (правило 9).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { api, ApiFailure, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
-import { t, type TextKey } from "../i18n";
+import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { useLiveData } from "../live";
 import { confirm, type WebApp } from "../telegram";
-import { Field, Avatar, EmptyState, errorCode, errorText, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, shortStreet } from "../ui";
+import { Field, Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
 import { Rows, SectionRow, StateLine, type Line, type Tone } from "../sections";
+import { ApplicationPage, dealSides, DealPath, payText, TermsPage, type PathPage } from "./DealPath";
 import { PhotoImage } from "./Photos";
 import { formatSlot } from "./ShowingDays";
-import { ApplicationShowing } from "./Showings";
+import { ShowingOffer, ShowingRow } from "./Showings";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
@@ -31,14 +34,25 @@ const TONE: Record<Application["status"], Tone> = {
 /** Ще в роботі: відмови, відкликані й прострочені сюди не входять. */
 export const LIVE_APPLICATIONS = new Set<Application["status"]>(["pending", "approved", "showing_scheduled", "showing_done"]);
 
-/** Стан заявки словом. Поки власник не відкрив: орендарю — «Не переглянуто», власнику — «Нова».
- *  «Треба діяти» — лише власнику: орендар чекає. */
-export function applicationState(item: Pick<Application, "status" | "viewed" | "my_role" | "proposed_at">): Line {
+/** Чий хід в умовах: діяти треба лише тому, чия черга. */
+const DEAL_STATE: Record<NonNullable<Application["deal_turn"]>, Record<"tenant" | "landlord", { text: TextKey; mine: boolean }>> = {
+  setup: { landlord: { text: "ap_set_terms", mine: true }, tenant: { text: "ap_wait_landlord", mine: false } },
+  tenant: { landlord: { text: "ss_wait_tenant", mine: false }, tenant: { text: "ss_agree", mine: true } },
+  landlord: { landlord: { text: "ls_proposal_title", mine: true }, tenant: { text: "ss_wait_reply", mine: false } },
+  agreed: { landlord: { text: "ss_sign", mine: true }, tenant: { text: "ap_wait_landlord", mine: false } },
+};
+
+/** Стан заявки словом. Поки власник не відкрив: орендарю — «Не переглянуто», власнику — «Нова». */
+export function applicationState(item: Pick<Application, "status" | "viewed" | "my_role" | "proposed_at" | "deal_turn">): Line {
   const tenant = item.my_role === "tenant";
   if (item.proposed_at && !tenant) return { text: k("ap_proposes", { when: formatSlot(item.proposed_at) }), tone: "action" };
   if (item.status === "pending") {
     const key = item.viewed ? "ap_status_pending" : tenant ? "ap_status_unseen" : "ap_status_new";
     return { text: k(key), tone: tenant ? "quiet" : "action" };
+  }
+  if (item.deal_turn) {
+    const state = DEAL_STATE[item.deal_turn][tenant ? "tenant" : "landlord"];
+    return { text: t(state.text), tone: state.mine ? "action" : "quiet" };
   }
   if (item.status === "withdrawn" && !tenant) return { text: t("ap_status_withdrawn_landlord"), tone: "quiet" };
   return { text: k(`ap_status_${item.status}`), tone: TONE[item.status] };
@@ -53,9 +67,9 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** «Орендар · 27 років». */
 function personLine(p: Application["other"]): string {
-  const parts = [p.age != null ? k("ap_age", { n: String(p.age) }) : null, k("ap_since", { date: formatDate(p.member_since) })];
-  return parts.filter(Boolean).join(" · ");
+  return [t("dp_tenant"), p.age != null ? tn("person_age", p.age) : null].filter(Boolean).join(" · ");
 }
 
 function applyError(e: unknown): string {
@@ -164,7 +178,7 @@ export function ApplicationRow({ item, onOpen }: { item: Application; onOpen: ()
         )}
       </span>
       <span className="obj-body">
-        <span className="obj-title">{shortStreet(item.listing.street)}</span>
+        <span className="obj-title">{formatAddress(item.listing)}</span>
         <span className="obj-price">
           {k("ls_rent_month", { rent: money(item.listing.price_amount) })} · {roomsText(item.listing.rooms)}
         </span>
@@ -177,14 +191,7 @@ export function ApplicationRow({ item, onOpen }: { item: Application; onOpen: ()
 
 /** APP-MY: заявки орендаря. */
 export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
-  const [items, setItems] = useState<Application[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    api
-      .myApplications()
-      .then(setItems)
-      .catch((e: unknown) => setError(errorText(e)));
-  }, []);
+  const { data: items, error } = useLiveData<Application[]>(api.myApplications);
   return (
     <Screen onBack={onBack} title={t("ap_my_title")}>
       {error && <p className="error">{error}</p>}
@@ -201,7 +208,7 @@ export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen:
   );
 }
 
-/** Заявки на оголошення квартири (екран «Заявки й покази»). */
+/** Заявки на оголошення квартири (екран «Заявки й огляди»). */
 export function IncomingApplications({
   propertyId,
   version,
@@ -212,14 +219,12 @@ export function IncomingApplications({
   version: number;
   onOpen: (id: string) => void;
 }) {
-  const [items, setItems] = useState<Application[] | null>(null);
+  const { data: items, error, reload } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
   const [liveOnly, setLiveOnly] = useState(true);
   useEffect(() => {
-    api
-      .incomingApplications(propertyId)
-      .then(setItems)
-      .catch(() => setItems([]));
-  }, [propertyId, version]);
+    if (version > 0) void reload();
+  }, [version, reload]);
+  if (!items && error) return <p className="error">{error}</p>;
   if (!items) return <div className="skeleton" />;
   if (items.length === 0) return <p className="hint">{t("ap_incoming_empty")}</p>;
   const live = items.filter((x) => LIVE_APPLICATIONS.has(x.status));
@@ -247,77 +252,162 @@ export function IncomingApplications({
 
 const REASONS: DeclineReason[] = ["rented", "terms", "other"];
 
+/** Людина рядком: аватар, ім'я й номер, коли контакти вже відкрито. */
+export function ContactRow({ card }: { card: ApplicationCard }) {
+  const { other, contacts } = card;
+  const body = (
+    <>
+      <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={40} />
+      <span className="sec-body">
+        <span className="sec-label">{other.display_name}</span>
+        <span className="sec-line">{contacts?.phone ? formatPhone(contacts.phone) : t(card.my_role === "landlord" ? "dp_tenant" : "dp_landlord")}</span>
+      </span>
+    </>
+  );
+  return contacts?.phone ? (
+    <a className="sec-row" href={`tel:${contacts.phone}`} aria-label={t("person_call", { phone: other.display_name })}>
+      {body}
+      <Icon name="phone" size={22} />
+    </a>
+  ) : (
+    <div className="sec-row">{body}</div>
+  );
+}
+
+/** Під'їзд і поверх — орендарю після схвалення. */
+export function WayRow({ card }: { card: ApplicationCard }) {
+  const c = card.contacts;
+  if (card.my_role === "landlord" || !c || (!c.entrance && c.floor == null)) return null;
+  return (
+    <div className="sec-row">
+      <Icon name="building" size={22} />
+      <span className="sec-body">
+        <span className="sec-label">{t("ap_how_to_find")}</span>
+        <span className="sec-line">
+          {[c.entrance ? k("ap_entrance", { n: c.entrance }) : null, c.floor != null ? k("ap_floor", { n: String(c.floor) }) : null].filter(Boolean).join(", ")}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 export function ApplicationScreen({
   id,
   webApp,
   onBack,
   onChat,
   onListing,
-  onCreateLease,
-  onOpenLease,
-  onShowings,
+  onApplication,
+  onTerms,
+  onRentOffer,
+  onLease,
 }: {
   id: string;
   webApp: WebApp;
   onBack: () => void;
   onChat: () => void;
   onListing: (listingId: string) => void;
-  onCreateLease: (card: ApplicationCard) => void;
-  onOpenLease: (leaseId: string) => void;
-  onShowings: (propertyId: string) => void;
+  /** Інша заявка — з календаря оглядів. */
+  onApplication: (id: string) => void;
+  /** Змінити умови або запропонувати зміни. */
+  onTerms: () => void;
+  /** Умови квартири ще не задано. */
+  onRentOffer: (propertyId: string) => void;
+  /** Договір уже оформлюють: далі шлях — на сторінці оренди. */
+  onLease: (leaseId: string) => void;
 }) {
-  const [card, setCard] = useState<ApplicationCard | null>(null);
+  const { data: card, error: failed, set: setCard, reload } = useLiveData<ApplicationCard>(useCallback(() => api.application(id), [id]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [declining, setDeclining] = useState(false);
 
-  const reload = useCallback(() => {
-    api
-      .application(id)
-      .then(setCard)
-      .catch((e: unknown) => setError(errorText(e)));
-  }, [id]);
-  useEffect(reload, [reload]);
+  const leaseId = card?.lease_id;
+  useEffect(() => {
+    if (leaseId) onLease(leaseId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaseId]);
 
-  async function run(action: () => Promise<ApplicationCard>) {
+  if (!card || leaseId) {
+    return <Screen onBack={onBack}>{failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 268 }} />}</Screen>;
+  }
+
+  async function act(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
     try {
-      setCard(await action());
-      setDeclining(false);
+      await action();
     } catch (e) {
-      setError(errorText(e));
+      // Поки людина читала, інша сторона змінила умови: показуємо нові.
+      setError(errorReason(e) === "terms_changed" ? t("ap_err_terms_changed") : errorText(e));
+      void reload();
     } finally {
       setBusy(false);
     }
   }
-
-  if (!card) {
-    return <Screen onBack={onBack}>{error ? <p className="error">{error}</p> : <p className="hint">{t("loading")}</p>}</Screen>;
-  }
+  const run = (action: () => Promise<ApplicationCard>) =>
+    act(async () => {
+      setCard(await action());
+      setDeclining(false);
+    });
 
   const landlord = card.my_role === "landlord";
-  // Орендарю після схвалення пояснення не треба: адреса, телефон і час показу — одразу нижче.
-  // Пропозиція часу — з кнопками в блоці «Показ»: зверху її не повторюємо.
-  const offered = landlord && !!card.proposed_at;
-  const statusHint =
-    offered || (!landlord && card.status === "approved")
-      ? null
-      : k(`ap_hint_${card.my_role}_${card.status}`, {
-          date: formatDateTime(card.expires_at),
-          reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "",
-        });
-  const c = card.contacts;
+  const { other, listing, contacts: c, deal, deal_turn: turn } = card;
+  const pending = card.status === "pending";
+
+  // Відповісти на пропозицію й погодити умови може лише той, чий хід; решта — чекає.
+  const mayEdit = !!deal && (landlord ? !deal.proposal : true);
+  const pages: PathPage[] = [
+    { title: t("path_app"), body: <ApplicationPage card={card} /> },
+    {
+      title: t("path_terms"),
+      body: deal ? (
+        <TermsPage now={deal.now} next={deal.proposal} pay={deal.pay ? payText(deal.pay) : null} sides={dealSides(card)} onEdit={mayEdit ? onTerms : undefined} />
+      ) : (
+        <p className="deal-quote">{t("ap_no_terms")}</p>
+      ),
+    },
+    { title: t("path_contract") },
+    { title: t("path_keys") },
+  ];
+
   const state = applicationState({ ...card, proposed_at: null });
-  const { other, listing } = card;
-  const price = k("ls_rent_month", { rent: money(listing.price_amount) });
-  const street = shortStreet(listing.street);
+  const closedHint = !pending && !turn ? k(`ap_hint_${card.my_role}_${card.status}`, { reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "" }) : null;
+  const main = (label: TextKey, action: () => void) => (
+    <button type="button" className="button" disabled={busy} onClick={action}>
+      {t(label)}
+    </button>
+  );
+  const pair = (no: TextKey, onNo: () => void, yes: TextKey, onYes: () => void) => (
+    <div className="buttons">
+      <button type="button" className="button secondary" disabled={busy} onClick={onNo}>
+        {t(no)}
+      </button>
+      {main(yes, onYes)}
+    </div>
+  );
+
+  let buttons: ReactNode = null;
+  if (card.can_approve) buttons = pair("ap_decline", () => setDeclining(true), "ap_approve", () => void run(() => api.approveApplication(card.id)));
+  else if (landlord && turn === "setup") buttons = main("ro_title", () => onRentOffer(listing.property_id));
+  else if (!landlord && turn === "tenant" && deal) buttons = main("ls_accept_terms", () => void run(() => api.agreeTerms(card.id, deal.now)));
+  else if (landlord && turn === "landlord" && deal?.proposed_at) {
+    const at = deal.proposed_at;
+    buttons = pair(
+      "ls_proposal_decline",
+      () => void run(() => api.answerTerms(card.id, at, false)),
+      "ls_proposal_accept",
+      () => void run(() => api.answerTerms(card.id, at, true)),
+    );
+  } else if (card.can_create_lease)
+    buttons = main("ap_to_contract", () => void act(async () => onLease((await api.leaseFromApplication(card.id)).id)));
+
+  const no = card.can_withdraw ? "ap_withdraw" : landlord && card.can_decline && !card.can_approve ? "ap_decline" : null;
 
   return (
     <Screen onBack={onBack}>
       {landlord ? (
         <header className="who">
-          <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={64} />
+          <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={48} />
           <div>
             <h1 className="page-title">{other.display_name}</h1>
             <p className="page-lead">{personLine(other)}</p>
@@ -325,115 +415,69 @@ export function ApplicationScreen({
         </header>
       ) : (
         <>
-          {/* До схвалення — лише вулиця (правило 9); після — адреса з квартирою. */}
-          <h1 className="page-title">{c ? t("address_apt", { street, house: c.house_number, apartment: c.apartment ?? "—" }) : street}</h1>
+          {/* Квартира — лише після схвалення (правило 9); будинок публічний (ADR 0021). */}
+          <h1 className="page-title address">{formatAddress({ ...listing, apartment: c?.apartment })}</h1>
           <p className="page-lead">
-            {price} · {roomsText(listing.rooms)}
+            {/* Далі ціна — в умовах, і вона може бути вже інша. */}
+            {!deal && `${k("ls_rent_month", { rent: money(listing.price_amount) })} · `}
+            {roomsText(listing.rooms)}
           </p>
         </>
       )}
 
-      <StateLine text={state.text} tone={state.tone}>
-        {statusHint}
-      </StateLine>
-      {landlord && card.message && <p className="quote">«{card.message}»</p>}
+      <ShowingOffer card={card} onCard={setCard} onReload={() => void reload()} />
 
-      {card.can_approve && (
-        <div className="buttons">
-          <button className="button" disabled={busy} onClick={() => run(() => api.approveApplication(card.id))}>
-            <Icon name="check" size={20} />
-            {t("ap_approve")}
-          </button>
-          <button className="button secondary" disabled={busy} onClick={() => setDeclining(true)}>
-            {t("ap_decline")}
-          </button>
+      <DealPath id={card.id} pages={pages} at={turn ? 1 : 0}>
+        <div className="path-act">
+          <StateLine text={pending && !landlord ? t("ap_wait_landlord") : pending ? t("ap_new") : state.text} tone={state.tone}>
+            {closedHint}
+          </StateLine>
+          {buttons}
         </div>
-      )}
-      {card.can_create_lease && (
-        <button className={offered ? "button secondary" : "button"} disabled={busy} onClick={() => onCreateLease(card)}>
-          <Icon name="key" size={20} />
-          {t("ap_create_lease")}
-        </button>
-      )}
-      {card.lease_id && (
-        <button className="button" onClick={() => onOpenLease(card.lease_id ?? "")}>
-          <Icon name="key" size={20} />
-          {t("ap_open_lease")}
-        </button>
-      )}
-
-      <ApplicationShowing card={card} webApp={webApp} onCard={setCard} onReload={reload} onShowings={() => onShowings(listing.property_id)} />
+      </DealPath>
+      {error && <p className="error">{error}</p>}
 
       <Rows>
-        {c?.phone && (
-          <a className="sec-row" href={`tel:${c.phone}`}>
+        <ShowingRow
+          card={card}
+          webApp={webApp}
+          onCard={setCard}
+          onReload={() => void reload()}
+          onApplication={(x) => x !== card.id && onApplication(x)}
+        />
+        {!landlord && <ContactRow card={card} />}
+        {/* Ім'я й фото орендаря вже в шапці — тут лише номер. */}
+        {landlord && c?.phone && (
+          <a className="sec-row" href={`tel:${c.phone}`} aria-label={t("person_call", { phone: card.other.display_name })}>
             <Icon name="phone" size={22} />
             <span className="sec-body">
               <span className="sec-label">{formatPhone(c.phone)}</span>
-              <span className="sec-line">{landlord ? t("ap_call") : t("ap_call_owner", { name: other.display_name })}</span>
             </span>
           </a>
         )}
-        {!landlord && c && (c.entrance || c.floor != null) && (
-          <div className="sec-row">
-            <Icon name="building" size={22} />
-            <span className="sec-body">
-              <span className="sec-label">{t("ap_how_to_find")}</span>
-              <span className="sec-line">
-                {[c.entrance ? k("ap_entrance", { n: c.entrance }) : null, c.floor != null ? k("ap_floor", { n: String(c.floor) }) : null]
-                  .filter(Boolean)
-                  .join(", ")}
-              </span>
-            </span>
-          </div>
-        )}
-        {card.can_chat && <SectionRow icon="chat" label={t("ap_chat")} mark={card.unread} onClick={onChat} />}
-        <SectionRow
-          icon="tag"
-          label={t("lst_title")}
-          line={landlord ? { text: `${street} · ${price}` } : null}
-          onClick={() => onListing(listing.listing_id)}
-        />
+        <WayRow card={card} />
+        {card.can_chat && <SectionRow icon="chat" label={t("ls_tab_chat")} mark={card.unread} onClick={onChat} />}
+        <SectionRow icon="tag" label={t("lst_title")} line={landlord ? { text: formatAddress(listing) } : null} onClick={() => onListing(listing.listing_id)} />
       </Rows>
 
-      {!landlord && !c?.phone && (
-        <section className="card">
-          <h2>{t("src_owner")}</h2>
-          <div className="person">
-            <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={48} />
-            <div>
-              <p className="row-title">{other.display_name}</p>
-              <p className="hint small">{t("src_owner_verified")}</p>
-            </div>
-          </div>
-        </section>
-      )}
-      {!landlord && card.message && (
-        <section className="card">
-          <h2>{t("ap_my_message")}</h2>
-          <p className="quote">«{card.message}»</p>
-        </section>
-      )}
+      {!landlord && pending && <p className="hint">{t("src_no_money")}</p>}
 
-      {!landlord && card.status === "pending" && <p className="hint">{t("src_no_money")}</p>}
-      {error && <p className="error">{error}</p>}
-
-      {card.can_withdraw && (
-        <button
-          className="link danger"
-          disabled={busy}
-          onClick={async () => {
-            if (!(await confirm(webApp, t("ap_withdraw_confirm")))) return;
-            await run(() => api.withdrawApplication(card.id));
-          }}
-        >
-          {t("ap_withdraw")}
-        </button>
-      )}
-      {landlord && card.can_decline && !card.can_approve && (
-        <button className="link danger" disabled={busy} onClick={() => setDeclining(true)}>
-          {t("ap_decline")}
-        </button>
+      {no && (
+        <>
+          <Divider />
+          <button
+            type="button"
+            className="link danger"
+            disabled={busy}
+            onClick={async () => {
+              if (no === "ap_decline") return setDeclining(true);
+              if (!(await confirm(webApp, t("ap_withdraw_confirm")))) return;
+              await run(() => api.withdrawApplication(card.id));
+            }}
+          >
+            {t(no)}
+          </button>
+        </>
       )}
 
       {declining && (

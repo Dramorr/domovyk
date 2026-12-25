@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 OUTBOX_INTERVAL_SECONDS = 15
 PURGE_INTERVAL_SECONDS = 6 * 60 * 60
 REMIND_INTERVAL_SECONDS = 30 * 60
-SHOWINGS_INTERVAL_SECONDS = 60  # нагадування про показ мають приходити вчасно
+SHOWINGS_INTERVAL_SECONDS = 60  # нагадування про огляд мають приходити вчасно
 
 
 async def send_notifications(services: Services, notifier: Notifier, mini_app_url: str) -> int:
@@ -108,10 +108,10 @@ async def remind_unsigned_contracts(services: Services) -> int:
 
 
 async def showings_tick(services: Services) -> dict[str, int]:
-    """FR-APP-4, 5: нагадування за 2 год, «як пройшов показ», підсумок за 48 год."""
+    """FR-APP-4, 5: нагадування за 2 год, «як пройшов огляд», підсумок за 48 год."""
     stats = await services.applications.showings_tick()
     if any(stats.values()):
-        log.info("Покази: %s", stats)
+        log.info("Огляди: %s", stats)
     return stats
 
 

@@ -143,7 +143,6 @@ class PropertyDetails(PropertyRules):
     balconies: int | None = Field(default=None, ge=0, le=6)
     windows_view: WindowsView | None = None
     repair: Repair | None = None
-    first_rental: bool | None = None
     # інженерія й комуналка
     heating: Heating | None = None
     heating_other: str | None = Field(default=None, max_length=OTHER_MAX)

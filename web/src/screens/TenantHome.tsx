@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, type LeaseSummary } from "../api/client";
 import { t } from "../i18n";
+import { useLive } from "../live";
 import type { WebApp } from "../telegram";
 import { errorText, HomeTown, Screen } from "../ui";
 import { LeaseView, type LeaseNav } from "./LeaseCard";
@@ -36,13 +37,17 @@ export function TenantHome({
   const [items, setItems] = useState<LeaseSummary[] | null>(lastItems);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
+  const load = useCallback((quiet = false) => {
     api
       .leases()
       .then((all) => setItems(all.filter((l) => l.my_role !== "landlord")))
-      .catch((e: unknown) => setError(errorText(e)));
+      .catch((e: unknown) => {
+        if (!quiet) setError(errorText(e));
+      });
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => load(), [load]);
+  // Власник щойно перейшов до договору — головна сама стає орендою.
+  useLive(() => load(true));
   useEffect(() => {
     lastItems = items;
     if (items) onRenting(items.some((l) => isOpenLease(l.status)));
@@ -58,7 +63,7 @@ export function TenantHome({
     <Screen>
       {error && <p className="error">{error}</p>}
       {!items && !error && <div className="skeleton" style={{ height: 200 }} />}
-      {main && <LeaseView key={main.id} id={main.id} webApp={webApp} nav={nav} onGone={load} />}
+      {main && <LeaseView key={main.id} id={main.id} webApp={webApp} nav={nav} onGone={() => load()} />}
       {rest.length > 0 && (
         <>
           <h2 className="section-title">{t("ls_other_title")}</h2>

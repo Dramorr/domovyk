@@ -57,8 +57,9 @@ class PropertyOverview(BaseModel):
     ends_on: date | None = None  # кінець оренди (або домовлена дата розірвання)
     open_applications: int = 0
     answer_until: datetime | None = None  # найближчий строк відповіді на нову заявку
-    next_showing_at: datetime | None = None  # найближчий показ, на який хтось записався
-    showing_proposals: int = 0  # орендарі пропонують свій час показу
+    next_showing_at: datetime | None = None  # найближчий огляд, на який хтось записався
+    showing_proposals: int = 0  # орендарі пропонують свій час огляду
+    deals_waiting: int = 0  # заявки, де в умовах хід власника (ADR 0043)
     life: LifeOut | None = None  # лише для активної оренди й завершення
 
 
@@ -78,4 +79,4 @@ class AttentionOut(BaseModel):
     """
 
     landlord: int  # квартири, де «Зараз» чекає власника
-    tenant: int  # оренди, де «Зараз» чекає орендаря чи співмешканця
+    tenant: int  # оренди й заявки, які чекають орендаря чи співмешканця

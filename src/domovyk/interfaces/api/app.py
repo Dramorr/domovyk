@@ -45,7 +45,7 @@ from domovyk.domain.contracts import EXTERNAL_PDF_MAX_BYTES, SIGNATURE_MAX_BYTES
 from domovyk.domain.leases import MemberRole
 from domovyk.domain.payments import RECEIPT_MAX_BYTES
 from domovyk.interfaces.api.download_links import DownloadLinks
-from domovyk.interfaces.api.feed import FeedOut, UnreadOut, feed_item
+from domovyk.interfaces.api.feed import FeedOut, PulseOut, UnreadOut, feed_item
 from domovyk.interfaces.api.telegram_auth import (
     InitDataError,
     TelegramAuth,
@@ -56,6 +56,7 @@ from domovyk.modules.applications.service import (
     ApplicationCard,
     ApplicationIn,
     ApplicationOut,
+    DealAnswerIn,
     DeclineIn,
     ProposalAnswerIn,
     ShowingAnswerIn,
@@ -756,10 +757,27 @@ def create_app(
         return await svc.applications.withdraw(auth.user.id, application_id)
 
     @app.post("/api/v1/applications/{application_id}/lease", status_code=status.HTTP_201_CREATED)
-    async def lease_from_application(
-        auth: Auth, application_id: uuid.UUID, body: LeaseConditions
-    ) -> LeaseOut:
-        return await svc.applications.create_lease(auth.user.id, application_id, body)
+    async def lease_from_application(auth: Auth, application_id: uuid.UUID) -> LeaseOut:
+        """«До договору»: оренда з умовами, погодженими в заявці (ADR 0043)."""
+        return await svc.applications.create_lease(auth.user.id, application_id)
+
+    @app.put("/api/v1/applications/{application_id}/terms")
+    async def change_application_terms(
+        auth: Auth, application_id: uuid.UUID, body: ProposalIn
+    ) -> ApplicationCard:
+        return await svc.applications.change_terms(auth.user.id, application_id, body)
+
+    @app.post("/api/v1/applications/{application_id}/terms/agree")
+    async def agree_application_terms(
+        auth: Auth, application_id: uuid.UUID, body: ProposalIn
+    ) -> ApplicationCard:
+        return await svc.applications.agree_terms(auth.user.id, application_id, body)
+
+    @app.post("/api/v1/applications/{application_id}/terms/answer")
+    async def answer_application_terms(
+        auth: Auth, application_id: uuid.UUID, body: DealAnswerIn
+    ) -> ApplicationCard:
+        return await svc.applications.answer_terms(auth.user.id, application_id, body)
 
     @app.get("/api/v1/applications/{application_id}/messages")
     async def application_messages(
@@ -785,7 +803,7 @@ def create_app(
         await svc.applications.mark_read(auth.user.id, application_id, body.message_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-    # ------------------------------------------------ покази (FR-APP-4, 5)
+    # ------------------------------------------------ огляди (FR-APP-4, 5)
 
     @app.get("/api/v1/properties/{property_id}/showings")
     async def showings_board(auth: Auth, property_id: uuid.UUID) -> ShowingsBoard:
@@ -878,6 +896,11 @@ def create_app(
     @app.get("/api/v1/notifications/unread")
     async def notification_unread(auth: Auth) -> UnreadOut:
         return UnreadOut(unread=await svc.notifications.unread_count(auth.user.id))
+
+    @app.get("/api/v1/pulse")
+    async def pulse(auth: Auth) -> PulseOut:
+        """Легке питання відкритого екрана «чи є нове» (раз на кілька секунд)."""
+        return PulseOut(version=await svc.notifications.pulse(auth.user.id))
 
     @app.post("/api/v1/notifications/read", status_code=status.HTTP_204_NO_CONTENT)
     async def notifications_read(auth: Auth) -> Response:

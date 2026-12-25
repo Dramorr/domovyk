@@ -38,6 +38,12 @@ class UnreadOut(BaseModel):
     unread: int
 
 
+class PulseOut(BaseModel):
+    """Росте з кожною подією для людини: інше число — екрану пора перечитати дані."""
+
+    version: int
+
+
 def feed_item(entry: FeedEntry, render: Renderer) -> FeedItemOut | None:
     message = render(PendingNotification(entry.id, _NO_USER, entry.type, entry.payload))
     if message is None:

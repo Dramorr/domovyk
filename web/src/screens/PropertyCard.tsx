@@ -1,7 +1,7 @@
 // Об'єкт власника (PRP-CARD, ADR 0036): фото, адреса, ціна й рядки-розділи.
 // Нижніх вкладок немає: кожен розділ — рядок зі станом, «Назад» повертає сюди. Рідкісне — у «⋯».
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
@@ -30,21 +30,22 @@ import {
   Ring, SectionRow,
   StateLine,
 } from "../sections";
+import { useLive } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { IncomingApplications } from "./Applications";
-import { LeaseBody, type LeaseNav } from "./LeaseCard";
+import { LeaseBody, type LeaseNav, onPath } from "./LeaseCard";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
 import { PhotoSheet, PhotoSlider } from "./Photos";
 import { OwnershipSheet } from "./Properties";
 import { listingError } from "./RentTerms";
-import { ShowingsBlock } from "./Showings";
+import { ShowingsRow } from "./Showings";
 
 type Nav = {
   onProfile: () => void;
   /** «Умови оренди» квартири й оголошення (ADR 0027, 0039). */
   onTerms: () => void;
-  /** Заявки й покази. */
+  /** Заявки й огляди. */
   onApplications: () => void;
   onMeters: () => void;
   onHistory: () => void;
@@ -83,6 +84,7 @@ function ListingStatus({ listing, canPublish, busy, onPause, onPublish }: { list
 /** Є нові заявки — рядок каже строк відповіді; скільки їх, написано праворуч. */
 function applicationsLine(ov: PropertyOverview): Line | null {
   if (ov.new_applications > 0 && ov.answer_until) return { text: t("row_app_answer", { date: dayMonth(ov.answer_until) }) };
+  if (ov.deals_waiting) return { text: t("home_st_deals"), tone: "action" };
   if (ov.showing_proposals > 0) return { text: t("row_app_proposal"), tone: "action" };
   if (ov.next_showing_at) return { text: t("row_app_showing", { when: formatDateTime(ov.next_showing_at) }) };
   return ov.open_applications ? { text: tn("apps_open", ov.open_applications) } : null;
@@ -116,20 +118,37 @@ export function PropertyCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(() => {
-    const fail = (e: unknown) => setError(errorText(e));
-    api.property(id).then(setProp).catch(fail);
-    api
-      .propertyOverview(id)
-      .then(async (o) => {
+  const run = useRef(0);
+  const reload = useCallback(
+    (quiet = false) => {
+      const mine = ++run.current;
+      // Відповідь попереднього запиту, що спізнилась, старіша за побачене — її відкидаємо.
+      const fresh =
+        <T,>(set: (x: T) => void) =>
+        (x: T) => {
+          if (mine === run.current) set(x);
+        };
+      const fail = (e: unknown) => {
+        if (!quiet) setError(errorText(e));
+      };
+      api.property(id).then(fresh(setProp)).catch(fail);
+      api
+        .propertyOverview(id)
         // Оренду — разом з етапом: інакше на мить видно рядки іншого етапу.
-        setLease(o.lease_id ? await api.lease(o.lease_id) : null);
-        setOv(o);
-      })
-      .catch(fail);
-    api.listing(id).then(setMarket).catch(fail);
-    api.rentOffer(id).then(setOffer).catch(fail);
-  }, [id]);
+        .then(async (o) => ({ o, l: o.lease_id ? await api.lease(o.lease_id) : null }))
+        .then(
+          fresh(({ o, l }) => {
+            setLease(l);
+            setOv(o);
+          }),
+        )
+        .catch(fail);
+      api.listing(id).then(fresh(setMarket)).catch(fail);
+      api.rentOffer(id).then(fresh(setOffer)).catch(fail);
+    },
+    [id],
+  );
+  useLive(() => reload(true));
 
   useEffect(() => {
     reload();
@@ -160,7 +179,8 @@ export function PropertyCard({
   const { stage, life } = ov;
   const verified = prop.ownership_status === "verified";
   const live = stage === "rented" || stage === "ending";
-  const signing = stage === "signing";
+  // Оформлюємо або чекаємо заїзду — на сторінці шлях оренди.
+  const path = !!lease && (stage === "signing" || (live && onPath(lease)));
   const free = !ov.lease_id;
   const missing = prop.completeness ? prop.completeness.total - prop.completeness.answered : 0;
   const filled = prop.completeness?.percent ?? 100;
@@ -333,7 +353,7 @@ export function PropertyCard({
         ),
       }}
     >
-      <h1 className="page-title">
+      <h1 className="page-title address">
         {formatAddress(prop)}
         {verified && (
           <>
@@ -356,7 +376,7 @@ export function PropertyCard({
         </p>
       )}
       {/* Оформлюємо — ціна на аркуші договору. */}
-      {!(signing && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
+      {!(path && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
       {free && market && !listing?.on_hold && (
         <ListingStatus
           listing={listing}
@@ -368,17 +388,18 @@ export function PropertyCard({
       )}
       {error && <p className="error">{error}</p>}
 
-      {signing && lease ? (
+      {path && lease ? (
         <LeaseBody
           key={lease.id}
           l={lease}
-          onChange={reload}
+          onChange={() => reload()}
           section="main"
           webApp={webApp}
-          onGone={reload}
+          onGone={() => reload()}
           onEdit={leaseNav.onEdit}
           onInvite={(i: Invite) => leaseNav.onInvite(lease.id, i)}
           onPropose={leaseNav.onPropose}
+          onApplication={leaseNav.onApplication}
         >
           {rows}
         </LeaseBody>
@@ -387,7 +408,7 @@ export function PropertyCard({
       )}
 
       {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}
-      {ownership && <OwnershipSheet id={id} onChange={reload} onClose={() => setOwnership(false)} />}
+      {ownership && <OwnershipSheet id={id} onChange={() => reload()} onClose={() => setOwnership(false)} />}
       {person && <TenantSheet leaseId={leaseId} onClose={() => setPerson(false)} />}
       {menu && (
         <Sheet label={t("prp_more")} onClose={() => setMenu(false)}>
@@ -459,7 +480,7 @@ function TenantSheet({ leaseId, onClose }: { leaseId: string; onClose: () => voi
   );
 }
 
-/** Розділ об'єкта окремим екраном: «Заявки й покази» або «Минулі оренди». */
+/** Розділ об'єкта окремим екраном: «Заявки й огляди» або «Минулі оренди». */
 export function PropertySectionScreen({
   id,
   section,
@@ -493,7 +514,9 @@ export function PropertySectionScreen({
       {error && <p className="error">{error}</p>}
       {section === "applications" ? (
         <>
-          <ShowingsBlock propertyId={id} webApp={webApp} onApplication={onApplication} onChange={() => setVersion((v) => v + 1)} />
+          <Rows>
+            <ShowingsRow propertyId={id} webApp={webApp} onApplication={onApplication} onChange={() => setVersion((v) => v + 1)} />
+          </Rows>
           <h2 className="section-title">{t("ap_incoming_title")}</h2>
           <IncomingApplications propertyId={id} version={version} onOpen={onApplication} />
         </>

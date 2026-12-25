@@ -1,4 +1,4 @@
-// Календар показів (ADR 0040, 0041): п'ять тижнів сіткою й години дня. Дні й години — завжди за Києвом,
+// Календар оглядів (ADR 0040, 0041): п'ять тижнів сіткою й години дня. Дні й години — завжди за Києвом,
 // тому працюємо з рядками «2026-12-25» і «18:00», а не з часом пристрою.
 
 import { useState } from "react";
@@ -45,7 +45,7 @@ export function formatSlot(startsAt: string): string {
   return `${dayText(dayOf(startsAt))}, ${hourOf(startsAt)}`;
 }
 
-/** Чи можна ще призначити показ на цей день і годину. */
+/** Чи можна ще призначити огляд на цей день і годину. */
 export function canPick(rules: CalendarHours, day: string, hour: string): boolean {
   const soonest = new Date(Date.now() + rules.lead_minutes * 60_000);
   const latest = new Date(Date.now() + rules.horizon_days * 86_400_000);

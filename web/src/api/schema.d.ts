@@ -132,7 +132,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Lease From Application */
+        /**
+         * Lease From Application
+         * @description «До договору»: оренда з умовами, погодженими в заявці (ADR 0043).
+         */
         post: operations["lease_from_application_api_v1_applications__application_id__lease_post"];
         delete?: never;
         options?: never;
@@ -272,6 +275,57 @@ export interface paths {
         put?: never;
         /** Cancel Showing */
         post: operations["cancel_showing_api_v1_applications__application_id__showing_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Application Terms */
+        put: operations["change_application_terms_api_v1_applications__application_id__terms_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/terms/agree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agree Application Terms */
+        post: operations["agree_application_terms_api_v1_applications__application_id__terms_agree_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/terms/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Application Terms */
+        post: operations["answer_application_terms_api_v1_applications__application_id__terms_answer_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1994,6 +2048,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pulse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse
+         * @description Легке питання відкритого екрана «чи є нове» (раз на кілька секунд).
+         */
+        get: operations["pulse_api_v1_pulse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/readings/{reading_id}": {
         parameters: {
             query?: never;
@@ -2321,6 +2395,11 @@ export interface components {
             can_create_lease: boolean;
             /** Can Decline */
             can_decline: boolean;
+            /**
+             * Can View
+             * @default false
+             */
+            can_view: boolean;
             /** Can Withdraw */
             can_withdraw: boolean;
             contacts: components["schemas"]["ContactsOut"] | null;
@@ -2329,6 +2408,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            deal?: components["schemas"]["DealOut"] | null;
+            deal_turn?: components["schemas"]["DealTurn"] | null;
             /** Decided At */
             decided_at: string | null;
             decline_reason: components["schemas"]["DeclineReason"] | null;
@@ -2377,6 +2458,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            deal_turn?: components["schemas"]["DealTurn"] | null;
             /** Decided At */
             decided_at: string | null;
             decline_reason: components["schemas"]["DeclineReason"] | null;
@@ -2765,7 +2847,7 @@ export interface components {
         ContractStatus: "draft" | "sent" | "partially_signed" | "signed" | "void";
         /**
          * DayIn
-         * @description Години дня за Києвом: від першого до останнього початку показу. Без годин — день закрито.
+         * @description Години дня за Києвом: від першого до останнього початку огляду. Без годин — день закрито.
          */
         DayIn: {
             /**
@@ -2778,6 +2860,61 @@ export interface components {
             /** Last */
             last?: string | null;
         };
+        /**
+         * DealAnswerIn
+         * @description Відповідь власника на зміни умов: саме на ті, які він бачив.
+         */
+        DealAnswerIn: {
+            /** Accept */
+            accept: boolean;
+            /**
+             * Proposed At
+             * Format: date-time
+             */
+            proposed_at: string;
+        };
+        /**
+         * DealOut
+         * @description Умови, які сторони погоджують, і зміни, які пропонує орендар.
+         */
+        DealOut: {
+            now: components["schemas"]["DealTermsOut"];
+            pay?: components["schemas"]["PayDisplay"] | null;
+            proposal?: components["schemas"]["DealTermsOut"] | null;
+            /** Proposed At */
+            proposed_at?: string | null;
+        };
+        /**
+         * DealTermsOut
+         * @description Умови майбутньої оренди в заявці (ADR 0043).
+         */
+        DealTermsOut: {
+            /** Deposit Amount */
+            deposit_amount: number | null;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Months */
+            months: number;
+            /** Rent Amount */
+            rent_amount: number;
+            /** Rent Due Day */
+            rent_due_day: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            terms: components["schemas"]["LeaseTerms"];
+        };
+        /**
+         * DealTurn
+         * @description Чий зараз хід в умовах (ADR 0043).
+         * @enum {string}
+         */
+        DealTurn: "setup" | "tenant" | "landlord" | "agreed";
         /** DecisionIn */
         DecisionIn: {
             /** Accept */
@@ -3056,6 +3193,8 @@ export interface components {
             agreement: components["schemas"]["Agreement"];
             /** Apartment */
             apartment: string | null;
+            /** Application Id */
+            application_id?: string | null;
             /** Can Edit */
             can_edit: boolean;
             /** Can Invite Co Tenant */
@@ -3268,7 +3407,7 @@ export interface components {
         };
         /**
          * ListingBrief
-         * @description Оголошення в заявці — без точної адреси, доки заявку не схвалено (FR-LST-4).
+         * @description Оголошення в заявці — без квартири й поверху, доки заявку не схвалено (FR-LST-4).
          */
         ListingBrief: {
             /** Area */
@@ -3277,6 +3416,8 @@ export interface components {
             cover_photo_id: string | null;
             /** District */
             district: string | null;
+            /** House Number */
+            house_number: string;
             /**
              * Listing Id
              * Format: uuid
@@ -3715,7 +3856,7 @@ export interface components {
          * @description Що показати в картці «Зараз». Текст — у локалізації інтерфейсу.
          * @enum {string}
          */
-        NowCode: "verify_ownership" | "ownership_pending" | "ownership_rejected" | "fill_profile" | "publish_listing" | "new_applications" | "listing_paused" | "listing_blocked" | "wait_applications" | "invite_tenant" | "review_proposal" | "agree_terms" | "wait_tenant_terms" | "tenant_agree" | "wait_landlord_terms" | "contract_names" | "contract_generate" | "sign_contract" | "confirm_external" | "wait_signatures" | "wait_contract" | "confirm_payment" | "rent_overdue" | "pay_rent" | "all_good" | "move_out";
+        NowCode: "verify_ownership" | "ownership_pending" | "ownership_rejected" | "fill_profile" | "publish_listing" | "new_applications" | "deals_waiting" | "listing_paused" | "listing_blocked" | "wait_applications" | "invite_tenant" | "review_proposal" | "agree_terms" | "wait_tenant_terms" | "tenant_agree" | "wait_landlord_terms" | "contract_names" | "contract_generate" | "sign_contract" | "confirm_external" | "wait_signatures" | "wait_contract" | "confirm_payment" | "rent_overdue" | "pay_rent" | "all_good" | "move_out";
         /**
          * NowOut
          * @description Одна наступна дія: код (текст — у локалізації), тон і куди веде кнопка.
@@ -4094,8 +4235,6 @@ export interface components {
             comfort?: components["schemas"]["Comfort"][] | null;
             /** Description */
             description?: string | null;
-            /** First Rental */
-            first_rental?: boolean | null;
             furnishing?: components["schemas"]["Furnishing"] | null;
             heating?: components["schemas"]["Heating"] | null;
             /** Heating Other */
@@ -4146,8 +4285,6 @@ export interface components {
             comfort?: components["schemas"]["Comfort"][] | null;
             /** Description */
             description?: string | null;
-            /** First Rental */
-            first_rental?: boolean | null;
             furnishing?: components["schemas"]["Furnishing"] | null;
             heating?: components["schemas"]["Heating"] | null;
             /** Heating Other */
@@ -4239,6 +4376,11 @@ export interface components {
             chat_unread: number;
             /** Cover Photo Id */
             cover_photo_id?: string | null;
+            /**
+             * Deals Waiting
+             * @default 0
+             */
+            deals_waiting: number;
             /** Ends On */
             ends_on?: string | null;
             /** Has History */
@@ -4329,6 +4471,14 @@ export interface components {
             name: string;
             /** Payment Url */
             payment_url: string | null;
+        };
+        /**
+         * PulseOut
+         * @description Росте з кожною подією для людини: інше число — екрану пора перечитати дані.
+         */
+        PulseOut: {
+            /** Version */
+            version: number;
         };
         /** QueueItem */
         QueueItem: {
@@ -4533,11 +4683,6 @@ export interface components {
             completeness_min: number;
             /** District Ids */
             district_ids?: number[];
-            /**
-             * Floor Not First
-             * @default false
-             */
-            floor_not_first: boolean;
             /** Kinds */
             kinds?: components["schemas"]["PropertyKind"][];
             /**
@@ -4585,11 +4730,6 @@ export interface components {
             completeness_min: number;
             /** District Ids */
             district_ids?: number[];
-            /**
-             * Floor Not First
-             * @default false
-             */
-            floor_not_first: boolean;
             /** Kinds */
             kinds?: components["schemas"]["PropertyKind"][];
             /**
@@ -4674,14 +4814,14 @@ export interface components {
         ShowingAnswer: "done" | "no_show" | "moved";
         /**
          * ShowingAnswerIn
-         * @description Як пройшов показ (FR-APP-5).
+         * @description Як пройшов огляд (FR-APP-5).
          */
         ShowingAnswerIn: {
             answer: components["schemas"]["ShowingAnswer"];
         };
         /**
          * ShowingCalendar
-         * @description Календар показів очима орендаря.
+         * @description Календар оглядів очима орендаря.
          */
         ShowingCalendar: {
             /** Horizon Days */
@@ -4695,7 +4835,7 @@ export interface components {
         };
         /**
          * ShowingIn
-         * @description Записатись на слот показу (FR-APP-4).
+         * @description Записатись на слот огляду (FR-APP-4).
          */
         ShowingIn: {
             /**
@@ -4706,7 +4846,7 @@ export interface components {
         };
         /**
          * ShowingOut
-         * @description Запис на показ у заявці.
+         * @description Запис на огляд у заявці.
          */
         ShowingOut: {
             /** Can Answer */
@@ -4725,7 +4865,7 @@ export interface components {
         };
         /**
          * ShowingsBoard
-         * @description Календар показів власника: відкриті години, записані й пропозиції.
+         * @description Календар оглядів власника: відкриті години, записані й пропозиції.
          */
         ShowingsBoard: {
             /** Can Add */
@@ -4860,7 +5000,7 @@ export interface components {
         };
         /**
          * SlotIn
-         * @description Година показу за Києвом, яку пропонує орендар (FR-APP-4).
+         * @description Година огляду за Києвом, яку пропонує орендар (FR-APP-4).
          */
         SlotIn: {
             /**
@@ -5163,7 +5303,7 @@ export interface components {
         WindowsView: "yard" | "street" | "both";
         /**
          * ProposalOut
-         * @description Орендар пропонує свій час показу.
+         * @description Орендар пропонує свій час огляду.
          */
         domovyk__modules__applications__schemas__ProposalOut: {
             /**
@@ -5465,11 +5605,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LeaseConditions"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             201: {
@@ -5829,6 +5965,117 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_application_terms_api_v1_applications__application_id__terms_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agree_application_terms_api_v1_applications__application_id__terms_agree_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_application_terms_api_v1_applications__application_id__terms_answer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DealAnswerIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -9903,6 +10150,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShowingsBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_api_v1_pulse_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PulseOut"];
                 };
             };
             /** @description Validation Error */

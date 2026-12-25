@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, Identity, Text, func, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from domovyk.core.db import Base
@@ -38,8 +39,14 @@ class ApplicationRow(Base):
     )
     showing_tenant_answer: Mapped[str | None] = mapped_column(Text)
     showing_landlord_answer: Mapped[str | None] = mapped_column(Text)
-    # Орендар пропонує свій час показу; власник приймає або відхиляє.
+    # Орендар пропонує свій час огляду; власник приймає або відхиляє.
     proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Умови майбутньої оренди (ADR 0043); None — чинні умови квартири (rent_offers).
+    deal: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    tenant_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Зміни, які пропонує орендар; чинні умови тим часом лишаються в deal.
+    deal_proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    deal_proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     contacts_revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Власник відкрив картку заявки; None — «не переглянуто».
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

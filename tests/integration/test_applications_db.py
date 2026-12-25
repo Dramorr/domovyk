@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 
 import pytest
@@ -11,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from domovyk.container import Services
 from domovyk.domain.applications import ApplicationStatus, DeclineReason
-from domovyk.domain.leases import PayMethod
-from domovyk.modules.applications.schemas import ApplicationIn
-from domovyk.modules.leases.schemas import LeaseConditions, PayDetailsIn
+from domovyk.domain.leases import LeaseStatus, PayMethod
+from domovyk.modules.applications.schemas import ApplicationIn, DealAnswerIn
+from domovyk.modules.leases.schemas import PayDetailsIn, ProposalIn, RentOfferIn
 from domovyk.modules.listings.schemas import ListingIn
 from tests.integration.test_leases_db import OWNER, ROOMMATE, TENANT, _setup
 from tests.unit.test_property_profile import FULL
@@ -21,11 +22,37 @@ from tests.unit.test_property_profile import FULL
 pytestmark = pytest.mark.integration
 
 
+async def _deal(engine: AsyncEngine, app_id: uuid.UUID) -> tuple[int, bool]:
+    """Що лежить у базі: чинна ціна, пропозиція (саме SQL NULL, а не 'null') і чи є згода."""
+    async with engine.connect() as conn:
+        rent, waiting, agreed = (
+            await conn.execute(
+                text(
+                    "SELECT (deal->>'rent_amount')::int, deal_proposal IS NOT NULL,"
+                    " tenant_agreed_at IS NOT NULL FROM applications WHERE id = :i"
+                ),
+                {"i": app_id},
+            )
+        ).one()
+    assert not waiting
+    return rent, agreed
+
+
 async def test_application_to_lease_db(services: Services, engine: AsyncEngine) -> None:
     s = services
     data = await _setup(s, engine)
     pid = data.property_id
     await s.properties.update_profile(OWNER, pid, FULL)
+    await s.leases.save_rent_offer(
+        OWNER,
+        pid,
+        RentOfferIn(
+            rent_amount=15000,
+            available_from=date(2026, 12, 1),
+            pay_method=PayMethod.CARD,
+            pay_details=PayDetailsIn(card="4111111111111111", recipient_name="Тарас Шевченко"),
+        ),
+    )
     await s.listings.save(OWNER, pid, ListingIn(price_amount=15000))
     state = await s.listings.publish(OWNER, pid)
     assert state.listing is not None
@@ -52,18 +79,23 @@ async def test_application_to_lease_db(services: Services, engine: AsyncEngine) 
     page = await s.applications.messages(OWNER, chosen.id)
     assert page.messages[-1].body == "Коли можна подивитись?"
 
-    lease = await s.applications.create_lease(
-        OWNER,
-        chosen.id,
-        LeaseConditions(
-            start_date=date(2026, 12, 1),
-            months=11,
-            rent_amount=15000,
-            rent_due_day=1,
-            pay_method=PayMethod.CARD,
-            pay_details=PayDetailsIn(card="4111111111111111", recipient_name="Тарас Шевченко"),
-        ),
-    )
+    # Умови погоджують у заявці (ADR 0043): відхилена пропозиція зникає, прийнята — стає чинною.
+    pulse = await s.notifications.pulse(OWNER)
+    assert approved.deal is not None
+    asked = ProposalIn.model_validate(approved.deal.now.model_dump() | {"rent_amount": 14000})
+    for accept, rent in ((False, 15000), (True, 14000)):
+        card = await s.applications.change_terms(TENANT, chosen.id, asked)
+        assert card.deal is not None and card.deal.proposed_at is not None
+        card = await s.applications.answer_terms(
+            OWNER, chosen.id, DealAnswerIn(proposed_at=card.deal.proposed_at, accept=accept)
+        )
+        assert card.deal is not None and card.deal.proposal is None
+        assert card.deal.now.rent_amount == rent
+        assert await _deal(engine, chosen.id) == (rent, accept)
+    assert await s.notifications.pulse(OWNER) > pulse
+
+    lease = await s.applications.create_lease(OWNER, chosen.id)
+    assert lease.status is LeaseStatus.AWAITING_SIGNATURES and lease.rent_amount == 14000
     async with engine.connect() as conn:
         origin, app_ref = (
             await conn.execute(

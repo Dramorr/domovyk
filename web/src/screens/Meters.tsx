@@ -17,6 +17,7 @@ import {
 import { t, type TextKey } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
+import { useLiveData } from "../live";
 import { Field, errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
 import { OneOf } from "../choice";
 import { leaseAddress } from "./Leases";
@@ -536,17 +537,13 @@ export function MetersScreen({
   webApp: WebApp;
   onBack: () => void;
 }) {
-  const [o, setO] = useState<MetersOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data: o, error, set: setO, reload: load } = useLiveData<MetersOverview>(
+    useCallback(() => (leaseId ? api.leaseMeters(leaseId) : api.propertyMeters(propertyId ?? "")), [leaseId, propertyId]),
+  );
   const [place, setPlace] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState<Meter | null>(null);
   const [editing, setEditing] = useState<Meter | "new" | null>(null);
 
-  const load = useCallback(() => {
-    const req = leaseId ? api.leaseMeters(leaseId) : api.propertyMeters(propertyId ?? "");
-    req.then(setO).catch((e: unknown) => setError(errorText(e)));
-  }, [leaseId, propertyId]);
-  useEffect(load, [load]);
   // Адреса під назвою, як у решті розділів; не завантажилась — екран працює й без неї.
   useEffect(() => {
     if (leaseId) api.lease(leaseId).then((l) => setPlace(leaseAddress(l))).catch(() => undefined);

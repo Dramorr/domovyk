@@ -1,7 +1,7 @@
 // Рядки-розділи й смуга (ADR 0036): з них складаються головна, об'єкт і оренда.
 // Рядок каже стан розділу; кружок — є нове або розділ щойно з'явився; смуга — лише там, де є строк.
 
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 
 import type { Charge, NowOut, Property, PropertyOverview } from "./api/client";
 import { t, tn } from "./i18n";
@@ -15,7 +15,7 @@ export type Line = { text: string; tone?: Tone };
 
 /**
  * Розділ одним рядком: іконка й назва. Підпис (`line`) — лише коли треба діяти, щось не так
- * або є подія (строк, показ, пошук); «усе гаразд» і пояснення не пишемо. `mark`: число — скільки нового, true — просто крапка.
+ * або є подія (строк, огляд, пошук); «усе гаразд» і пояснення не пишемо. `mark`: число — скільки нового, true — просто крапка.
  */
 export function SectionRow({
   icon,
@@ -52,6 +52,26 @@ export function SectionRow({
         <Icon name="chevron" size={18} />
       </span>
     </button>
+  );
+}
+
+/** Розділ, що розгортається на місці: той самий рядок, стрілка вниз. */
+export function FoldRow({ icon, label, line, startOpen = false, children }: { icon: IconName; label: string; line?: Line | null; startOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <div className={`sec-fold${open ? " open" : ""}`}>
+      <button type="button" className="sec-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={icon} size={22} />
+        <span className="sec-body">
+          <span className="sec-label">{label}</span>
+          {line && <span className={`sec-line tone-${line.tone ?? "quiet"}`}>{line.text}</span>}
+        </span>
+        <span className="sec-chevron">
+          <Icon name="chevron" size={18} />
+        </span>
+      </button>
+      {open && <div className="sec-fold-body">{children}</div>}
+    </div>
   );
 }
 
@@ -192,6 +212,8 @@ export function propertyLine(ov: PropertyOverview): Line {
   switch (code) {
     case "new_applications":
       return { text: tn("apps_new", ov.new_applications), tone: "action" };
+    case "deals_waiting":
+      return { text: t("home_st_deals"), tone: "action" };
     case "confirm_payment":
       return { text: t("home_st_confirm_payment"), tone: "action" };
     case "rent_overdue":

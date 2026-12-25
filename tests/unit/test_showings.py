@@ -1,4 +1,4 @@
-"""Покази (M6, частина 5): FR-APP-4, FR-APP-5. Лише вигадані дані."""
+"""Огляди (M6, частина 5): FR-APP-4, FR-APP-5. Лише вигадані дані."""
 
 from __future__ import annotations
 
@@ -315,7 +315,7 @@ async def test_reminder_check_and_result(env: tuple[Services, FakeDb], clock: Fi
     reminder = next(n for n in db.prop.notifications if n.payload["event"] == "showing_reminder")
     assert reminder.payload["address"] == "вул. Тестова, 7"
 
-    with pytest.raises(Conflict):  # показ ще не почався
+    with pytest.raises(Conflict):  # огляд ще не почався
         await s.applications.answer_showing(TENANT, app, ShowingAnswerIn(answer=ShowingAnswer.DONE))
 
     clock.advance(timedelta(hours=3))  # 1,5 год від початку — питати рано
@@ -333,9 +333,9 @@ async def test_reminder_check_and_result(env: tuple[Services, FakeDb], clock: Fi
     done = await s.applications.answer_showing(
         OWNER, app, ShowingAnswerIn(answer=ShowingAnswer.DONE)
     )
-    assert done.status is ApplicationStatus.SHOWING_DONE and done.can_create_lease
+    assert done.status is ApplicationStatus.SHOWING_DONE and not done.can_create_lease
     assert done.showing is not None and done.showing.my_answer is ShowingAnswer.DONE
-    # Після показу заявка відкрита: другий відгук на те саме оголошення не створиться.
+    # Після огляду заявка відкрита: другий відгук на те саме оголошення не створиться.
     with pytest.raises(Conflict):
         await s.applications.apply(TENANT, done.listing.listing_id, HI)
 
@@ -345,7 +345,7 @@ async def test_moved_returns_to_choosing(env: tuple[Services, FakeDb], clock: Fi
     prop_id, (app,) = await _approved(s, db)
     slot = await _slot(s, prop_id)
     await s.applications.book(TENANT, app, ShowingIn(slot_id=slot))
-    clock.advance(timedelta(hours=23, minutes=5))  # показ іде
+    clock.advance(timedelta(hours=23, minutes=5))  # огляд іде
     card = await s.applications.answer_showing(
         OWNER, app, ShowingAnswerIn(answer=ShowingAnswer.MOVED)
     )

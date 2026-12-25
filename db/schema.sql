@@ -380,14 +380,14 @@ CREATE INDEX idx_slots_listing_time ON showing_slots(listing_id, starts_at);
 CREATE UNIQUE INDEX uq_open_slot_time ON showing_slots(listing_id, starts_at)
     WHERE status = 'open';
 
--- Покази квартири: одна година на одного чи для кількох одразу. Немає рядка — на одного.
+-- Огляди квартири: одна година на одного чи для кількох одразу. Немає рядка — на одного.
 CREATE TABLE showing_settings (
     property_id     uuid PRIMARY KEY REFERENCES properties(id) ON DELETE CASCADE,
     group_showings  boolean NOT NULL DEFAULT false,
     updated_at      timestamptz NOT NULL DEFAULT now()
 );
 
--- Заявка (FR-APP-1..7, M6.4–6.5). slot_id — запис на показ, відповіді сторін — після нього.
+-- Заявка (FR-APP-1..7, M6.4–6.5). slot_id — запис на огляд, відповіді сторін — після нього.
 CREATE TABLE applications (
     id                      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     listing_id              uuid NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
@@ -400,7 +400,11 @@ CREATE TABLE applications (
     slot_id                 uuid REFERENCES showing_slots(id) ON DELETE SET NULL,
     showing_tenant_answer   text CHECK (showing_tenant_answer IN ('done', 'no_show', 'moved')),
     showing_landlord_answer text CHECK (showing_landlord_answer IN ('done', 'no_show', 'moved')),
-    proposed_at             timestamptz,            -- час показу, який пропонує орендар
+    proposed_at             timestamptz,            -- час огляду, який пропонує орендар
+    deal                    jsonb,                  -- умови майбутньої оренди (ADR 0043); NULL — умови квартири (rent_offers)
+    tenant_agreed_at        timestamptz,            -- орендар погодив саме ці умови
+    deal_proposal           jsonb,                  -- зміни, які пропонує орендар; deal тим часом чинний
+    deal_proposed_at        timestamptz,
     contacts_revealed_at    timestamptz,
     viewed_at               timestamptz,            -- власник відкрив картку; NULL — «не переглянуто»
     decided_at              timestamptz,
@@ -410,7 +414,12 @@ CREATE TABLE applications (
     CONSTRAINT applications_slot_status
         CHECK (slot_id IS NULL OR status NOT IN ('pending', 'approved')),
     CONSTRAINT applications_proposal_status
-        CHECK (proposed_at IS NULL OR status IN ('approved', 'showing_scheduled', 'showing_done'))
+        CHECK (proposed_at IS NULL
+               OR status IN ('approved', 'showing_scheduled', 'showing_done', 'lease_created')),
+    CONSTRAINT applications_deal_agreed
+        CHECK (tenant_agreed_at IS NULL OR (deal IS NOT NULL AND deal_proposal IS NULL)),
+    CONSTRAINT applications_deal_proposal
+        CHECK ((deal_proposal IS NULL) = (deal_proposed_at IS NULL))
 );
 CREATE UNIQUE INDEX uq_one_open_application
     ON applications(listing_id, tenant_user_id)
@@ -936,6 +945,8 @@ CREATE TABLE notifications (
     last_error  text,
     created_at  timestamptz NOT NULL DEFAULT now()
 );
+-- «Пульс» відкритого екрана (FR-NTF-5): номер останнього сповіщення людини.
+CREATE INDEX idx_notifications_user ON notifications(user_id, id);
 CREATE INDEX idx_notifications_pending ON notifications(send_after) WHERE sent_at IS NULL;
 -- Стрічка в Mini App (дзвіночок): доставлені сповіщення людини, найновіші першими.
 CREATE INDEX idx_notifications_feed ON notifications(user_id, sent_at DESC) WHERE sent_at IS NOT NULL;

@@ -79,7 +79,6 @@ export const PROFILE_SECTIONS: SectionSpec[] = [
       { key: "area_kitchen", kind: "decimal", min: 1, max: 200, group: "areas", unit: "pf_unit_m2" },
       { key: "balconies", kind: "int", min: 0, max: 6 },
       { key: "windows_view", kind: "choice", options: ["yard", "street", "both"] },
-      { key: "first_rental", kind: "bool" },
     ],
   },
   {

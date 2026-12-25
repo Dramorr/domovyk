@@ -68,6 +68,17 @@ def test_property_now(facts: PropertyFacts, code: NowCode, target: Target) -> No
     assert (now.code, now.target) == (code, target)
 
 
+def test_deals_wait_for_owner() -> None:
+    """Хід власника в умовах заявки — дія, навіть коли нових заявок немає (ADR 0043)."""
+    now = property_now(PropertyFacts(O.VERIFIED, True, S.ACTIVE, 0, deals_waiting=1))
+    assert (now.code, now.tone, now.target, now.count) == (
+        NowCode.DEALS_WAITING,
+        Tone.ACTION,
+        Target.APPLICATIONS,
+        1,
+    )
+
+
 def test_new_applications_carry_count() -> None:
     assert property_now(_p(listing=S.ACTIVE, apps=3)).count == 3
 

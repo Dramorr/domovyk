@@ -556,11 +556,12 @@ export function errorText(e: unknown): string {
 }
 
 /** Адреса об'єкта для показу власнику (повна: вона його). */
-// Тип вулиці скорочуємо й ставимо попереду, як прийнято в адресах:
-// «Болгарська вулиця» → «вул. Болгарська». Те саме робить бекенд (domain/properties.display_street).
+// Тип вулиці скорочуємо й ставимо попереду; саме «вул.» не пишемо — так адреса вміщається в рядок:
+// «Болгарська вулиця» → «Болгарська», «Свободи проспект» → «просп. Свободи».
+// У боті й договорі тип лишається (domain/properties.display_street).
 const STREET_TYPES: [string, string][] = [
-  ["вулиця", "вул."],
-  ["вул", "вул."],
+  ["вулиця", ""],
+  ["вул", ""],
   ["проспект", "просп."],
   ["просп", "просп."],
   ["провулок", "пров."],
@@ -581,7 +582,7 @@ export function shortStreet(street: string): string {
     const re = new RegExp(`(^|[\\s,])${word}\\.?(?=[\\s,]|$)`, "i");
     if (!re.test(value)) continue;
     const name = value.replace(re, "$1").replace(/\s+/g, " ").replace(/^[\s,.]+|[\s,.]+$/g, "");
-    return name ? `${short} ${name}` : value;
+    return name ? `${short} ${name}`.trim() : value;
   }
   return value;
 }

@@ -1,11 +1,12 @@
 // Головна власника (PRP-LIST, ADR 0036): об'єкти рядками — фото, адреса, ціна й один рядок стану.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, type Property, type PropertyOverview } from "../api/client";
 import { Facade } from "../facade";
 import { t } from "../i18n";
 import { Icon } from "../icons";
+import { useLive } from "../live";
 import { propertyLine } from "../sections";
 import { errorText, formatAddress, HomeTown, PathSteps, Screen } from "../ui";
 import { rentText } from "./Leases";
@@ -51,25 +52,30 @@ export function PropertyList({ onOpen, onNew }: { onOpen: (id: string) => void; 
   const [states, setStates] = useState<Record<string, PropertyOverview>>({});
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let alive = true;
+  const run = useRef(0);
+  const load = useCallback((quiet: boolean) => {
+    const mine = ++run.current;
+    const fail = (e: unknown) => {
+      if (!quiet && mine === run.current) setError(errorText(e));
+    };
     api
       .properties()
       .then((all) => {
-        if (!alive) return;
+        if (mine !== run.current) return;
         setItems(all);
         for (const p of all) {
           api
             .propertyOverview(p.id)
-            .then((ov) => alive && setStates((x) => ({ ...x, [p.id]: ov })))
-            .catch((e: unknown) => alive && setError(errorText(e)));
+            .then((ov) => {
+              if (mine === run.current) setStates((x) => ({ ...x, [p.id]: ov }));
+            })
+            .catch(fail);
         }
       })
-      .catch((e: unknown) => alive && setError(errorText(e)));
-    return () => {
-      alive = false;
-    };
+      .catch(fail);
   }, []);
+  useEffect(() => load(false), [load]);
+  useLive(() => load(true));
 
   return (
     <Screen>

@@ -349,7 +349,6 @@ class SearchService:
             price_min=data.price_min,
             price_max=data.price_max,
             area_min=float(data.area_min) if data.area_min is not None else None,
-            floor_not_first=data.floor_not_first,
             pets=data.pets,
             children=data.children,
             registration=data.registration,

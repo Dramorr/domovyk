@@ -563,6 +563,9 @@ class FakeNotificationsRepository:
         )
         return True
 
+    async def last_id(self, user_id: uuid.UUID) -> int:
+        return max((n.id for n in self.db.notifications if n.user_id == user_id), default=0)
+
     async def count_since(self, user_id: uuid.UUID, type_: str, since: datetime) -> int:
         return sum(
             1

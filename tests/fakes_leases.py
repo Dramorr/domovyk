@@ -68,6 +68,7 @@ class FakeLeasesRepository:
             terms=dict(data.terms),
             terms_accepted_at=None,
             created_at=_T0,
+            application_id=data.application_id,
         )
         self.db.leases[rec.id] = rec
         self.db.members[rec.id] = []

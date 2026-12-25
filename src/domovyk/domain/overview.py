@@ -55,6 +55,7 @@ class NowCode(StrEnum):
     PUBLISH_LISTING = "publish_listing"
     # Здаю
     NEW_APPLICATIONS = "new_applications"
+    DEALS_WAITING = "deals_waiting"  # відповісти на зміни умов або перейти до договору
     LISTING_PAUSED = "listing_paused"
     LISTING_BLOCKED = "listing_blocked"
     WAIT_APPLICATIONS = "wait_applications"
@@ -116,6 +117,7 @@ class PropertyFacts:
     publishable: bool  # анкета заповнена достатньо для оголошення
     listing: ListingStatus | None
     new_applications: int
+    deals_waiting: int = 0  # заявки, де в умовах хід власника
 
 
 def property_now(f: PropertyFacts) -> Now:
@@ -128,6 +130,8 @@ def property_now(f: PropertyFacts) -> Now:
         return Now(NowCode.LISTING_BLOCKED, Tone.WAIT)
     if f.new_applications > 0:
         return Now(NowCode.NEW_APPLICATIONS, Tone.ACTION, Target.APPLICATIONS, f.new_applications)
+    if f.deals_waiting > 0:
+        return Now(NowCode.DEALS_WAITING, Tone.ACTION, Target.APPLICATIONS, f.deals_waiting)
     if f.listing is ListingStatus.ACTIVE:
         return Now(NowCode.WAIT_APPLICATIONS, Tone.OK, Target.LISTING)
     if f.listing is ListingStatus.PAUSED:
