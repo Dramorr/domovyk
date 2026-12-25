@@ -525,11 +525,14 @@ export function ResultCard({ item, onOpen, onMap, onChange }: { item: ListingSum
 
 export function ListingView({
   id,
+  me,
   onBack,
   onApplication,
   onMap,
 }: {
   id: string;
+  /** Моє ім'я — на аркуші заявки. */
+  me: string;
   webApp: WebApp;
   onBack: () => void;
   onApplication: (id: string) => void;
@@ -646,6 +649,8 @@ export function ListingView({
           {applying && (
             <ApplySheet
               listingId={card.id}
+              me={me}
+              landlord={card.owner.display_name}
               onClose={() => setApplying(false)}
               onSent={(sent) => {
                 setApplying(false);
