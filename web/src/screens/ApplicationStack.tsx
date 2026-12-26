@@ -1,13 +1,15 @@
 // Стопка нових заявок (FR-APP-2, ADR 0044): власник гортає аркуші й відповідає закладкою просто
 // на заявці. Свайп лише гортає, рішення — тільки закладкою. Багато заявок — спершу списком.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { api, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { useStackHeight } from "../stackHeight";
 import { useSwipe } from "../swipe";
 import { errorText, Sheet, SheetHead } from "../ui";
+import { writeSheet } from "../writing";
 import { ApplicationPage, applicationSides } from "./DealPath";
 import { INK_MS, type Peel } from "./PaperSides";
 
@@ -77,7 +79,7 @@ export function ApplicationStack({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [declining, setDeclining] = useState<Peel | null>(null);
-  const top = useRef<HTMLElement>(null);
+  const top = useRef<HTMLElement | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -116,6 +118,19 @@ export function ApplicationStack({
     watch.observe(el);
     return () => watch.disconnect();
   }, [unseen]);
+
+  // Аркуш, що зверху (або вже відкривається під тим, що відлітає): уперше — пишеться на очах.
+  const front = fly ? fly.to : item?.id;
+  const stack = useStackHeight(list ? "" : (front ?? ""));
+  const written = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    if (list || !front || written.current.has(front)) return;
+    // Перший аркуш стопки вже лежить написаний.
+    const first = written.current.size === 0;
+    written.current.add(front);
+    const sheet = stack.current?.querySelector<HTMLElement>(`[data-id="${front}"]`);
+    if (!first && sheet) writeSheet(sheet);
+  }, [front, list, stack]);
 
   if (!item) return null;
 
@@ -163,13 +178,24 @@ export function ApplicationStack({
       </>
     );
 
-  const next = fly?.to ? people.find((x) => x.id === fly.to) : null;
+  // Під верхнім — той, до якого гортають: написаний, якщо його вже бачили, інакше чистий аркуш.
+  const under = fly ? people.find((x) => x.id === fly.to) : people[shift > 0 ? at - 1 : at + 1];
   const sheet = (x: Application, onTop: boolean) => {
-    const x1 = onTop && fly ? `translateX(calc(${-fly.dir * 100}% - ${fly.dir * 13}px)) rotate(${-fly.dir * 2}deg)` : undefined;
+    const place = onTop ? (fly ? " off" : "") : fly ? "" : ` next${shift && written.current.has(x.id) ? " peek" : ""}`;
+    const away = onTop && fly ? `translateX(calc(${-fly.dir * 100}% - ${fly.dir * 13}px)) rotate(${-fly.dir * 2}deg)` : undefined;
     const drag = onTop && shift ? { transform: `translateX(${shift}px) rotate(${shift / 70}deg)`, transition: "none" } : undefined;
     const shown = held?.id === x.id ? held : x;
     return (
-      <article key={x.id} ref={onTop ? top : undefined} className="path-sheet heap" style={{ zIndex: onTop ? 2 : 1, transform: x1, ...drag }}>
+      <article
+        key={x.id}
+        data-id={x.id}
+        ref={(el) => {
+          if (onTop) top.current = el;
+          if (el) el.inert = !onTop;
+        }}
+        className={`path-sheet heap${place}`}
+        style={{ zIndex: onTop ? 2 : 1, transform: away, ...drag }}
+      >
         <span className="deal-title">{t("path_app")}</span>
         <ApplicationPage
           card={x}
@@ -194,10 +220,9 @@ export function ApplicationStack({
         )}
       </div>
       <section className="path-desk heap">
-        <div className="path-stack" {...handlers}>
+        <div ref={stack} className="path-stack" {...handlers}>
           {people.length > 2 && <span className="path-sheet far" aria-hidden />}
-          {people.length > 1 && <span className="path-sheet next" aria-hidden />}
-          {next && sheet(next, false)}
+          {under && sheet(under, false)}
           {sheet(item, true)}
         </div>
         {people.length > 1 && (
