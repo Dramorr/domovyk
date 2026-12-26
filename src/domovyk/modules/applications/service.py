@@ -68,7 +68,7 @@ from domovyk.modules.applications.schemas import (
     ShowingsBoard,
     SlotChoice,
 )
-from domovyk.modules.chat.service import ChatService, MessageOut, MessagesPage, SystemCode
+from domovyk.modules.chat.service import ChatService, MessageOut, MessagesPage
 from domovyk.modules.leases.service import LeaseOut, LeasesService, OfferedDeal, ProposalIn
 from domovyk.modules.listings.service import ListingOut, ListingsService
 from domovyk.modules.notifications.service import NotificationsService, NotificationType
@@ -242,8 +242,7 @@ class ApplicationsService:
             ctx, ApplicationStatus.APPROVED, user.id, contacts_revealed_at=now, decided_at=now
         )
         async with self._tx.begin() as tx:
-            conversation = await self._chat.ensure_for_application(tx, ctx.app.id)
-            await self._chat.system(tx, conversation, SystemCode.APPLICATION_APPROVED)
+            await self._chat.ensure_for_application(tx, ctx.app.id)
             await self._notify(
                 tx,
                 ctx.app.tenant_user_id,
@@ -300,7 +299,7 @@ class ApplicationsService:
             now = self._current_deal(app, offer)
             if now is None or now != seen:
                 raise Conflict("Умови щойно змінились", reason="terms_changed")
-            await self._save_agreement(tx, ctx, user, now)
+            await self._save_agreement(tx, ctx, now)
         return await self.card(telegram_uid, application_id)
 
     async def change_terms(
@@ -325,7 +324,7 @@ class ApplicationsService:
             same = self._current_deal(app, offer) == data
             if ctx.role == "tenant" and same:
                 # Повернувся до чинних умов — отже, погоджується з ними.
-                await self._save_agreement(tx, ctx, user, data)
+                await self._save_agreement(tx, ctx, data)
             elif ctx.role == "tenant":
                 await self._repo(tx).update(
                     app.id,
@@ -334,7 +333,7 @@ class ApplicationsService:
                     deal_proposed_at=now,
                     tenant_agreed_at=None,
                 )
-                await self._tell_deal(tx, ctx, user, "terms_proposed", SystemCode.TERMS_PROPOSED)
+                await self._tell_deal(tx, ctx, "terms_proposed")
             elif not same or app.deal_proposal:
                 await self._repo(tx).update(
                     app.id,
@@ -343,7 +342,7 @@ class ApplicationsService:
                     deal_proposed_at=None,
                     tenant_agreed_at=None,
                 )
-                await self._tell_deal(tx, ctx, user, "terms_updated", SystemCode.TERMS_UPDATED)
+                await self._tell_deal(tx, ctx, "terms_updated")
         return await self.card(telegram_uid, application_id)
 
     async def answer_terms(
@@ -360,12 +359,7 @@ class ApplicationsService:
             if data.accept:
                 values.update(deal=app.deal_proposal, tenant_agreed_at=self._clock.now())
             await self._repo(tx).update(app.id, **values)
-            event, code = (
-                ("terms_accepted", SystemCode.PROPOSAL_ACCEPTED)
-                if data.accept
-                else ("terms_declined", SystemCode.PROPOSAL_DECLINED)
-            )
-            await self._tell_deal(tx, ctx, user, event, code)
+            await self._tell_deal(tx, ctx, "terms_accepted" if data.accept else "terms_declined")
         return await self.card(telegram_uid, application_id)
 
     async def _negotiable(self, tx: Tx, ctx: _Ctx) -> ApplicationRecord:
@@ -375,7 +369,7 @@ class ApplicationsService:
             raise Conflict("Умови в цій заявці вже не змінюють", field="status")
         return app
 
-    async def _save_agreement(self, tx: Tx, ctx: _Ctx, user: UserOut, deal: ProposalIn) -> None:
+    async def _save_agreement(self, tx: Tx, ctx: _Ctx, deal: ProposalIn) -> None:
         await self._repo(tx).update(
             ctx.app.id,
             deal=deal.model_dump(mode="json"),
@@ -383,14 +377,10 @@ class ApplicationsService:
             deal_proposed_at=None,
             tenant_agreed_at=self._clock.now(),
         )
-        await self._tell_deal(tx, ctx, user, "terms_agreed", SystemCode.TERMS_ACCEPTED)
+        await self._tell_deal(tx, ctx, "terms_agreed")
 
-    async def _tell_deal(
-        self, tx: Tx, ctx: _Ctx, user: UserOut, event: str, code: SystemCode
-    ) -> None:
-        """Рядок у чаті заявки й сповіщення іншій стороні."""
-        conversation = await self._chat.ensure_for_application(tx, ctx.app.id)
-        await self._chat.system(tx, conversation, code, {"name": user.display_name})
+    async def _tell_deal(self, tx: Tx, ctx: _Ctx, event: str) -> None:
+        """Сповіщення іншій стороні. У чаті заявки — лише люди (FR-CHT-2)."""
         other = ctx.prop.owner_user_id if ctx.role == "tenant" else ctx.app.tenant_user_id
         await self._notify(
             tx,

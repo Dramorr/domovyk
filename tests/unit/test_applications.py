@@ -176,7 +176,8 @@ async def test_approve_reveals_contacts_and_chat(env: tuple[Services, FakeDb]) -
 
     await s.applications.post_message(TENANT, app.id, "Коли зручно подивитись?")
     page = await s.applications.messages(OWNER, app.id)
-    assert [m.body for m in page.messages if m.body][-1] == "Коли зручно подивитись?"
+    # У чаті заявки лише люди: про погодження каже сповіщення, а не рядок у розмові (FR-CHT-2).
+    assert [m.body for m in page.messages] == ["Коли зручно подивитись?"]
     assert _events(db, await _uid(s, OWNER))[-1] == "message"
     with pytest.raises(InvalidTransition):
         await s.applications.approve(OWNER, app.id)

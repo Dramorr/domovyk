@@ -1,9 +1,9 @@
-// Новий аркуш не з'являється готовим: текст на ньому пишеться рядок за рядком (ADR 0044).
+// Новий аркуш не з'являється готовим: текст на ньому пишеться рядок за рядком (ADR 0045).
 // Рухається лише фарба тексту (стилі — `[data-ink]`), розмітка й розміри стоять на місці.
 
 /** Що пишемо, у порядку читання. */
-const INK = ".deal-title, .deal-price > *, .deal-facts > *, .deal-quote > span, .deal-terms-head, .deal-role, .deal-ink, .deal-side > b, .deal-actions button";
-const TABS = ".paper-tab, .deal-below .link";
+const INK =
+  ".deal-kind, .deal-head h2, .deal-head p, .deal-price > *, .deal-row > span, .deal-row > b, .deal-quote > span, .deal-fold > span, .deal-more h3, .deal-paper > span, .deal-role, .deal-ink, .deal-foot span";
 
 /** Уся сторінка — приблизно за стільки, хоч слово на ній, хоч довгий лист. */
 const PAGE_MS = 650;
@@ -30,14 +30,6 @@ export function writeSheet(sheet: HTMLElement): void {
     }).finished.then(clear, clear);
     done += share;
   }
-  // Закладки приклеюють, коли аркуш уже дописано.
-  for (const el of sheet.querySelectorAll<HTMLElement>(TABS)) {
-    const from = el.closest(".deal-side.tenant") ? 26 : -26;
-    el.animate([{ opacity: 0, transform: `translateX(${from}px)` }, { opacity: 1, transform: "none" }], {
-      delay: PAGE_MS,
-      duration: 260,
-      easing: "ease-out",
-      fill: "backwards",
-    });
-  }
+  // Дії — останніми, коли аркуш уже дописано.
+  sheet.querySelector<HTMLElement>(".deal-acts")?.animate([{ opacity: 0 }, { opacity: 1 }], { delay: PAGE_MS, duration: 260, easing: "ease-out", fill: "backwards" });
 }

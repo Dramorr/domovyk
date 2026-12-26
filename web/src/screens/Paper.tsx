@@ -1,0 +1,171 @@
+// Аркуш (ADR 0045): шапка з маркою, рядки бланка, графи сторін і два рядки внизу —
+// «Огляд, Чат, Дзвінок» і дії. У графі лише стан: хід твій — вона порожня, а відповіді — в останньому рядку.
+
+import { useRef, type ReactNode } from "react";
+
+import { t } from "../i18n";
+import { Icon, type IconName } from "../icons";
+
+export type Role = "landlord" | "tenant";
+
+export type Action = { label: string; icon: IconName; tone?: "no" | "quiet"; disabled?: boolean; onClick: () => void };
+
+export type Side = {
+  role: Role;
+  /** Різниться лише кольором: wait — ще чекаємо (сірий), swap — пропонує інше, no — відмова. */
+  kind: "wait" | "done" | "swap" | "no";
+  text: string;
+  /** Твій хід: графа порожня, відповіді (перша — головна) — у рядку дій. */
+  acts?: Action[];
+  /** Те, що можна зробити, поки ходить інший: стан у графі лишається. */
+  also?: Action;
+};
+
+/** Клітинка рядка «Огляд, Чат, Дзвінок». */
+export type Cell = { icon: IconName; label: string; name?: string; mark?: number | boolean; href?: string; onClick?: () => void };
+
+/** Скільки тримаємо щойно написаний стан, перш ніж гортати далі. */
+export const INK_MS = 800;
+
+// ------------------------------------------------------------ шапка
+
+export type Head = {
+  title: string;
+  sub?: string | null;
+  /** Марка: фото квартири чи портрет орендаря. */
+  pic?: ReactNode;
+  /** Куди веде марка: `name` — що там, для читача екрана. */
+  onPic?: { name: string; go: () => void };
+};
+
+export function PaperHead({ kind, title, sub, pic, onPic }: Head & { kind: string }) {
+  const picture = <span>{pic}</span>;
+  return (
+    <header className="deal-head">
+      <div>
+        <span className="deal-kind">{kind}</span>
+        <h2>{title}</h2>
+        {sub && <p>{sub}</p>}
+      </div>
+      {pic && (
+        <span className="deal-stamp">
+          {onPic ? (
+            <button type="button" aria-label={onPic.name} onClick={onPic.go}>
+              {picture}
+            </button>
+          ) : (
+            picture
+          )}
+        </span>
+      )}
+    </header>
+  );
+}
+
+// ------------------------------------------------------------ рядки бланка
+
+export function Big({ children, small }: { children: ReactNode; small?: string }) {
+  return (
+    <span className="deal-price">
+      <span>{children}</span> {small && <small>{small}</small>}
+    </span>
+  );
+}
+
+/** «Назва … значення». Рядок без назви каже все сам — на всю ширину. */
+export function Row({ label, children }: { label?: string; children: ReactNode }) {
+  return (
+    <span className="deal-row">
+      {label && (
+        <>
+          <span>{label}</span>
+          <i aria-hidden="true" />
+        </>
+      )}
+      <b>{children}</b>
+    </span>
+  );
+}
+
+/** Умова на папері; запропоновано іншу — стара закреслена, нова поруч. */
+export function Value({ now, next }: { now: string; next?: string }) {
+  if (next === undefined || next === now) return <>{now}</>;
+  return (
+    <>
+      <s>{now}</s> <ins>{next}</ins>
+    </>
+  );
+}
+
+// ------------------------------------------------------------ графи й низ аркуша
+
+/** Графа: стан, що змінився на очах, з'являється зліва направо. */
+function Slot({ side }: { side: Side }) {
+  const now = side.acts ? "" : `${side.kind}:${side.text}`;
+  const first = useRef(now);
+  return (
+    <span className={`deal-slot ${side.acts ? "mine" : side.kind}`}>
+      {!side.acts && (
+        <span key={now} className={`deal-ink${now === first.current ? "" : " fresh"}`}>
+          {side.text}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function FootCell({ icon, label, name, mark, href, onClick }: Cell) {
+  const body = (
+    <>
+      <Icon name={icon} size={20} />
+      <span>{label}</span>
+      {!!mark && <u aria-label={typeof mark === "number" ? t("sec_new_n", { n: String(mark) }) : undefined}>{typeof mark === "number" ? mark : "!"}</u>}
+    </>
+  );
+  return href ? (
+    <a href={href} aria-label={name}>
+      {body}
+    </a>
+  ) : (
+    <button type="button" aria-label={name} onClick={onClick}>
+      {body}
+    </button>
+  );
+}
+
+/** Низ аркуша: графи обох сторін, рядок людей і рядок дій. */
+export function Sides({ sides, cells = [], busy = false }: { sides: Side[]; cells?: Cell[]; busy?: boolean }) {
+  // Головна дія — праворуч, під великим пальцем.
+  const acts = sides.flatMap((s) => [...(s.acts ?? []), ...(s.also ? [s.also] : [])]).reverse();
+  return (
+    <>
+      {sides.length > 0 && (
+        <div className="deal-sides">
+          {sides.map((s) => (
+            <div key={s.role} className="deal-side">
+              <span className="deal-role">{t(s.role === "landlord" ? "dp_landlord" : "dp_tenant")}</span>
+              <Slot side={s} />
+            </div>
+          ))}
+        </div>
+      )}
+      {cells.length > 0 && (
+        <nav className="deal-foot">
+          {cells.map((c) => (
+            <FootCell key={c.icon} {...c} />
+          ))}
+        </nav>
+      )}
+      {acts.length > 0 && (
+        <div className="deal-acts">
+          {acts.map((a) => (
+            <button key={a.label} type="button" className={a.tone} disabled={busy || a.disabled} onClick={a.onClick}>
+              <Icon name={a.icon} size={20} />
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

@@ -650,7 +650,6 @@ export function ListingView({
             <ApplySheet
               listingId={card.id}
               me={me}
-              landlord={card.owner.display_name}
               onClose={() => setApplying(false)}
               onSent={(sent) => {
                 setApplying(false);

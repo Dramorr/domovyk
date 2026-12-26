@@ -162,6 +162,8 @@ export function Sheet({
   // Свайп униз — лише з верхньої частини (ручка й заголовок), щоб не заважати прокрутці вмісту.
   function onTouchStart(e: React.TouchEvent) {
     const target = e.target as HTMLElement;
+    // Дотики шторки, відкритої з цієї, теж спливають сюди (портал React).
+    if (!e.currentTarget.contains(target)) return;
     if (!target.closest(".sheet-handle, .sheet-head") || target.closest("button")) return;
     start.current = e.touches[0]?.clientY ?? null;
   }

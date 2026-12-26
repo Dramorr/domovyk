@@ -94,8 +94,8 @@ function NameForm({
   );
 }
 
-/** Те, що вміють закладки аркуша «Договір»: показати цей блок і сформувати договір. */
-export type ContractHandle = { show: () => void; generate: (curled: Promise<unknown>) => Promise<boolean> };
+/** Те, що вміють дії аркуша «Договір»: показати цей блок і сформувати договір. */
+export type ContractHandle = { show: () => void; generate: () => Promise<boolean> };
 
 export function ContractBlock({
   leaseId,
@@ -177,8 +177,8 @@ export function ContractBlock({
     };
     return {
       show,
-      generate: async (curled) => {
-        const ok = await run(async () => (await Promise.all([api.generateContract(leaseId), curled]))[0]);
+      generate: async () => {
+        const ok = await run(() => api.generateContract(leaseId));
         if (!ok) show();
         return ok;
       },

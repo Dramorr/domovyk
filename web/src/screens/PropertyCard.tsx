@@ -268,7 +268,8 @@ export function PropertyCard({
 
   const rows = (
     <Rows>
-      {!free && tenant && (
+      {/* На шляху оренди чат — на самому аркуші. */}
+      {!free && tenant && !path && (
         <SectionRow icon="chat" label={t("ls_tab_chat")} mark={ov.chat_unread} onClick={() => leaseNav.onChat(leaseId)} />
       )}
       {live && (
@@ -367,7 +368,7 @@ export function PropertyCard({
       <p className="page-lead">
         {live ? t(stage === "ending" ? "home_st_ending" : "prp_rented_until", { date: until }) : facts.join(", ")}
       </p>
-      {tenant && (
+      {tenant && !path && (
         <p className="page-lead">
           {t("prp_tenant")}{" "}
           <button type="button" className="name-link" onClick={() => setPerson(true)}>
@@ -398,7 +399,9 @@ export function PropertyCard({
           onGone={() => reload()}
           onEdit={leaseNav.onEdit}
           onInvite={(i: Invite) => leaseNav.onInvite(lease.id, i)}
-          onPropose={leaseNav.onPropose}
+          onChat={() => leaseNav.onChat(lease.id)}
+          onListing={leaseNav.onListing}
+          onPerson={() => setPerson(true)}
           onApplication={leaseNav.onApplication}
         >
           {rows}

@@ -13,13 +13,27 @@ import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, 
 import { Avatar, Divider, errorText, formatDate, Screen } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
 import { ContractBlock, type ContractHandle } from "./Contract";
-import { ContactRow, WayRow } from "./Applications";
-import { ApplicationPage, applicationSides, ContractPage, DealPath, externalState, KeysPage, leaseSides, payText, periodText, TermsPage, type PathPage } from "./DealPath";
-import type { Peel } from "./PaperSides";
+import { contactCells } from "./Applications";
+import {
+  applicationHead,
+  applicationKind,
+  ApplicationPage,
+  applicationSides,
+  ContractPage,
+  DealPath,
+  externalState,
+  KeysPage,
+  leaseHead,
+  leaseSides,
+  payText,
+  type PathPage,
+} from "./DealPath";
+import { canSend, leaseDraft, periodText, TermsPage, type Draft } from "./PaperTerms";
 import { leaseAddress, offerToKeep, TerminationBlock, termsLines } from "./Leases";
 import { PaymentsBlock, PaySheet } from "./Payments";
 import { dayOf } from "./ShowingDays";
-import { ShowingOffer, ShowingRow } from "./Showings";
+import { ShowingAsk, ShowingSheet } from "./Showings";
+import { leaseError } from "./TermsForm";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -42,7 +56,9 @@ export function LeaseBody({
   onGone,
   onEdit,
   onInvite,
-  onPropose,
+  onChat,
+  onListing,
+  onPerson,
   onApplication,
   children,
 }: {
@@ -55,7 +71,10 @@ export function LeaseBody({
   onGone: () => void;
   onEdit: (lease: Lease) => void;
   onInvite: (invite: Invite) => void;
-  onPropose: (lease: Lease) => void;
+  onChat: () => void;
+  onListing: (listingId: string) => void;
+  /** Марка з портретом: профіль орендаря (на сторінці квартири). */
+  onPerson?: () => void;
   /** Інша заявка — з календаря оглядів. */
   onApplication: (id: string) => void;
   /** Рядки розділів — між кроками й небезпечною кнопкою внизу. */
@@ -66,17 +85,19 @@ export function LeaseBody({
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Орендар пропонує зміни просто на аркуші умов. */
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [showing, setShowing] = useState(false);
 
-  async function run(action: () => Promise<Lease | void>, peel?: Peel) {
-    const curl = peel?.();
+  async function run(action: () => Promise<Lease | void>) {
     setBusy(true);
     setError(null);
     try {
-      const [r] = await Promise.all([action(), curl?.done]);
+      const r = await action();
+      setDraft(null);
       onChange(r ?? undefined);
     } catch (e) {
-      curl?.undo();
-      setError(errorText(e));
+      setError(draft ? leaseError(e) : errorText(e));
     } finally {
       setBusy(false);
     }
@@ -121,7 +142,7 @@ export function LeaseBody({
   const inviteCo =
     l.can_invite_co_tenant && responsible ? () => void run(async () => onInvite(await api.newInvite(l.id, "co_tenant"))) : undefined;
   // Змінити умови: власник — сам, орендар — пропозицією. Поки є пропозиція, спершу на неї відповідають.
-  const editTerms = l.proposal ? undefined : l.can_edit ? () => onEdit(l) : needsMyAgreement ? () => onPropose(l) : undefined;
+  const editTerms = l.proposal ? undefined : l.can_edit ? () => onEdit(l) : needsMyAgreement ? () => setDraft(leaseDraft(l)) : undefined;
 
   // Заявка, з якої виросла оренда: перший аркуш, телефон і огляд до підписання.
   const appId = path && l.my_role !== "co_tenant" ? l.application_id : null;
@@ -135,39 +156,56 @@ export function LeaseBody({
   }, [keysOnly, l.id]);
 
   // ---------------------------------------------------------- шлях оренди (ADR 0043)
-  // Чиєї дії чекаємо й що відповісти — у графах аркуша (ADR 0044).
+  // Чиєї дії чекаємо — у графах аркуша, відповіді — рядком дій (ADR 0045).
   const sides = leaseSides(l, {
     yes: proposalForMe
-      ? async (peel) => {
-          await run(() => api.respondProposal(l.id, true), peel);
+      ? async () => {
+          await run(() => api.respondProposal(l.id, true));
           // Власник погодив зміни орендаря — чи лишити їх умовами квартири (ADR 0027).
           await offerToKeep(webApp, l);
         }
       : needsMyAgreement || (landlordMustAgree && responsible)
-        ? (peel) => void run(() => api.acceptTerms(l.id), peel)
+        ? () => void run(() => api.acceptTerms(l.id))
         : undefined,
     no: proposalForMe
-      ? async (peel) => {
+      ? async () => {
           if (!(await confirm(webApp, t("ls_proposal_decline_confirm")))) return;
-          await run(() => api.respondProposal(l.id, false), peel);
+          await run(() => api.respondProposal(l.id, false));
         }
       : undefined,
     edit: editTerms,
+    editing: draft
+      ? {
+          label: t("dp_send"),
+          ready: canSend(draft, leaseDraft(l)),
+          save: () => void run(() => api.proposeChanges(l.id, draft)),
+          cancel: () => {
+            setDraft(null);
+            setError(null);
+          },
+        }
+      : undefined,
   });
+  const cells = contactCells(app, { onShowing: () => setShowing(true), chat: { unread: l.unread, open: onChat } });
+  const landlord = l.my_role === "landlord" ? undefined : l.members.find((m) => m.role === "landlord")?.display_name;
   const external = l.my_role === "co_tenant" ? { text: t("path_contract") } : externalState(contract);
   const pages: PathPage[] = [
     ...(l.application_id && l.my_role !== "co_tenant"
-      ? [{ title: t("path_app"), body: app ? <ApplicationPage card={app} sides={applicationSides(app)} /> : <div className="skeleton" /> }]
+      ? [{ title: t("path_app"), kind: app ? applicationKind(app) : undefined, body: app ? <ApplicationPage card={app} sides={applicationSides(app)} /> : <div className="skeleton" /> }]
       : []),
     {
       title: t("path_terms"),
+      kind: t("dp_terms"),
       body: (
         <TermsPage
           now={l}
           next={l.proposal}
           pay={pay}
+          landlord={landlord}
           sides={sides}
+          cells={cells}
           busy={busy}
+          edit={draft && { draft, set: (patch) => setDraft({ ...draft, ...patch }) }}
           notes={[
             ...(l.members.some((m) => m.role === "co_tenant")
               ? [t("dp_co", { names: l.members.filter((m) => m.role === "co_tenant").map((m) => m.display_name).join(", ") })]
@@ -184,14 +222,14 @@ export function LeaseBody({
         <ContractPage
           l={l}
           contract={contract}
+          cells={cells}
           busy={busy}
           acts={{
             name: () => block.current?.show(),
             sign: () => block.current?.show(),
-            generate: async (peel) => {
-              const curl = peel();
+            generate: async () => {
               setBusy(true);
-              if (!(await block.current?.generate(curl.done))) curl.undo();
+              await block.current?.generate();
               setBusy(false);
             },
           }}
@@ -199,16 +237,25 @@ export function LeaseBody({
         />
       ),
     },
-    { title: t("path_keys"), body: <KeysPage l={l} /> },
+    { title: t("path_keys"), body: <KeysPage l={l} cells={cells} /> },
   ];
+  // Поки заявка вантажиться, шапка — з самої оренди: адреса та сама.
+  const head = app ? applicationHead(app, onListing) : leaseHead(l);
   const at = pages.length - (l.status === "awaiting_signatures" ? 2 : beforeActive ? 3 : 1);
 
   const main = (
     <>
       {path && (
         <>
-          {app && <ShowingOffer card={app} onCard={setApp} onReload={() => void reloadApp()} />}
-          <DealPath key={l.id} id={l.application_id ?? l.id} pages={pages} at={at}>
+          {app && <ShowingAsk card={app} onCard={setApp} onReload={() => void reloadApp()} />}
+          <DealPath
+            key={l.id}
+            id={l.application_id ?? l.id}
+            head={onPerson && l.my_role === "landlord" ? { ...head, sub: null, onPic: { name: t("person_title"), go: onPerson } } : head}
+            pages={pages}
+            at={at}
+            locked={!!draft}
+          >
             {l.status === "awaiting_signatures" ? (
               <>
                 {external && <StateLine text={external.text} tone={"tone" in external ? external.tone : undefined} />}
@@ -234,12 +281,15 @@ export function LeaseBody({
               landlordMustAgree && <p className="hint path-note">{t("ls_landlord_agree_tip")}</p>
             )}
           </DealPath>
-          {app && (
-            <Rows>
-              <ShowingRow card={app} webApp={webApp} onCard={setApp} onReload={() => void reloadApp()} onApplication={(x) => x !== app.id && onApplication(x)} />
-              <ContactRow card={app} />
-              <WayRow card={app} />
-            </Rows>
+          {app && showing && (
+            <ShowingSheet
+              card={app}
+              webApp={webApp}
+              onCard={setApp}
+              onReload={() => void reloadApp()}
+              onApplication={(x) => (x === app.id ? setShowing(false) : onApplication(x))}
+              onClose={() => setShowing(false)}
+            />
           )}
         </>
       )}
@@ -424,7 +474,7 @@ export type LeaseNav = {
   onSection: (leaseId: string, section: "payments" | "contract") => void;
   onEdit: (lease: Lease) => void;
   onInvite: (leaseId: string, invite: Invite) => void;
-  onPropose: (lease: Lease) => void;
+  onListing: (listingId: string) => void;
   onApplication: (id: string) => void;
 };
 
@@ -465,6 +515,7 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
   const ended = l.status === "ended";
   // До активації розділів немає: усе — на аркушах шляху.
   const signing = SIGNING.includes(l.status);
+  const path = onPath(l);
   const life = ov?.life;
   const charge = who === "tenant" ? life?.next_charge : null;
   // Кружок: розділ з'явився або змінився, відколи його відкривали.
@@ -481,9 +532,9 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
 
   return (
     <>
-      <h1 className="page-title address">{leaseAddress(l)}</h1>
-      {/* Поки оформлюємо — стан каже рядок під аркушем, двічі не пишемо. */}
-      {(!signing || l.my_role === "co_tenant") && <p className="page-lead">{leaseLead(l)}</p>}
+      {/* Поки триває шлях оренди, адреса й стан — на аркуші, двічі не пишемо. */}
+      {!path && <h1 className="page-title address">{leaseAddress(l)}</h1>}
+      {(!path || l.my_role === "co_tenant") && <p className="page-lead">{leaseLead(l)}</p>}
       {failed && <p className="error">{failed}</p>}
       {charge && (
         <Strip
@@ -501,7 +552,8 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
         onGone={onGone}
         onEdit={nav.onEdit}
         onInvite={(i) => nav.onInvite(id, i)}
-        onPropose={nav.onPropose}
+        onChat={() => nav.onChat(id)}
+        onListing={nav.onListing}
         onApplication={nav.onApplication}
       >
         <Rows>
@@ -514,7 +566,8 @@ export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: Web
                 mark={!!paid && payRow.mark}
               />
             )}
-            {l.status !== "cancelled" && (
+            {/* На шляху чат — на самому аркуші. */}
+            {l.status !== "cancelled" && !path && (
               <SectionRow
                 icon="chat"
                 label={t(who === "tenant" ? "row_chat_landlord" : "ls_tab_chat")}
@@ -608,7 +661,8 @@ export function LeaseSectionScreen({
           onGone={onBack}
           onEdit={nav.onEdit}
           onInvite={(i) => nav.onInvite(id, i)}
-          onPropose={nav.onPropose}
+          onChat={() => nav.onChat(id)}
+          onListing={nav.onListing}
           onApplication={nav.onApplication}
         />
       ) : (

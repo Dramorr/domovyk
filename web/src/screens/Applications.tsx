@@ -1,24 +1,26 @@
 // Заявки (M6, BOT_FLOWS §5–6, FR-APP-1..3, 6, 7, ADR 0043). Заявка — перші два аркуші шляху оренди:
-// «Заявка» й «Умови»; відповідають закладками в графах підпису (ADR 0044). До схвалення сторони бачать
+// «Заявка» й «Умови»; усе потрібне й відповіді — на самому аркуші (ADR 0045). До схвалення сторони бачать
 // одна одну (ім'я, вік), але не контакти, квартиру й поверх (правило 9).
 
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiFailure, type Application, type ApplicationCard } from "../api/client";
 import { loadDraft, saveDraft } from "../applyDraft";
-import { t, tn, type TextKey } from "../i18n";
+import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLiveData } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
-import { Rows, SectionRow, type Line, type Tone } from "../sections";
+import type { Line, Tone } from "../sections";
 import { ApplicationStack, DeclineSheet } from "./ApplicationStack";
-import { ApplicationDraft, ApplicationPage, applicationSides, dealSides, DealPath, payText, TermsPage, type PathPage } from "./DealPath";
-import { INK_MS, Sides, type Peel } from "./PaperSides";
+import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, applicationSides, dealSides, DealPath, payText, type PathPage } from "./DealPath";
+import { INK_MS, Sides, type Cell } from "./Paper";
+import { canSend, TermsPage, toDraft, type Draft } from "./PaperTerms";
 import { PhotoImage } from "./Photos";
 import { formatSlot } from "./ShowingDays";
-import { ShowingOffer, ShowingRow } from "./Showings";
+import { ShowingAsk, showingCell, ShowingSheet } from "./Showings";
+import { leaseError } from "./TermsForm";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
 
@@ -65,11 +67,6 @@ function money(n: number): string {
   return n.toLocaleString("uk-UA");
 }
 
-/** «Орендар · 27 років». */
-function personLine(p: Application["other"]): string {
-  return [t("dp_tenant"), p.age != null ? tn("person_age", p.age) : null].filter(Boolean).join(" · ");
-}
-
 function applyError(e: unknown): string {
   switch (errorCode(e)) {
     case "contacts_in_text":
@@ -92,14 +89,12 @@ function ageOf(birthDate: string): number {
 export function ApplySheet({
   listingId,
   me,
-  landlord,
   onClose,
   onSent,
 }: {
   listingId: string;
   /** Хто відгукується: ім'я побачить власник. */
   me: { id: string; display_name: string };
-  landlord: string;
   onClose: () => void;
   onSent: (card: ApplicationCard) => void;
 }) {
@@ -121,17 +116,15 @@ export function ApplySheet({
     saveDraft(me.id, listingId, next);
   }
 
-  async function send(peel: Peel) {
-    const curl = peel();
+  async function send() {
     setBusy(true);
     setError(null);
     try {
-      const [sent] = await Promise.all([api.apply(listingId, text.trim() || null), curl.done]);
+      const sent = await api.apply(listingId, text.trim() || null);
       saveDraft(me.id, listingId, "");
       setDone(true);
       window.setTimeout(() => onSent(sent), INK_MS);
     } catch (e) {
-      curl.undo();
       setError(applyError(e));
       setBusy(false);
     }
@@ -142,7 +135,7 @@ export function ApplySheet({
       {(close) => (
         <>
           <SheetHead title={t("ap_new_title")} onClose={close} />
-          <ApplicationDraft name={me.display_name} age={age} landlord={landlord} text={text} sent={done} busy={busy} onText={write} onSend={(peel) => void send(peel)} />
+          <ApplicationDraft name={me.display_name} age={age} text={text} sent={done} busy={busy} onText={write} onSend={() => void send()} />
           {error && <p className="error">{error}</p>}
         </>
       )}
@@ -274,43 +267,18 @@ export function IncomingApplications({
 
 // ------------------------------------------------------------- APP-CARD
 
-/** Людина рядком: аватар, ім'я й номер, коли контакти вже відкрито. */
-export function ContactRow({ card }: { card: ApplicationCard }) {
-  const { other, contacts } = card;
-  const body = (
-    <>
-      <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={40} />
-      <span className="sec-body">
-        <span className="sec-label">{other.display_name}</span>
-        <span className="sec-line">{contacts?.phone ? formatPhone(contacts.phone) : t(card.my_role === "landlord" ? "dp_tenant" : "dp_landlord")}</span>
-      </span>
-    </>
-  );
-  return contacts?.phone ? (
-    <a className="sec-row" href={`tel:${contacts.phone}`} aria-label={t("person_call", { phone: other.display_name })}>
-      {body}
-      <Icon name="phone" size={22} />
-    </a>
-  ) : (
-    <div className="sec-row">{body}</div>
-  );
-}
-
-/** Під'їзд і поверх — орендарю після схвалення. */
-export function WayRow({ card }: { card: ApplicationCard }) {
-  const c = card.contacts;
-  if (card.my_role === "landlord" || !c || (!c.entrance && c.floor == null)) return null;
-  return (
-    <div className="sec-row">
-      <Icon name="building" size={22} />
-      <span className="sec-body">
-        <span className="sec-label">{t("ap_how_to_find")}</span>
-        <span className="sec-line">
-          {[c.entrance ? k("ap_entrance", { n: c.entrance }) : null, c.floor != null ? k("ap_floor", { n: String(c.floor) }) : null].filter(Boolean).join(", ")}
-        </span>
-      </span>
-    </div>
-  );
+/** Рядок «Огляд, Чат, Дзвінок» унизу аркуша. */
+export function contactCells(
+  card: ApplicationCard | null,
+  { onShowing, chat }: { onShowing: () => void; chat: { unread: number; open: () => void } | null },
+): Cell[] {
+  const showing = card && showingCell(card);
+  const phone = card?.contacts?.phone;
+  return [
+    ...(showing ? [{ icon: "calendar" as const, ...showing, onClick: onShowing }] : []),
+    ...(chat ? [{ icon: "chat" as const, label: t("ls_tab_chat"), mark: chat.unread, onClick: chat.open }] : []),
+    ...(phone ? [{ icon: "phone" as const, label: t("ap_call"), name: t("person_call", { phone: formatPhone(phone) }), href: `tel:${phone}` }] : []),
+  ];
 }
 
 export function ApplicationScreen({
@@ -320,7 +288,6 @@ export function ApplicationScreen({
   onChat,
   onListing,
   onApplication,
-  onTerms,
   onRentOffer,
   onLease,
 }: {
@@ -331,8 +298,6 @@ export function ApplicationScreen({
   onListing: (listingId: string) => void;
   /** Інша заявка — з календаря оглядів. */
   onApplication: (id: string) => void;
-  /** Змінити умови або запропонувати зміни. */
-  onTerms: () => void;
   /** Умови квартири ще не задано. */
   onRentOffer: (propertyId: string) => void;
   /** Договір уже оформлюють: далі шлях — на сторінці оренди. */
@@ -341,8 +306,11 @@ export function ApplicationScreen({
   const { data: card, error: failed, set: setCard, reload } = useLiveData<ApplicationCard>(useCallback(() => api.application(id), [id]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Обирають причину відмови; закладка (якщо відмовляють нею) чекає, щоб скрутитись. */
-  const [declining, setDeclining] = useState<{ peel?: Peel } | null>(null);
+  /** Обирають причину відмови. */
+  const [declining, setDeclining] = useState(false);
+  /** Умови правлять просто на аркуші. */
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [showing, setShowing] = useState(false);
 
   const leaseId = card?.lease_id;
   useEffect(() => {
@@ -354,80 +322,97 @@ export function ApplicationScreen({
     return <Screen onBack={onBack}>{failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 268 }} />}</Screen>;
   }
 
-  async function act(action: (curled?: Promise<unknown>) => Promise<void>, peel?: Peel) {
-    const curl = peel?.();
+  async function act(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
     try {
-      await action(curl?.done);
+      await action();
     } catch (e) {
-      curl?.undo();
       // Поки людина читала, інша сторона змінила умови: показуємо нові.
-      setError(errorReason(e) === "terms_changed" ? t("ap_err_terms_changed") : errorText(e));
+      setError(errorReason(e) === "terms_changed" ? t("ap_err_terms_changed") : draft ? leaseError(e) : errorText(e));
       void reload();
     } finally {
       setBusy(false);
     }
   }
-  const run = (action: () => Promise<ApplicationCard>, peel?: Peel) =>
-    act(async (curled) => {
-      const [next] = await Promise.all([action(), curled]);
-      setCard(next);
-    }, peel);
+  const run = (action: () => Promise<ApplicationCard>) =>
+    act(async () => {
+      setCard(await action());
+      setDraft(null);
+    });
 
   const landlord = card.my_role === "landlord";
-  const { other, listing, contacts: c, deal, deal_turn: turn } = card;
+  const { listing, deal, deal_turn: turn } = card;
   const pending = card.status === "pending";
 
   const mayEdit = !!deal && (landlord ? !deal.proposal : true);
-  const withdraw = async (peel?: Peel) => {
-    if (await confirm(webApp, t("ap_withdraw_confirm"))) await run(() => api.withdrawApplication(card.id), peel);
+  // Свою ще не погоджену пропозицію орендар править далі, а не починає з чинних умов.
+  const mine = deal ? toDraft(landlord ? deal.now : (deal.proposal ?? deal.now)) : null;
+  const withdraw = async () => {
+    if (await confirm(webApp, t("ap_withdraw_confirm"))) await run(() => api.withdrawApplication(card.id));
   };
 
   // Відповісти на пропозицію й погодити умови може лише той, чий хід; решта бачить стан.
   const proposedAt = landlord && turn === "landlord" ? deal?.proposed_at : null;
   const sides = dealSides(card, {
     yes: proposedAt
-      ? (peel) => void run(() => api.answerTerms(card.id, proposedAt, true), peel)
+      ? () => void run(() => api.answerTerms(card.id, proposedAt, true))
       : !landlord && turn === "tenant" && deal
-        ? (peel) => void run(() => api.agreeTerms(card.id, deal.now), peel)
+        ? () => void run(() => api.agreeTerms(card.id, deal.now))
         : undefined,
-    no: proposedAt ? (peel) => void run(() => api.answerTerms(card.id, proposedAt, false), peel) : undefined,
-    edit: mayEdit ? onTerms : undefined,
+    no: proposedAt ? () => void run(() => api.answerTerms(card.id, proposedAt, false)) : undefined,
+    edit: mayEdit ? () => setDraft(mine) : undefined,
+    editing:
+      draft && deal && mine
+        ? {
+            label: t(landlord ? "save" : "dp_send"),
+            ready: canSend(draft, mine, toDraft(deal.now)),
+            save: () => void run(() => api.changeTerms(card.id, draft)),
+            cancel: () => {
+              setDraft(null);
+              setError(null);
+            },
+          }
+        : undefined,
     setup: landlord && turn === "setup" ? () => onRentOffer(listing.property_id) : undefined,
-    contract: card.can_create_lease
-      ? (peel) =>
-          void act(async (curled) => {
-            const [lease] = await Promise.all([api.leaseFromApplication(card.id), curled]);
-            onLease(lease.id);
-          }, peel)
-      : undefined,
+    contract: card.can_create_lease ? () => void act(async () => onLease((await api.leaseFromApplication(card.id)).id)) : undefined,
   });
+  const cells = contactCells(card, { onShowing: () => setShowing(true), chat: card.can_chat ? { unread: card.unread, open: onChat } : null });
   const pages: PathPage[] = [
     {
       title: t("path_app"),
+      kind: applicationKind(card),
       body: (
         <ApplicationPage
           card={card}
           busy={busy}
           sides={applicationSides(card, {
-            approve: card.can_approve ? (peel) => void run(() => api.approveApplication(card.id), peel) : undefined,
-            decline: card.can_decline ? (peel) => setDeclining({ peel }) : undefined,
-            withdraw: card.can_withdraw ? (peel) => void withdraw(peel) : undefined,
+            approve: card.can_approve ? () => void run(() => api.approveApplication(card.id)) : undefined,
+            decline: card.can_decline ? () => setDeclining(true) : undefined,
           })}
         />
       ),
     },
     {
       title: t("path_terms"),
+      kind: t("dp_terms"),
       body: deal ? (
-        <TermsPage now={deal.now} next={deal.proposal} pay={deal.pay ? payText(deal.pay) : null} sides={sides} busy={busy} />
+        <TermsPage
+          now={deal.now}
+          next={deal.proposal}
+          pay={deal.pay ? payText(deal.pay) : null}
+          landlord={landlord ? undefined : card.other.display_name}
+          sides={sides}
+          cells={cells}
+          busy={busy}
+          edit={draft && { draft, set: (patch) => setDraft({ ...draft, ...patch }) }}
+        />
       ) : (
         <>
           <p className="deal-quote">
             <span>{t("ap_no_terms")}</span>
           </p>
-          <Sides sides={sides} busy={busy} />
+          <Sides sides={sides} cells={cells} busy={busy} />
         </>
       ),
     },
@@ -436,79 +421,51 @@ export function ApplicationScreen({
   ];
 
   const closedHint = !pending && !turn ? k(`ap_hint_${card.my_role}_${card.status}`, { reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "" }) : null;
-  // Поки заявка без відповіді, відповідають на аркуші; далі передумати можна внизу сторінки.
-  const no = pending ? null : card.can_withdraw ? "ap_withdraw" : landlord && card.can_decline ? "ap_decline" : null;
+  // Поки заявка без відповіді, власник відповідає на аркуші; далі передумати можна внизу сторінки.
+  const no = card.can_withdraw ? "ap_withdraw" : landlord && card.can_decline && !pending ? "ap_decline" : null;
 
   return (
     <Screen onBack={onBack}>
-      {landlord ? (
-        <header className="who">
-          <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={48} />
-          <div>
-            <h1 className="page-title">{other.display_name}</h1>
-            <p className="page-lead">{personLine(other)}</p>
-          </div>
-        </header>
-      ) : (
-        <>
-          {/* Квартира — лише після схвалення (правило 9); будинок публічний (ADR 0021). */}
-          <h1 className="page-title address">{formatAddress({ ...listing, apartment: c?.apartment })}</h1>
-          <p className="page-lead">
-            {/* Далі ціна — в умовах, і вона може бути вже інша. */}
-            {!deal && `${k("ls_rent_month", { rent: money(listing.price_amount) })} · `}
-            {roomsText(listing.rooms)}
-          </p>
-        </>
-      )}
+      <ShowingAsk card={card} onCard={setCard} onReload={() => void reload()} />
 
-      <ShowingOffer card={card} onCard={setCard} onReload={() => void reload()} />
-
-      <DealPath key={card.id} id={card.id} pages={pages} at={turn ? 1 : 0}>
+      <DealPath
+        key={card.id}
+        id={card.id}
+        head={applicationHead(card, onListing)}
+        pages={pages}
+        at={turn ? 1 : 0}
+        locked={!!draft}
+      >
         {closedHint && <p className="hint path-note">{closedHint}</p>}
       </DealPath>
       {error && <p className="error">{error}</p>}
 
-      <Rows>
-        <ShowingRow
-          card={card}
-          webApp={webApp}
-          onCard={setCard}
-          onReload={() => void reload()}
-          onApplication={(x) => x !== card.id && onApplication(x)}
-        />
-        {!landlord && <ContactRow card={card} />}
-        {/* Ім'я й фото орендаря вже в шапці — тут лише номер. */}
-        {landlord && c?.phone && (
-          <a className="sec-row" href={`tel:${c.phone}`} aria-label={t("person_call", { phone: card.other.display_name })}>
-            <Icon name="phone" size={22} />
-            <span className="sec-body">
-              <span className="sec-label">{formatPhone(c.phone)}</span>
-            </span>
-          </a>
-        )}
-        <WayRow card={card} />
-        {card.can_chat && <SectionRow icon="chat" label={t("ls_tab_chat")} mark={card.unread} onClick={onChat} />}
-        <SectionRow icon="tag" label={t("lst_title")} line={landlord ? { text: formatAddress(listing) } : null} onClick={() => onListing(listing.listing_id)} />
-      </Rows>
+      {!landlord && pending && <p className="hint path-note">{t("src_no_money")}</p>}
 
-      {!landlord && pending && <p className="hint">{t("src_no_money")}</p>}
-
-      {no && (
+      {no && !draft && (
         <>
           <Divider />
           <button
             type="button"
             className="link danger"
             disabled={busy}
-            onClick={() => (no === "ap_decline" ? setDeclining({}) : void withdraw())}
+            onClick={() => (no === "ap_decline" ? setDeclining(true) : void withdraw())}
           >
             {t(no)}
           </button>
         </>
       )}
 
-      {declining && (
-        <DeclineSheet onPick={(reason) => void run(() => api.declineApplication(card.id, reason), declining.peel)} onClose={() => setDeclining(null)} />
+      {declining && <DeclineSheet onPick={(reason) => void run(() => api.declineApplication(card.id, reason))} onClose={() => setDeclining(false)} />}
+      {showing && (
+        <ShowingSheet
+          card={card}
+          webApp={webApp}
+          onCard={setCard}
+          onReload={() => void reload()}
+          onApplication={(x) => (x === card.id ? setShowing(false) : onApplication(x))}
+          onClose={() => setShowing(false)}
+        />
       )}
     </Screen>
   );

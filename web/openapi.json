@@ -7950,8 +7950,7 @@
           "lease_ended",
           "payment_reported",
           "payment_confirmed",
-          "payment_rejected",
-          "application_approved"
+          "payment_rejected"
         ],
         "title": "SystemCode",
         "type": "string"
