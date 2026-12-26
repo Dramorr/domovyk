@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { api, type ApplicationCard, setInitData, type Attention, type Invite, type Lease, type ListingSummary, type Me, type User } from "./api/client";
+import { api, setInitData, type Attention, type Invite, type Lease, type ListingSummary, type Me, type User } from "./api/client";
 import { BOT_USERNAME, botLink } from "./config";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
@@ -49,7 +49,6 @@ type Route =
   | { name: "property-section"; id: string; section: "applications" | "history" }
   | { name: "rent-offer"; id: string }
   | { name: "lease-edit"; id: string }
-  | { name: "lease-propose"; id: string }
   | { name: "invite-share"; leaseId: string; invite: Invite }
   | { name: "invite"; token: string }
   | { name: "chat"; id: string }
@@ -61,8 +60,7 @@ type Route =
   | { name: "map"; item: ListingSummary }
   | { name: "applications" }
   | { name: "application"; id: string }
-  | { name: "app-chat"; id: string }
-  | { name: "app-terms"; id: string };
+  | { name: "app-chat"; id: string };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -317,7 +315,7 @@ export function App() {
     onSection: (id, section) => push({ name: "lease-section", id, section }),
     onEdit: (lease) => push({ name: "lease-edit", id: lease.id }),
     onInvite: (leaseId, invite) => push({ name: "invite-share", leaseId, invite }),
-    onPropose: (lease) => push({ name: "lease-propose", id: lease.id }),
+    onListing: (id) => push({ name: "listing-view", id }),
     onApplication: (id) => push({ name: "application", id }),
   };
 
@@ -394,7 +392,6 @@ export function App() {
           onChat={() => push({ name: "app-chat", id: route.id })}
           onListing={(id) => push({ name: "listing-view", id })}
           onApplication={(id) => push({ name: "application", id })}
-          onTerms={() => push({ name: "app-terms", id: route.id })}
           onRentOffer={(id) => push({ name: "rent-offer", id })}
           onLease={(id) => replace({ name: "lease", id })}
         />
@@ -402,9 +399,6 @@ export function App() {
       break;
     case "app-chat":
       screen = <Chat key={`app:${route.id}`} source={{ kind: "application", id: route.id }} onBack={back} />;
-      break;
-    case "app-terms":
-      screen = <LeaseFormLoader applicationId={route.id} onBack={back} onSaved={back} />;
       break;
     case "favorites":
       screen = <FavoritesScreen onBack={back} onOpen={(id) => push({ name: "listing-view", id })} onMap={exploreNav.onMap} />;
@@ -514,9 +508,6 @@ export function App() {
         <RentTerms key={route.id} id={route.id} onBack={back} />
       );
       break;
-    case "lease-propose":
-      screen = <LeaseFormLoader leaseId={route.id} propose onBack={back} onSaved={back} />;
-      break;
     case "invite-share":
       screen = <InviteShare invite={route.invite} webApp={webApp} onDone={back} />;
       break;
@@ -566,30 +557,18 @@ export function App() {
   );
 }
 
-/** Форма умов: спершу довантажуємо те, що міняємо, — оренду або заявку, де умови ще погоджують. */
-function LeaseFormLoader({
-  leaseId,
-  applicationId,
-  propose = false,
-  onBack,
-  onSaved,
-}: {
-  leaseId?: string;
-  applicationId?: string;
-  propose?: boolean;
-  onBack: () => void;
-  onSaved: (lease?: Lease) => void;
-}) {
+/** Форма умов оренди: спершу довантажуємо те, що міняємо. */
+function LeaseFormLoader({ leaseId, onBack, onSaved }: { leaseId: string; onBack: () => void; onSaved: (lease?: Lease) => void }) {
   const [lease, setLease] = useState<Lease | null>(null);
-  const [application, setApplication] = useState<ApplicationCard | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    const fail = (e: unknown) => setError(errorText(e));
-    if (leaseId) api.lease(leaseId).then(setLease).catch(fail);
-    if (applicationId) api.application(applicationId).then(setApplication).catch(fail);
-  }, [leaseId, applicationId]);
-  if (!lease && !application?.deal) {
+    api
+      .lease(leaseId)
+      .then(setLease)
+      .catch((e: unknown) => setError(errorText(e)));
+  }, [leaseId]);
+  if (!lease) {
     return <Screen onBack={onBack}>{error ? <p className="error">{error}</p> : <div className="skeleton" />}</Screen>;
   }
-  return <LeaseForm lease={lease ?? undefined} application={application ?? undefined} propose={propose} onBack={onBack} onSaved={onSaved} />;
+  return <LeaseForm lease={lease} onBack={onBack} onSaved={onSaved} />;
 }

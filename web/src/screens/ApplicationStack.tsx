@@ -1,5 +1,5 @@
-// Стопка нових заявок (FR-APP-2, ADR 0044): власник гортає аркуші й відповідає закладкою просто
-// на заявці. Свайп лише гортає, рішення — тільки закладкою. Багато заявок — спершу списком.
+// Стопка нових заявок (FR-APP-2, ADR 0044, 0045): власник гортає аркуші й відповідає просто на заявці.
+// Свайп лише гортає, рішення — тільки рядком дій. Багато заявок — спершу списком.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -10,8 +10,8 @@ import { useStackHeight } from "../stackHeight";
 import { useSwipe } from "../swipe";
 import { errorText, Sheet, SheetHead } from "../ui";
 import { writeSheet } from "../writing";
-import { ApplicationPage, applicationSides } from "./DealPath";
-import { INK_MS, type Peel } from "./PaperSides";
+import { applicationHead, applicationKind, ApplicationPage, applicationSides } from "./DealPath";
+import { INK_MS, PaperHead } from "./Paper";
 
 const REASONS: DeclineReason[] = ["rented", "terms", "other"];
 /** Стільки аркушів уже не гортають: починаємо зі списку. */
@@ -25,7 +25,7 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Шторка «Причина відмови»: обрав — вона закривається, а закладка на аркуші скручується. */
+/** Шторка «Причина відмови»: обрав — вона закривається, а відмова з'являється на аркуші. */
 export function DeclineSheet({ onPick, onClose }: { onPick: (reason: DeclineReason) => void; onClose: () => void }) {
   const [picked, setPicked] = useState(false);
   return (
@@ -78,7 +78,7 @@ export function ApplicationStack({
   const [fly, setFly] = useState<{ dir: 1 | -1; to: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [declining, setDeclining] = useState<Peel | null>(null);
+  const [declining, setDeclining] = useState(false);
   const top = useRef<HTMLElement | null>(null);
   const alive = useRef(true);
   useEffect(() => {
@@ -142,20 +142,18 @@ export function ApplicationStack({
     setFly(null);
   }
 
-  async function decide(status: "approved" | "declined", action: () => Promise<ApplicationCard>, peel: Peel) {
+  async function decide(status: "approved" | "declined", action: () => Promise<ApplicationCard>) {
     if (!item) return;
-    const curl = peel();
     setBusy(true);
     setError(null);
     setHeld(item);
     try {
-      const [card] = await Promise.all([action(), curl.done]);
+      const card = await action();
       setHeld({ ...item, status });
       await pause(INK_MS);
       if (alive.current) await leave(1, (people[at + 1] ?? people[at - 1])?.id ?? null);
       onCard(card);
     } catch (e) {
-      curl.undo();
       setError(errorText(e));
     }
     setHeld(null);
@@ -196,13 +194,13 @@ export function ApplicationStack({
         className={`path-sheet heap${place}`}
         style={{ zIndex: onTop ? 2 : 1, transform: away, ...drag }}
       >
-        <span className="deal-title">{t("path_app")}</span>
+        <PaperHead {...applicationHead(x, () => undefined)} kind={applicationKind(x)} />
         <ApplicationPage
           card={x}
           busy={locked}
           sides={applicationSides(shown, {
-            approve: (peel) => void decide("approved", () => api.approveApplication(x.id), peel),
-            decline: (peel) => setDeclining(() => peel),
+            approve: () => void decide("approved", () => api.approveApplication(x.id)),
+            decline: () => setDeclining(true),
           })}
         />
       </article>
@@ -239,7 +237,7 @@ export function ApplicationStack({
       </section>
       {error && <p className="error">{error}</p>}
       {declining && (
-        <DeclineSheet onPick={(reason) => void decide("declined", () => api.declineApplication(item.id, reason), declining)} onClose={() => setDeclining(null)} />
+        <DeclineSheet onPick={(reason) => void decide("declined", () => api.declineApplication(item.id, reason))} onClose={() => setDeclining(false)} />
       )}
     </>
   );

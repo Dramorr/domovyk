@@ -6560,7 +6560,7 @@ div.sec-row:active {
   cursor: default;
 }
 
-/* Закладка договору веде до кроків під аркушем. */
+/* Дія договору веде до кроків під аркушем. */
 .path-desk ~ div .card {
   scroll-margin-top: 12px;
 }
@@ -6578,6 +6578,11 @@ div.sec-row:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .deal-more,
+  .deal-options path {
+    animation: none;
+  }
+
   .path-sheet,
   .path-dots button::before {
     transition: none;
@@ -6589,9 +6594,10 @@ div.sec-row:active {
 }
 
 .deal-quote {
-  margin: 14px 0 0;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
+  margin: 16px 0 0;
+  background: repeating-linear-gradient(transparent 0 28px, var(--line) 28px 29px, transparent 29px 30px);
+  font-size: 16px;
+  line-height: 30px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -6627,6 +6633,7 @@ div.sec-row:active {
 
 .deal-field {
   position: relative;
+  margin-top: 12px;
 }
 
 /* Підказка лежить на тих самих лінійках і розлітається у фокусі, як назви полів (.fl-name). */
@@ -6646,102 +6653,398 @@ div.sec-row:active {
   display: inline-block;
 }
 
-.deal-title {
-  display: block;
-  color: var(--text-2);
-  font-size: 14px;
+/* Шапка аркуша (Paper.tsx, ADR 0045): адреса або людина й поштова марка з фото. */
+.deal-head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  justify-content: space-between;
 }
 
-.deal-price {
-  display: block;
-  margin: 2px 0 12px;
-  font: 600 26px/1.25 var(--font-head);
-}
-
-.deal-price small {
-  color: var(--text-2);
-  font: 500 15px/1.3 Manrope, sans-serif;
-}
-
-.deal-facts {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 16px;
-  font-size: 15px;
-}
-
-.deal-facts > span {
-  color: var(--text-2);
-}
-
-.deal-facts > b {
-  font-weight: 600;
-  text-align: right;
-}
-
-.deal-facts > .whole {
-  grid-column: 1 / -1;
-  text-align: left;
-}
-
-/* Було й стало — рядок під рядком. */
-.path-sheet dd s,
-.path-sheet dd ins {
-  display: block;
-  white-space: nowrap;
-}
-
-.path-sheet s {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
-.path-sheet ins {
-  color: var(--amber-700);
-  text-decoration: none;
-}
-
-.deal-sides {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin-top: auto;
-  padding-top: 18px;
-}
-
-.deal-side {
+.deal-head > div {
   min-width: 0;
-  font-size: 14px;
-  line-height: 1.35;
 }
 
-.deal-side b {
-  display: block;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+.deal-kind,
 .deal-role {
   display: block;
   color: var(--text-2);
   font-size: 13px;
 }
 
-/* Графа (PaperSides.tsx, ADR 0044): стан від руки або закладки твоєї відповіді. */
+.deal-head h2 {
+  margin: 2px 0 5px;
+  font: 700 18px/1.3 Manrope, sans-serif;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.deal-head p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.deal-stamp {
+  flex: none;
+  transform: rotate(3deg);
+  filter: drop-shadow(0 1px 1.5px rgb(23 33 28 / 38%));
+}
+
+/* Зубці — маска: суцільна середина й кружечки по краю. */
+.deal-stamp > * {
+  --m: conic-gradient(#000 0 0) 50% / calc(100% - 5px) calc(100% - 5px) no-repeat, radial-gradient(circle, #000 2px, transparent 2.4px) 0 0 / 6.2px 6.16px;
+
+  display: block;
+  width: 62px;
+  height: 74px;
+  padding: 6px;
+  border: 0;
+  background: #fff;
+  -webkit-mask: var(--m);
+  mask: var(--m);
+}
+
+.deal-stamp button {
+  cursor: pointer;
+}
+
+.deal-stamp button > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.deal-stamp svg,
+.deal-stamp img,
+.deal-stamp .photo-ph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.deal-stamp .avatar {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0;
+}
+
+.deal-price {
+  display: block;
+  margin: 16px 0 4px;
+  font: 700 26px/1.2 Manrope, sans-serif;
+}
+
+.deal-price small {
+  color: var(--text-2);
+  font: 500 15px/1.3 Manrope, sans-serif;
+  white-space: nowrap;
+}
+
+.deal-price s {
+  font-size: 18px;
+}
+
+/* Рядок бланка: назва … значення. */
+.deal-rows {
+  margin-top: 2px;
+}
+
+.deal-price + .deal-rows,
+.deal-edit + .deal-rows {
+  margin-top: 0;
+}
+
+.deal-head + .deal-rows {
+  margin-top: 12px;
+}
+
+.deal-row {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.deal-row > span {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.deal-row > i {
+  flex: 1 1 12px;
+  min-width: 12px;
+  margin: 0 6px;
+  border-bottom: 1.5px dotted #c3ccc5;
+  transform: translateY(-3px);
+}
+
+.deal-row > b {
+  font-weight: 600;
+  text-align: left;
+}
+
+.deal-row > i + b {
+  max-width: 62%;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.path-sheet s {
+  color: var(--text-3);
+  font-weight: 500;
+  text-decoration-color: var(--amber-700);
+}
+
+.path-sheet ins {
+  display: inline-block;
+  color: var(--amber-700);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* Згин аркуша: під ним решта умов. */
+.deal-fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: calc(100% + 36px);
+  min-height: 44px;
+  margin: 12px -18px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(rgb(23 33 28 / 7%), transparent 9px);
+  color: var(--brand-ink);
+  font: 700 14px/1.2 Manrope, sans-serif;
+  cursor: pointer;
+}
+
+.deal-fold .icon {
+  transform: rotate(90deg);
+  transition: transform 0.2s;
+}
+
+.deal-fold[aria-expanded="true"] .icon {
+  transform: rotate(-90deg);
+}
+
+.deal-more {
+  animation: unfold 0.3s ease-out;
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: perspective(500px) rotateX(-35deg);
+    transform-origin: top;
+  }
+}
+
+.deal-more h3 {
+  margin: 12px 0 2px;
+  color: var(--brand-ink);
+  font: 700 14px/1.4 Manrope, sans-serif;
+}
+
+.deal-note {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* Правки на місці: підкреслене — тапнути, під ним поле або варіанти. */
+.deal-edit > button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deal-edit .deal-row,
+.deal-locked .deal-row {
+  min-height: 44px;
+  align-items: center;
+}
+
+.deal-edit .deal-row > b,
+.deal-edit .deal-price > span {
+  padding-bottom: 1px;
+  border-bottom: 1.5px dashed var(--amber-700);
+}
+
+.deal-locked {
+  opacity: 0.55;
+}
+
+.deal-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  padding-bottom: 10px;
+}
+
+.deal-steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.deal-steps button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-ink);
+  cursor: pointer;
+}
+
+.deal-steps button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.deal-steps output {
+  min-width: 78px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.deal-input {
+  width: 128px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1.5px solid var(--amber-700);
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  color: var(--amber-700);
+  font: 700 20px/1 Manrope, sans-serif;
+  text-align: center;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.deal-input.date {
+  width: 142px;
+  color: var(--text);
+  font: 600 16px/1 Manrope, sans-serif;
+}
+
+.deal-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 4px;
+}
+
+/* Обраний варіант обведено, як на паперовому бланку. */
+.deal-options button {
+  position: relative;
+  min-height: 44px;
+  padding: 4px 14px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 600 15px/1.2 Manrope, sans-serif;
+  cursor: pointer;
+}
+
+.deal-options button[aria-checked="true"] {
+  color: var(--text);
+}
+
+.deal-options svg {
+  position: absolute;
+  inset: 1px -1px;
+  width: calc(100% + 2px);
+  height: calc(100% - 2px);
+  overflow: visible;
+  fill: none;
+  stroke: var(--amber-700);
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.deal-options path {
+  vector-effect: non-scaling-stroke;
+  animation: circled 0.2s ease-out;
+}
+
+@keyframes circled {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Договір — сам документ, окремим рядом на всю ширину. */
+.deal-paper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% + 36px);
+  min-height: 58px;
+  margin: 14px -18px 0;
+  padding: 0 18px;
+  border: 0;
+  border-block: 1px solid var(--line);
+  background: var(--brand-50);
+  color: var(--brand-ink);
+  font: 700 16px/1.2 Manrope, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deal-paper > span {
+  flex: 1;
+}
+
+/* Графи сторін: лише стан, один рядок. Порожня — хід твій. */
+.deal-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: auto;
+  padding-top: 20px;
+}
+
+.deal-side {
+  min-width: 0;
+  line-height: 1.35;
+}
+
 .deal-slot {
   display: flex;
   align-items: flex-end;
-  height: 52px;
-  margin: 4px 0 6px;
-  padding-bottom: 6px;
+  height: 30px;
+  padding-bottom: 5px;
   border-bottom: 1.5px solid var(--text-3);
   color: var(--brand-ink);
+  font: 700 15px/1.25 Manrope, sans-serif;
+  white-space: nowrap;
 }
 
-.deal-sides.two .deal-slot {
-  height: 97px;
+.deal-slot.mine {
+  border-color: var(--brand);
 }
 
 .deal-slot.wait {
@@ -6749,17 +7052,13 @@ div.sec-row:active {
 }
 
 .deal-slot.swap {
-  border-color: var(--amber);
+  border-color: var(--amber-700);
   color: var(--amber-700);
 }
 
 .deal-slot.no {
   border-color: var(--danger);
   color: var(--danger);
-}
-
-.deal-ink {
-  font: 600 24px/0.95 Caveat, cursive;
 }
 
 .deal-ink.fresh {
@@ -6776,119 +7075,93 @@ div.sec-row:active {
   }
 }
 
-.deal-ink svg {
-  display: block;
-  width: 96px;
-  height: 32px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* Низ аркуша: «Огляд, Чат, Дзвінок» і рядок дій — клітинки бланка, без заливки. */
+.deal-foot,
+.deal-acts {
+  display: flex;
+  margin: 18px -18px -18px;
+  border-top: 1px solid var(--line);
 }
 
-/* Закладка «підпиши тут»: приклеєна до краю аркуша, вістрям до графи. */
-.paper-tab,
-.paper-roll {
-  --c: #a5d9b3;
-  --ci: #123c24;
+.deal-foot:has(+ .deal-acts) {
+  margin-bottom: 0;
 }
 
-.paper-tab.no,
-.paper-roll.no {
-  --c: #f4b4ac;
-  --ci: #6d1610;
+.deal-foot + .deal-acts {
+  margin-top: 0;
 }
 
-.paper-tab.edit,
-.paper-roll.edit {
-  --c: #f6e3a1;
-  --ci: #4f3e08;
+.deal-price ~ .deal-foot:not(.deal-sides + *) {
+  margin-top: auto;
 }
 
-.deal-slot.act {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 0 0 5px;
-  border-bottom-style: dashed;
-}
-
-.deal-side.tenant .deal-slot.act {
-  align-items: flex-end;
-}
-
-.deal-slot.act,
-.deal-below {
-  filter: drop-shadow(0 1px 1.5px rgb(23 33 28 / 28%));
-}
-
-.deal-below:not(:has(.paper-tab)) {
-  filter: none;
-}
-
-.paper-tab {
-  flex: none;
-  width: calc(100% + 26px);
-  height: 40px;
-  margin-left: -26px;
-  padding: 0 20px 0 26px;
+.deal-foot > *,
+.deal-acts > * {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
   border: 0;
-  background: var(--c);
-  clip-path: polygon(0 0, calc(100% - 15px) 0, 100% 50%, calc(100% - 15px) 100%, 0 100%);
-  color: var(--ci);
-  font: 700 15px/1 Manrope, sans-serif;
-  text-align: left;
-  white-space: nowrap;
+  background: none;
+  color: var(--brand-ink);
   cursor: pointer;
 }
 
-.deal-side.tenant .paper-tab {
-  margin: 0 -26px 0 0;
-  padding: 0 26px 0 20px;
-  clip-path: polygon(15px 0, 100% 0, 100% 100%, 15px 100%, 0 50%);
-  text-align: right;
+.deal-foot > * + *,
+.deal-acts > * + * {
+  border-left: 1px solid var(--line);
 }
 
-/* Обводку обрізало б разом з вістрям — фокус видно підкресленням. */
-.paper-tab:focus-visible {
-  outline: 0;
-  text-decoration: underline 2px;
-  text-underline-offset: 4px;
+.deal-foot > *:active,
+.deal-acts > *:active {
+  background: var(--brand-50);
 }
 
-.paper-roll {
+.deal-foot > * {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 10px 2px 9px;
+  font: 600 13px/1.25 Manrope, sans-serif;
+  text-decoration: none;
+}
+
+.deal-foot u {
   position: absolute;
-  left: 0;
-  width: 20px;
-  height: 48px;
-  filter: drop-shadow(0 1px 2px rgb(23 33 28 / 35%));
-  pointer-events: none;
+  top: 5px;
+  left: calc(50% + 7px);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--amber);
+  color: #17211c;
+  font: 700 11px/17px Manrope, sans-serif;
+  text-align: center;
+  text-decoration: none;
 }
 
-.roll-c {
-  fill: var(--c);
-}
-
-.roll-ink {
-  fill: none;
-  stroke: var(--ci);
-  stroke-width: 0.9;
-  stroke-linecap: round;
-}
-
-.deal-below {
-  display: block;
-  height: 46px;
-  padding-top: 4px;
-}
-
-.deal-below .link {
-  min-height: 40px;
-  padding: 0;
-  font-size: 14px;
+.deal-acts > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 6px;
+  font: 700 16px/1.2 Manrope, sans-serif;
   white-space: nowrap;
+}
+
+.deal-acts .no {
+  color: var(--danger);
+}
+
+.deal-acts .quiet {
+  color: var(--text-2);
+}
+
+.deal-acts > :disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* Стопка нових заявок (ApplicationStack.tsx). */
@@ -6936,68 +7209,6 @@ div.sec-row:active {
 
 .heap-count .prev .icon {
   transform: scaleX(-1);
-}
-
-.deal-terms {
-  margin-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.deal-terms-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 48px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: 600 15px/1.3 Manrope, sans-serif;
-  text-align: left;
-}
-
-.deal-terms-head .icon {
-  color: var(--text-3);
-  transform: rotate(90deg);
-  transition: transform 0.2s;
-}
-
-.deal-terms-head[aria-expanded="true"] .icon {
-  transform: rotate(-90deg);
-}
-
-.deal-terms ul {
-  display: grid;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 0;
-  font-size: 14px;
-  line-height: 1.4;
-  list-style: none;
-}
-
-/* Дія аркуша: змінити умови чи відкрити договір. */
-.deal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 16px -18px -18px;
-  border-top: 1px solid var(--line);
-}
-
-.deal-actions button {
-  display: flex;
-  flex: 1 1 144px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 52px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--brand-ink);
-  font: 700 14px/1.2 Manrope, sans-serif;
-  white-space: nowrap;
 }
 
 /* ------------------------------------------------ карта й шторка (Explore.tsx, ADR 0038) */

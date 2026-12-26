@@ -313,55 +313,75 @@ function useShowingAction(onCard: (c: ApplicationCard) => void, onReload: () => 
 
 type CardProps = { card: ApplicationCard; onCard: (c: ApplicationCard) => void; onReload: () => void };
 
-/** Орендар пропонує час огляду — відповідь власника вгорі сторінки. */
-export function ShowingOffer({ card, onCard, onReload }: CardProps) {
+/** Вгорі сторінки: орендар пропонує час або пора сказати, як пройшов огляд. */
+export function ShowingAsk({ card, onCard, onReload }: CardProps) {
   const { busy, run } = useShowingAction(onCard, onReload);
-  const offer = card.proposed_at;
-  if (card.my_role !== "landlord" || !offer || !card.can_view) return null;
+  const offer = card.my_role === "landlord" ? card.proposed_at : null;
+  if (!card.can_view) return null;
+  if (offer)
+    return (
+      <section className="ask">
+        <StateLine text={t("sh_offer_title")} tone="action">
+          {formatSlot(offer)}
+        </StateLine>
+        <ProposalButtons busy={busy} onAnswer={(ok) => void run(() => api.answerProposal(card.id, offer, ok))} />
+      </section>
+    );
+  if (!card.showing?.can_answer) return null;
   return (
     <section className="ask">
-      <StateLine text={t("sh_offer_title")} tone="action">
-        {formatSlot(offer)}
+      <StateLine text={t("sh_how_was_it")} tone="action">
+        {formatSlot(card.showing.starts_at)}
       </StateLine>
-      <ProposalButtons busy={busy} onAnswer={(ok) => void run(() => api.answerProposal(card.id, offer, ok))} />
+      <div className="answer-list">
+        {ANSWERS.map((a) => (
+          <button key={a} className={a === "done" ? "button" : "button secondary"} disabled={busy} onClick={() => void run(() => api.answerShowing(card.id, a))}>
+            {k(`sh_answer_${a}`)}
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
 
-/** Рядок «Огляд»: коли він, календар і «як пройшло» — розгортаються на місці. */
-export function ShowingRow({ card, webApp, onCard, onReload, onApplication }: CardProps & { webApp: WebApp; onApplication: (id: string) => void }) {
-  const { busy, run } = useShowingAction(onCard, onReload);
+/** Клітинка «Огляд» на аркуші: коли він призначений — дата й час. */
+export function showingCell(card: ApplicationCard): { label: string; name?: string } | null {
+  if (!card.can_view) return null;
+  if (!card.showing) return { label: t("sh_card_title") };
+  const at = card.showing.starts_at;
+  const date = new Date(at).toLocaleDateString("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit" });
+  return { label: `${date}, ${hourOf(at)}`, name: `${t("sh_card_title")}: ${formatSlot(at)}` };
+}
+
+/** Шторка «Огляд»: коли він і календар. */
+export function ShowingSheet({ card, webApp, onCard, onReload, onApplication, onClose }: CardProps & { webApp: WebApp; onApplication: (id: string) => void; onClose: () => void }) {
+  const { run } = useShowingAction(onCard, onReload);
   const landlord = card.my_role === "landlord";
   const sh = card.showing;
-  if (!card.can_view) return null;
-
   const was = card.status === "showing_done";
-  const waiting = !landlord && !!card.proposed_at;
-  const line: Line | null = sh?.can_answer
-    ? { text: t("sh_how_was_it"), tone: "action" }
-    : waiting && card.proposed_at
-      ? { text: `${formatSlot(card.proposed_at)}. ${t("ap_wait_landlord")}` }
+  const line =
+    !landlord && card.proposed_at
+      ? `${formatSlot(card.proposed_at)}. ${t("ap_wait_landlord")}`
       : sh
-        ? { text: was ? k("sh_was", { when: formatSlot(sh.starts_at) }) : formatSlot(sh.starts_at) }
+        ? was
+          ? k("sh_was", { when: formatSlot(sh.starts_at) })
+          : formatSlot(sh.starts_at)
         : null;
   return (
-    <FoldRow key={sh?.can_answer ? "ask" : "row"} icon="clock" label={t(sh || waiting ? "sh_card_title" : landlord ? "sh_hours" : "sh_arrange")} line={line} startOpen={sh?.can_answer}>
-      {sh?.can_answer && (
-        <div className="answer-list">
-          {ANSWERS.map((a) => (
-            <button key={a} className={a === "done" ? "button" : "button secondary"} disabled={busy} onClick={() => void run(() => api.answerShowing(card.id, a))}>
-              {k(`sh_answer_${a}`)}
-            </button>
-          ))}
-        </div>
+    <Sheet label={t("sh_card_title")} onClose={onClose}>
+      {(close) => (
+        <>
+          <SheetHead title={t("sh_card_title")} onClose={close} />
+          {line && <p className="hint">{line}</p>}
+          {sh?.my_answer && !was && <p className="hint small">{k("sh_answered", { answer: k(`sh_answer_${sh.my_answer}`) })}</p>}
+          {landlord ? (
+            <OwnCalendar propertyId={card.listing.property_id} webApp={webApp} onApplication={onApplication} onChange={onReload} />
+          ) : (
+            card.can_book && <TenantCalendar card={card} webApp={webApp} run={run} />
+          )}
+        </>
       )}
-      {sh?.my_answer && !was && <p className="hint small">{k("sh_answered", { answer: k(`sh_answer_${sh.my_answer}`) })}</p>}
-      {landlord ? (
-        <OwnCalendar propertyId={card.listing.property_id} webApp={webApp} onApplication={onApplication} onChange={onReload} />
-      ) : (
-        card.can_book && <TenantCalendar card={card} webApp={webApp} run={run} />
-      )}
-    </FoldRow>
+    </Sheet>
   );
 }
 
