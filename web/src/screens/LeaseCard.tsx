@@ -14,7 +14,7 @@ import { Avatar, Divider, errorText, formatDate, Screen } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
 import { ContractBlock, type ContractHandle } from "./Contract";
 import { ContactRow, WayRow } from "./Applications";
-import { ApplicationPage, applicationSides, ContractPage, DealPath, externalState, KeysPage, leaseSides, payText, TermsPage, type PathPage } from "./DealPath";
+import { ApplicationPage, applicationSides, ContractPage, DealPath, externalState, KeysPage, leaseSides, payText, periodText, TermsPage, type PathPage } from "./DealPath";
 import type { Peel } from "./PaperSides";
 import { leaseAddress, offerToKeep, TerminationBlock, termsLines } from "./Leases";
 import { PaymentsBlock, PaySheet } from "./Payments";
@@ -325,7 +325,7 @@ export function LeaseBody({
           </div>
           <div>
             <dt>{t("lf_period")}</dt>
-            <dd>{t("ls_period", { from: formatDate(l.start_date), to: formatDate(l.end_date) })}</dd>
+            <dd>{periodText(l.start_date, l.end_date)}</dd>
           </div>
         </dl>
       </section>

@@ -4,6 +4,7 @@
 import { useRef, useState, type ReactNode } from "react";
 
 import { t } from "../i18n";
+import { calm } from "../writing";
 
 export type Role = "landlord" | "tenant";
 
@@ -17,7 +18,7 @@ export type TabAction = { label: string; tone?: "no" | "edit"; onClick: (peel: P
 export type Side = {
   role: Role;
   name: string;
-  /** wait — чекаємо (друкований текст), решта — від руки; signed — розчерк. */
+  /** Усе від руки, різниться кольором: wait — ще чекаємо (сірий); signed — розчерк. */
   kind: "wait" | "done" | "swap" | "no" | "signed";
   text: string;
   /** Твій хід: відповіді одна під одною замість стану. */
@@ -44,8 +45,6 @@ const ROLL_SVG = `<svg viewBox="0 0 20 48" width="20" height="48">
 <path class="roll-c" d="M1 5v38c0 2.4 4 4 9 4s9-1.600 9-4V5z"/><path d="M1 5v38c0 2.4 4 4 9 4s9-1.600 9-4V5z" fill="url(#paper-roll)"/>
 <ellipse class="roll-c" cx="10" cy="5" rx="9" ry="4"/><ellipse cx="10" cy="5" rx="9" ry="4" fill="#fff" fill-opacity=".4"/>
 <path class="roll-ink" d="M19 5c0 2-4 3.500-8.500 3.500S3.500 7 3.500 5.200 6 2.300 10 2.300s6 1.200 6 2.700-2.600 2.200-5.400 2.200S7 6.300 7 5.300s1.500-1.500 3.300-1.500"/></svg>`;
-
-const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Одна закладка: від вістря до краю аркуша, через край — і за аркуш. */
 function curlOne(tab: HTMLElement, delay: number): Curl {

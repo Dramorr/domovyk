@@ -8,8 +8,10 @@ import type { Application, ApplicationCard, ContractState, Lease } from "../api/
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { dayMonth, money } from "../sections";
+import { useStackHeight } from "../stackHeight";
 import { useSwipe } from "../swipe";
-import { ScatterText } from "../ui";
+import { formatDate, ScatterText } from "../ui";
+import { writeSheet } from "../writing";
 import { termsLines } from "./Leases";
 import { INK_MS, Sides, type Peel, type Role, type Side, type TabAction } from "./PaperSides";
 
@@ -22,6 +24,15 @@ export function DealPath({ id, pages, at, children }: { id: string; pages: PathP
   // Етап, до якого вже догорнули: новий відкриваємо, коли людина побачила, що в графі написано.
   const [now, setNow] = useState(() => Math.min(lastAt.get(id) ?? at, at));
   const [view, setView] = useState(now);
+  const stack = useStackHeight(view);
+  // Щойно відкритий етап пишеться на очах; далі аркуш лежить уже написаний.
+  const opened = useRef(now);
+  useLayoutEffect(() => {
+    if (view <= opened.current) return;
+    opened.current = view;
+    const sheet = stack.current?.children[view];
+    if (sheet instanceof HTMLElement) writeSheet(sheet);
+  }, [view, stack]);
   useEffect(() => {
     if (now === at) {
       lastAt.set(id, at);
@@ -47,14 +58,11 @@ export function DealPath({ id, pages, at, children }: { id: string; pages: PathP
   return (
     <>
       <section className="path-desk">
-        <div
-          className="path-stack"
-          {...handlers}
-        >
+        <div ref={stack} className="path-stack" {...handlers}>
           {pages.map((p, i) => (
             <article
               key={p.title}
-              className={`path-sheet${place(i)}`}
+              className={`path-sheet${place(i)}${shift < 0 && i === view + 1 && i <= now ? " peek" : ""}`}
               style={{ zIndex: pages.length - i, ...dragged(i) }}
               aria-hidden={i !== view}
               ref={(el) => {
@@ -101,15 +109,16 @@ export function DealPath({ id, pages, at, children }: { id: string; pages: PathP
 function Big({ children, small }: { children: ReactNode; small?: string }) {
   return (
     <span className="deal-price">
-      {children} {small && <small>{small}</small>}
+      <span>{children}</span> {small && <small>{small}</small>}
     </span>
   );
 }
 
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
+/** Рядок без назви (`null`) каже все сам — на всю ширину. */
+function Facts({ rows }: { rows: [string | null, ReactNode][] }) {
   return (
     <span className="deal-facts">
-      {rows.map(([label, value]) => [<span key={label}>{label}</span>, <b key={`${label}=`}>{value}</b>])}
+      {rows.map(([label, value]) => (label === null ? <b key="-" className="whole">{value}</b> : [<span key={label}>{label}</span>, <b key={`${label}=`}>{value}</b>]))}
     </span>
   );
 }
@@ -135,10 +144,9 @@ function Value({ now, next }: { now: string; next?: string }) {
   );
 }
 
-/** «05.01.27 – 04.12.27»: коротко, щоб строк уміщався в один рядок. */
-function periodText(from: string, to: string): string {
-  const short = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(2, 4)}`;
-  return `${short(from)} – ${short(to)}`.replace(/ /g, "\u00a0");
+/** «з 05.01.2027 до 04.12.2027». */
+export function periodText(from: string, to: string): string {
+  return t("dp_period", { from: formatDate(from), to: formatDate(to) });
 }
 
 const ROLES: Role[] = ["landlord", "tenant"];
@@ -255,7 +263,11 @@ export function ApplicationPage({ card, sides, busy }: { card: Application; side
     <>
       {landlord ? <Big>{personTitle(name, age)}</Big> : <Big small={t("dp_per_month")}>{price}</Big>}
       <Facts rows={rows} />
-      {card.message && <p className="deal-quote">«{card.message}»</p>}
+      {card.message && (
+        <p className="deal-quote">
+          <span>«{card.message}»</span>
+        </p>
+      )}
       <Sides sides={sides} busy={busy} />
     </>
   );
@@ -316,7 +328,7 @@ export function TermsPage({
       </Big>
       <Facts
         rows={[
-          [t("lf_period"), <Value key="p" now={period(now)} next={next ? period(next) : undefined} />],
+          [null, <Value key="p" now={period(now)} next={next ? period(next) : undefined} />],
           [t("lf_due"), <Value key="d" now={due(now)} next={next ? due(next) : undefined} />],
           [t("lf_deposit"), <Value key="s" now={deposit(now.deposit_amount)} next={next ? deposit(next.deposit_amount) : undefined} />],
         ]}
@@ -459,7 +471,7 @@ export function ContractPage({ l, contract, acts, busy, onOpen }: { l: Lease; co
   return (
     <>
       <Big small={t("dp_per_month")}>{money(l.rent_amount)}</Big>
-      <Facts rows={[[t("lf_period"), periodText(l.start_date, l.end_date)], ...people]} />
+      <Facts rows={[[null, periodText(l.start_date, l.end_date)], ...people]} />
       <Sides sides={sides} busy={busy} />
       <Action icon="doc" label={t("dp_open")} onClick={onOpen} />
     </>

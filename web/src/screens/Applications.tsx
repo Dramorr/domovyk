@@ -424,7 +424,9 @@ export function ApplicationScreen({
         <TermsPage now={deal.now} next={deal.proposal} pay={deal.pay ? payText(deal.pay) : null} sides={sides} busy={busy} />
       ) : (
         <>
-          <p className="deal-quote">{t("ap_no_terms")}</p>
+          <p className="deal-quote">
+            <span>{t("ap_no_terms")}</span>
+          </p>
           <Sides sides={sides} busy={busy} />
         </>
       ),
