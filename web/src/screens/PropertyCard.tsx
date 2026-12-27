@@ -32,7 +32,7 @@ import {
 } from "../sections";
 import { useLive } from "../live";
 import { confirm, type WebApp } from "../telegram";
-import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, formatDateTime, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseNav, onPath } from "./LeaseCard";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
@@ -45,7 +45,6 @@ type Nav = {
   onProfile: () => void;
   /** «Умови оренди» квартири й оголошення (ADR 0027, 0039). */
   onTerms: () => void;
-  /** Заявки й огляди. */
   onApplications: () => void;
   onMeters: () => void;
   onHistory: () => void;
@@ -85,8 +84,6 @@ function ListingStatus({ listing, canPublish, busy, onPause, onPublish }: { list
 function applicationsLine(ov: PropertyOverview): Line | null {
   if (ov.new_applications > 0 && ov.answer_until) return { text: t("row_app_answer", { date: dayMonth(ov.answer_until) }) };
   if (ov.deals_waiting) return { text: t("home_st_deals"), tone: "action" };
-  if (ov.showing_proposals > 0) return { text: t("row_app_proposal"), tone: "action" };
-  if (ov.next_showing_at) return { text: t("row_app_showing", { when: formatDateTime(ov.next_showing_at) }) };
   return ov.open_applications ? { text: tn("apps_open", ov.open_applications) } : null;
 }
 
@@ -296,6 +293,16 @@ export function PropertyCard({
       {!live && (listed || ov.open_applications > 0) && (
         <SectionRow icon="users" label={t("prp_tab_applications")} line={applicationsLine(ov)} call={ov.new_applications > 0 ? tn("apps_new", ov.new_applications) : null} onClick={nav.onApplications} />
       )}
+      {!live && listed && (
+        <ShowingsRow
+          propertyId={id}
+          webApp={webApp}
+          next={ov.next_showing_at}
+          proposals={ov.showing_proposals}
+          onApplication={leaseNav.onApplication}
+          onChange={() => reload(true)}
+        />
+      )}
       {free && (
         <SectionRow
           icon="wallet"
@@ -483,7 +490,7 @@ function TenantSheet({ leaseId, onClose }: { leaseId: string; onClose: () => voi
   );
 }
 
-/** Розділ об'єкта окремим екраном: «Заявки й огляди» або «Минулі оренди». */
+/** Розділ об'єкта окремим екраном: «Заявки» або «Минулі оренди». */
 export function PropertySectionScreen({
   id,
   section,
@@ -501,7 +508,6 @@ export function PropertySectionScreen({
 }) {
   const [prop, setProp] = useState<Property | null>(null);
   const [past, setPast] = useState<LeaseSummary[] | null>(null);
-  const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api.property(id).then(setProp).catch((e: unknown) => setError(errorText(e)));
@@ -516,12 +522,7 @@ export function PropertySectionScreen({
     <Screen onBack={onBack} title={t(title)} subtitle={prop ? formatAddress(prop) : undefined}>
       {error && <p className="error">{error}</p>}
       {section === "applications" ? (
-        <>
-          <Rows>
-            <ShowingsRow propertyId={id} webApp={webApp} onApplication={onApplication} onChange={() => setVersion((v) => v + 1)} />
-          </Rows>
-          <IncomingApplications propertyId={id} version={version} onOpen={onApplication} />
-        </>
+        <IncomingApplications propertyId={id} onOpen={onApplication} />
       ) : past ? (
         <LeaseRows items={past} webApp={webApp} showAddress={false} onOpen={onOpenLease} onHidden={(x) => setPast((xs) => xs?.filter((l) => l.id !== x) ?? null)} />
       ) : (
