@@ -11,7 +11,7 @@ import { useLiveData } from "../live";
 import { Header } from "../ui";
 import { calm } from "../writing";
 import { applicationState, LIVE_APPLICATIONS } from "./applicationState";
-import { applicationHead, applicationKind, ApplicationPage, applicationSides, ContractPage, dealSides } from "./DealPath";
+import { applicationHead, applicationKind, ApplicationPage, ApplicationPeople, applicationSides, ContractPage, dealSides } from "./DealPath";
 import { OnlineContext, PaperHead } from "./Paper";
 import { TermsPage } from "./PaperTerms";
 
@@ -182,7 +182,7 @@ function PileSheet({ item }: { item: Application }) {
     return (
       <>
         <PaperHead {...head} kind={t("dp_terms")} />
-        <TermsPage now={(!card.deal.proposal && card.deal.before) || card.deal.now} next={card.deal.proposal ?? card.deal.now} pay={null} landlord={item.my_role === "tenant" ? item.other.display_name : undefined} sides={dealSides(card, {})} />
+        <TermsPage now={(!card.deal.proposal && card.deal.before) || card.deal.now} next={card.deal.proposal ?? card.deal.now} pay={null} people={<ApplicationPeople card={card} />} sides={dealSides(card, {})} />
       </>
     );
   return (

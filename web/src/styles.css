@@ -6447,6 +6447,11 @@ div.sec-row:active {
   background: var(--bg);
 }
 
+/* Стіл — на всю ширину вікна разом зі смугою прокрутки: зайве обрізаємо. */
+.app:has(.path-desk) {
+  overflow-x: clip;
+}
+
 .path-sheet,
 .app:has(.path-desk) .card {
   --bg: #fff;
@@ -6546,6 +6551,7 @@ div.sec-row:active {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+  text-decoration-color: transparent;
 }
 
 /* Прогрес: крапка на етап, видовжена — сторінка, яку видно. Тапнути зручно й повз саму крапку. */
@@ -6607,8 +6613,7 @@ div.sec-row:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deal-more,
-  .deal-options path {
+  .deal-more {
     animation: none;
   }
 
@@ -6781,8 +6786,7 @@ div.sec-row:active {
   margin-top: 2px;
 }
 
-.deal-price + .deal-rows,
-.deal-edit + .deal-rows {
+.deal-price + .deal-rows {
   margin-top: 0;
 }
 
@@ -6859,21 +6863,37 @@ div.sec-row:active {
   align-items: last baseline;
 }
 
-/* «У мережі» — друга сторона зараз у застосунку. */
-.deal-role em {
-  margin-left: 7px;
-  color: #23804a;
-  font-size: 12px;
-  font-style: normal;
-  white-space: nowrap;
+/* Перші рядки аркуша — люди: ім'я й портрет біля краю, портрети — стовпчиком. */
+.deal-row > i + b:has(.deal-person) {
+  max-width: none;
 }
 
-.deal-role em::before {
-  content: "";
+.deal-person {
+  position: relative;
   display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 4px;
+  padding-right: 34px;
+}
+
+.deal-face {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+/* Ім'я пишеться, а портрет лежить на місці. */
+.deal-face .avatar {
+  -webkit-text-fill-color: currentColor;
+}
+
+/* Людина зараз у застосунку. */
+.deal-face u {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--surface);
   border-radius: 50%;
   background: #2fa862;
 }
@@ -6929,141 +6949,100 @@ div.sec-row:active {
   line-height: 1.4;
 }
 
-/* Правки на місці: підкреслене — тапнути, під ним поле або варіанти. */
-.deal-edit > button {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.deal-edit .deal-row,
+/* Правки на місці: підкреслене значення саме й є полем. */
+.deal-row.edit,
 .deal-locked .deal-row {
+  position: relative;
   min-height: 44px;
   align-items: center;
 }
 
-.deal-edit .deal-row > b,
-.deal-edit .deal-price > span {
-  padding-bottom: 1px;
+.deal-row.edit:has(.deal-was) {
+  align-items: last baseline;
+}
+
+.deal-price.edit {
+  cursor: text;
+}
+
+.deal-set {
+  white-space: nowrap;
+}
+
+.deal-was > .deal-set {
+  color: var(--amber-700);
+  font-weight: 700;
+}
+
+.deal-pick,
+.deal-num {
+  border: 0;
   border-bottom: 1.5px dashed var(--amber-700);
 }
 
-.deal-locked {
-  opacity: 0.55;
-}
-
-.deal-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px 6px;
-  padding-bottom: 10px;
-}
-
-.deal-steps {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.deal-steps button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
+/* Список і календар телефона лежать прозорими поверх рядка: тапаєш саме значення. */
+.deal-pick :is(select, input) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   padding: 0;
   border: 0;
-  background: none;
-  color: var(--brand-ink);
+  opacity: 0;
+  font-size: 16px; /* менше — iPhone наближає сторінку */
   cursor: pointer;
 }
 
-.deal-steps button:disabled {
-  opacity: 0.3;
-  cursor: default;
+/* Два поля в рядку — кожне над своїм значенням, але на всю висоту пальця. */
+.deal-pick:has(~ .deal-pick),
+.deal-pick ~ .deal-pick {
+  position: relative;
 }
 
-.deal-steps output {
-  min-width: 78px;
-  font-weight: 600;
-  text-align: center;
+.deal-pick:has(~ .deal-pick) > :is(select, input),
+.deal-pick ~ .deal-pick > :is(select, input) {
+  inset: -12px 0;
+  height: calc(100% + 24px);
 }
 
-.deal-input {
-  width: 128px;
-  height: 44px;
+.deal-pick:focus-within,
+.deal-num:focus {
+  border-bottom-style: solid;
+}
+
+.deal-num {
+  height: auto;
   padding: 0;
-  border: 0;
-  border-bottom: 1.5px solid var(--amber-700);
   border-radius: 0;
   outline: 0;
   background: none;
-  color: var(--amber-700);
-  font: 700 20px/1 Manrope, sans-serif;
-  text-align: center;
+  color: inherit;
+  font: inherit;
   -webkit-user-select: text;
   user-select: text;
 }
 
-.deal-input.date {
-  width: 142px;
-  color: var(--text);
-  font: 600 16px/1 Manrope, sans-serif;
+.deal-row .deal-num {
+  font-size: 16px;
+  text-align: right;
 }
 
-.deal-options {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 2px 4px;
+.deal-num::placeholder {
+  color: inherit;
+  opacity: 1;
 }
 
-/* Обраний варіант обведено, як на паперовому бланку. */
-.deal-options button {
-  position: relative;
-  min-height: 44px;
-  padding: 4px 14px;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: 600 15px/1.2 Manrope, sans-serif;
-  cursor: pointer;
-}
-
-.deal-options button[aria-checked="true"] {
-  color: var(--text);
-}
-
-.deal-options svg {
-  position: absolute;
-  inset: 1px -1px;
-  width: calc(100% + 2px);
-  height: calc(100% - 2px);
-  overflow: visible;
-  fill: none;
-  stroke: var(--amber-700);
-  stroke-width: 2;
-  stroke-linecap: round;
-  pointer-events: none;
-}
-
-.deal-options path {
-  vector-effect: non-scaling-stroke;
-  animation: circled 0.2s ease-out;
-}
-
-@keyframes circled {
-  from {
-    opacity: 0;
+/* Ширина — рівно за написаним; де браузер так не вміє, рахуємо цифри (PaperTerms). */
+@supports (field-sizing: content) {
+  .deal-num {
+    width: auto !important;
+    field-sizing: content;
   }
+}
+
+.deal-locked {
+  opacity: 0.55;
 }
 
 /* Договір — сам документ, окремим рядом на всю ширину. */
@@ -7267,6 +7246,11 @@ div.sec-row:active {
 
 .path-stack:has(.path-sheet:not(.past, .next, .far, .off) .deal-acts .main:only-child) .path-sheet:is(.next, .far)::after {
   width: 100%;
+}
+
+/* Аркуш ще переписується: на місці щойно натиснутої дії вже інша. */
+.deal-acts[data-wait] {
+  pointer-events: none;
 }
 
 .deal-acts .quiet {

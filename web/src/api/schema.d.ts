@@ -3741,6 +3741,8 @@ export interface components {
         };
         /** MemberOut */
         MemberOut: {
+            /** Avatar Version */
+            avatar_version?: string | null;
             /** Display Name */
             display_name: string;
             /** Joined At */

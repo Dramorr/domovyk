@@ -24,6 +24,7 @@ import {
   externalState,
   KeysPage,
   leaseHead,
+  LeasePeople,
   leaseSides,
   payText,
   type PathPage,
@@ -194,7 +195,6 @@ export function LeaseBody({
       : undefined,
   });
   const cells = contactCells(app, { onShowing: () => setShowing(true), chat: { unread: l.unread, open: onChat } });
-  const landlord = l.my_role === "landlord" ? undefined : l.members.find((m) => m.role === "landlord")?.display_name;
   const external = l.my_role === "co_tenant" ? { text: t("path_contract") } : externalState(contract);
   const pages: PathPage[] = [
     ...(l.application_id && l.my_role !== "co_tenant"
@@ -203,13 +203,14 @@ export function LeaseBody({
     {
       title: t("path_terms"),
       kind: t("dp_terms"),
+      mark: JSON.stringify([leaseDraft(l), l.proposal, l.agreement, l.members.length]),
       body: (
         <TermsPage
           now={(!l.proposal && l.before) || l}
           next={l.proposal ?? l}
           news={(l.my_role === "landlord" ? l.proposal : l.before) && `terms:${l.id}`}
           pay={pay}
-          landlord={landlord}
+          people={<LeasePeople l={l} />}
           sides={sides}
           cells={cells}
           busy={busy}
@@ -226,6 +227,7 @@ export function LeaseBody({
     },
     {
       title: t("path_contract"),
+      mark: contract ? JSON.stringify([contract.contract?.id, contract.contract?.status, contract.stale, contract.parties.map((p) => [p.legal_name, p.signature?.state])]) : undefined,
       body: (
         <ContractPage
           l={l}

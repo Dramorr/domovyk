@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import uuid
 from dataclasses import replace
@@ -9,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from PIL import Image
 
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
@@ -192,6 +194,12 @@ async def test_invite_flow_and_terms(env: tuple[Services, FakeDb]) -> None:
     assert joined.my_role == "responsible"
     assert joined.unread == 0  # системні повідомлення до приходу — не «нові»
     assert [m.role for m in joined.members] == ["landlord", "responsible"]
+    assert [m.avatar_version for m in joined.members] == [None, None]
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 640), "teal").save(buf, format="JPEG")
+    me = await s.users.set_avatar(TENANT, buf.getvalue())
+    seen = (await s.leases.get(OWNER, lease.id)).members  # портрет — на аркуші в обох
+    assert [m.avatar_version for m in seen] == [None, me.avatar_version]
     with pytest.raises(InviteInvalid):  # одноразове
         await s.leases.accept_invite(STRANGER, invite.token)
 
