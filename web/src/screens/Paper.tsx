@@ -5,6 +5,7 @@ import { createContext, useContext, useRef, type ReactNode } from "react";
 
 import { t } from "../i18n";
 import { Icon, type IconName } from "../icons";
+import { Avatar, type Person } from "../ui";
 
 export type Role = "landlord" | "tenant";
 
@@ -72,10 +73,12 @@ export function Big({ children, small }: { children: ReactNode; small?: string }
   );
 }
 
-/** «Назва … значення». Рядок без назви каже все сам — на всю ширину. */
-export function Row({ label, children }: { label?: string; children: ReactNode }) {
+/** «Назва … значення». Рядок без назви каже все сам — на всю ширину. `edit` — значення є полем. */
+export function Row({ label, edit, children }: { label?: string; edit?: boolean; children: ReactNode }) {
+  // Тап будь-де в рядку — у його поле.
+  const Tag = edit && label ? "label" : "span";
   return (
-    <span className="deal-row">
+    <Tag className={`deal-row${edit ? " edit" : ""}`}>
       {label && (
         <>
           <span>{label}</span>
@@ -83,7 +86,7 @@ export function Row({ label, children }: { label?: string; children: ReactNode }
         </>
       )}
       <b>{children}</b>
-    </span>
+    </Tag>
   );
 }
 
@@ -97,10 +100,33 @@ export function Value({ now, next }: { now: string; next?: string }) {
   );
 }
 
-// ------------------------------------------------------------ графи й низ аркуша
-
-/** Чия роль зараз у застосунку (ADR 0048): біля неї — зелена крапка. */
+/** Чия роль зараз у застосунку (ADR 0048): на її аватарі — зелена крапка. */
 export const OnlineContext = createContext<Role | null>(null);
+
+/** Перші рядки аркуша: кого він стосується. */
+export function People({ landlord, tenant }: Partial<Record<Role, Person | null>>) {
+  const online = useContext(OnlineContext);
+  return (
+    <>
+      {([["landlord", landlord], ["tenant", tenant]] as const).map(
+        ([role, p]) =>
+          p && (
+            <Row key={role} label={t(role === "landlord" ? "dp_landlord" : "dp_tenant")}>
+              <span className="deal-person">
+                {p.legal_name ?? p.display_name}
+                <span className="deal-face">
+                  <Avatar userId={p.user_id} version={p.avatar_version} name={p.display_name} size={26} />
+                  {online === role && <u role="img" aria-label={t("dp_online")} />}
+                </span>
+              </span>
+            </Row>
+          ),
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------ графи й низ аркуша
 
 /** Графа: стан, що змінився на очах, з'являється зліва направо. */
 function Slot({ side }: { side: Side }) {
@@ -139,7 +165,6 @@ function FootCell({ icon, label, name, mark, href, onClick }: Cell) {
 /** Низ аркуша: графи обох сторін, рядок людей і рядок дій. */
 export function Sides({ sides, cells = [], busy = false }: { sides: Side[]; cells?: Cell[]; busy?: boolean }) {
   // Головна дія — праворуч, під великим пальцем.
-  const online = useContext(OnlineContext);
   const acts = sides.flatMap((s) => [...(s.acts ?? []), ...(s.also ? [s.also] : [])]).reverse();
   return (
     <>
@@ -147,10 +172,7 @@ export function Sides({ sides, cells = [], busy = false }: { sides: Side[]; cell
         <div className="deal-sides">
           {sides.map((s) => (
             <div key={s.role} className="deal-side">
-              <span className="deal-role">
-                {t(s.role === "landlord" ? "dp_landlord" : "dp_tenant")}
-                {online === s.role && <em>{t("dp_online")}</em>}
-              </span>
+              <span className="deal-role">{t(s.role === "landlord" ? "dp_landlord" : "dp_tenant")}</span>
               <Slot side={s} />
             </div>
           ))}

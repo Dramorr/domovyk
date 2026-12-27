@@ -1623,6 +1623,7 @@ class LeasesService:
             MemberOut(
                 user_id=lease.landlord_user_id,
                 display_name=landlord.display_name if landlord else "",
+                avatar_version=landlord.avatar_version if landlord else None,
                 role="landlord",
                 joined_at=None,
             )
@@ -1633,6 +1634,7 @@ class LeasesService:
                 MemberOut(
                     user_id=m.user_id,
                     display_name=u.display_name if u else "",
+                    avatar_version=u.avatar_version if u else None,
                     role=m.role.value,
                     joined_at=m.joined_at,
                 )

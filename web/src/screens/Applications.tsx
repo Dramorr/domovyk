@@ -15,7 +15,7 @@ import { Facade } from "../facade";
 import { AllApplications, takeNear, useActiveApplications } from "./AllApplications";
 import { applicationState, LIVE_APPLICATIONS } from "./applicationState";
 import { ApplicationStack, DeclineSheet, freshApplications } from "./ApplicationStack";
-import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, applicationSides, dealSides, DealPath, payText, type PathPage } from "./DealPath";
+import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, ApplicationPeople, applicationSides, dealSides, DealPath, payText, type PathPage } from "./DealPath";
 import { INK_MS, Sides, type Cell } from "./Paper";
 import { canSend, TermsPage, toDraft, type Draft } from "./PaperTerms";
 import { PhotoImage } from "./Photos";
@@ -385,6 +385,7 @@ export function ApplicationScreen({
     {
       title: t("path_app"),
       kind: applicationKind(card),
+      mark: card.status,
       body: (
         <ApplicationPage
           card={card}
@@ -399,13 +400,14 @@ export function ApplicationScreen({
     {
       title: t("path_terms"),
       kind: t("dp_terms"),
+      mark: JSON.stringify([turn, card.status, deal?.now, deal?.proposal]),
       body: deal ? (
         <TermsPage
           now={(!deal.proposal && deal.before) || deal.now}
           next={deal.proposal ?? deal.now}
           news={(landlord ? deal.proposal : deal.before) && `terms:${card.id}`}
           pay={deal.pay ? payText(deal.pay) : null}
-          landlord={landlord ? undefined : card.other.display_name}
+          people={<ApplicationPeople card={card} />}
           sides={sides}
           cells={cells}
           busy={busy}

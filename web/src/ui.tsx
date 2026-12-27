@@ -51,6 +51,11 @@ type Nav = {
 /** Меню й шапка зареєстрованого користувача (App дає контекст). */
 export const NavContext = createContext<Nav | null>(null);
 
+/** Людина, як її видно на аркуші; у договорі — під повним ім'ям. */
+export type Person = { user_id: string; display_name: string; avatar_version?: string | null; legal_name?: string | null };
+/** Я сам: на аркушах стоять обидві сторони. */
+export const MeContext = createContext<Person | null>(null);
+
 type MenuItem = { key: string; icon: IconName; label: string; count?: number | null; onClick: () => void; active?: boolean };
 
 /** Меню знизу (ADR 0015): режим, розділи, корисні посилання. Нижньої панелі немає. */

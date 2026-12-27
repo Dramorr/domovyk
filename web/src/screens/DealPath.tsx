@@ -2,7 +2,7 @@
 // відгортаються вбік, крапки внизу лише показують прогрес. Однаковий для орендаря й власника.
 // Усе потрібне — на самому аркуші: шапка, стани в графах, люди й дії (Paper, ADR 0045).
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { Application, ApplicationCard, ContractState, Lease } from "../api/client";
 import { t, tn, type TextKey } from "../i18n";
@@ -12,13 +12,13 @@ import { dayMonth, money } from "../sections";
 import { useStackHeight } from "../stackHeight";
 import { useSwipe } from "../swipe";
 import { tintChrome } from "../telegram";
-import { Avatar, formatAddress, roomsText, ScatterText } from "../ui";
+import { Avatar, formatAddress, MeContext, roomsText, ScatterText } from "../ui";
 import { writeSheet } from "../writing";
 import { PhotoImage } from "./Photos";
-import { Big, INK_MS, OnlineContext, PaperHead, Row, Sides, type Action, type Cell, type Head, type Role, type Side } from "./Paper";
+import { Big, INK_MS, OnlineContext, PaperHead, People, Row, Sides, type Action, type Cell, type Head, type Role, type Side } from "./Paper";
 import { periodText } from "./PaperTerms";
 
-export type PathPage = { title: string; /** Рядок над заголовком; без нього — назва етапу. */ kind?: string; body?: ReactNode };
+export type PathPage = { title: string; /** Рядок над заголовком; без нього — назва етапу. */ kind?: string; /** Збережений стан аркуша: змінився — аркуш пишеться наново. */ mark?: string; body?: ReactNode };
 
 // Де людина була востаннє: етап змінився — видно, як аркуш відгортається.
 const lastAt = new Map<string, number>();
@@ -42,7 +42,7 @@ export function DealPath({
   id: string;
   /** Шапка в усіх аркушів одна: чия квартира або хто орендар. */
   head: Head;
-  /** Хто навпроти: про нього «у мережі». */
+  /** Хто навпроти: на його аватарі крапка, коли він у застосунку. */
   other: Role;
   pages: PathPage[];
   at: number;
@@ -66,6 +66,18 @@ export function DealPath({
     const sheet = stack.current?.children[view];
     if (sheet instanceof HTMLElement) writeSheet(sheet);
   }, [view, stack]);
+  // Погодили, зберегли, відповіли — аркуш переписується: видно, що дія пройшла (ADR 0050).
+  // Веде далі — новий етап і так напишеться сам.
+  const marks = useRef<(string | undefined)[]>([]);
+  const mark = pages[view]?.mark;
+  useLayoutEffect(() => {
+    if (locked) return;
+    const was = marks.current[view];
+    marks.current[view] = mark;
+    if (was === undefined || mark === undefined || was === mark || at !== now) return;
+    const sheet = stack.current?.children[view];
+    if (sheet instanceof HTMLElement) writeSheet(sheet);
+  }, [mark, locked, view, at, now, stack]);
   useEffect(() => {
     if (now === at) {
       lastAt.set(id, at);
@@ -264,14 +276,27 @@ export function applicationKind(card: Application): string {
   return `${t("path_app")} · ${dayMonth(card.created_at)}`;
 }
 
+/** Обидві сторони заявки: я й той, хто навпроти. */
+export function ApplicationPeople({ card }: { card: Application }) {
+  const me = useContext(MeContext);
+  return card.my_role === "tenant" ? <People landlord={card.other} tenant={me} /> : <People landlord={me} tenant={card.other} />;
+}
+
+/** Сторони оренди; у договорі — під повними іменами, щойно їх вписано. */
+export function LeasePeople({ l, contract }: { l: Lease; contract?: ContractState | null }) {
+  const of = (role: Role) => {
+    const p = l.members.find((m) => m.role === (role === "landlord" ? "landlord" : "responsible"));
+    return p && { ...p, legal_name: contract?.parties.find((x) => x.role === role)?.legal_name };
+  };
+  return <People landlord={of("landlord")} tenant={of("tenant")} />;
+}
+
 export function ApplicationPage({ card, sides, busy }: { card: Application; sides: Side[]; busy?: boolean }) {
   return (
     <>
-      {card.my_role === "tenant" && (
-        <div className="deal-rows">
-          <Row label={t("dp_landlord")}>{card.other.display_name}</Row>
-        </div>
-      )}
+      <div className="deal-rows">
+        <ApplicationPeople card={card} />
+      </div>
       {card.message && (
         <p className="deal-quote">
           <span>«{card.message}»</span>
@@ -410,17 +435,8 @@ export function ContractPage({
     <>
       <Big small={t("dp_per_month")}>{money(l.rent_amount)}</Big>
       <div className="deal-rows">
+        <LeasePeople l={l} contract={contract} />
         <Row>{periodText(l.start_date, l.end_date)}</Row>
-        {ROLES.map((role) => {
-          const name = contract?.parties.find((p) => p.role === role)?.legal_name;
-          return (
-            name && (
-              <Row key={role} label={t(role === "landlord" ? "dp_landlord" : "dp_tenant")}>
-                {name}
-              </Row>
-            )
-          );
-        })}
       </div>
       {/* Сам документ: спершу читають, тоді підписують. */}
       <button type="button" className="deal-paper" onClick={onOpen}>

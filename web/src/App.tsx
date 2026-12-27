@@ -23,7 +23,7 @@ import { RentTerms } from "./screens/RentTerms";
 import { PropertyCard, PropertySectionScreen } from "./screens/PropertyCard";
 import { LiveContext, usePulse } from "./live";
 import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
-import { errorText, Mascot, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
+import { errorText, Mascot, MeContext, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
 
 type State =
   | { kind: "loading" }
@@ -141,6 +141,7 @@ export function App() {
   useEffect(load, [load]);
 
   const user = state.kind === "ready" ? state.me.user : null;
+  const person = useMemo(() => user && { user_id: user.id, display_name: user.display_name, avatar_version: user.avatar_version }, [user]);
   const isStaff = user?.role === "moderator" || user?.role === "admin";
   const ready = !!user && user.status !== "deleted" && user.status !== "banned" && user.has_phone;
   const atHome = route.name === "home";
@@ -551,7 +552,9 @@ export function App() {
 
   return (
     <NavContext.Provider value={nav}>
-      <LiveContext.Provider value={tick}>{screen}</LiveContext.Provider>
+      <MeContext.Provider value={person}>
+        <LiveContext.Provider value={tick}>{screen}</LiveContext.Provider>
+      </MeContext.Provider>
       <Toaster />
     </NavContext.Provider>
   );

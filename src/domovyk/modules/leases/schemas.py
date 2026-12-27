@@ -224,6 +224,7 @@ class LeaseCreate(LeaseConditions):
 class MemberOut(BaseModel):
     user_id: uuid.UUID
     display_name: str
+    avatar_version: str | None = None
     role: PartyRole
     joined_at: datetime | None
 
