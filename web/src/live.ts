@@ -9,6 +9,7 @@ import { errorText } from "./ui";
 const PULSE_MS = 5_000;
 /** Не все дає подію (відкриті години, вимкнені сповіщення), тож зрідка перечитуємо й без неї. */
 const FULL_MS = 45_000;
+const ONLINE_MS = 10_000;
 
 const visible = () => document.visibilityState === "visible";
 
@@ -76,8 +77,8 @@ export function useLive(refresh: () => void): void {
 
 /** Дані екрана, які оновлюються самі. `load` — через useCallback; null — вантажити нічого.
  *  Відповідь, що спізнилась за дією людини (`set`), відкидаємо: вона старіша за побачене. */
-export function useLiveData<T>(load: (() => Promise<T>) | null) {
-  const [data, setData] = useState<T | null>(null);
+export function useLiveData<T>(load: (() => Promise<T>) | null, initial: T | null = null) {
+  const [data, setData] = useState<T | null>(initial);
   const [error, setError] = useState<string | null>(null);
   const run = useRef(0);
   const read = useCallback(
@@ -103,4 +104,30 @@ export function useLiveData<T>(load: (() => Promise<T>) | null) {
   useEffect(() => void reload(), [reload]);
   useLive(() => void read(true));
   return { data, error, set, reload };
+}
+
+/** «У мережі» (ADR 0048): чи інша сторона зараз у застосунку. `load` — через useCallback. */
+export function useOnline(load: (() => Promise<{ online: boolean }>) | null): boolean {
+  const [online, setOnline] = useState(false);
+  useEffect(() => {
+    setOnline(false);
+    if (!load) return;
+    let alive = true;
+    const ask = () => {
+      if (!visible()) return;
+      load().then(
+        (x) => alive && setOnline(x.online),
+        () => alive && setOnline(false),
+      );
+    };
+    ask();
+    const timer = window.setInterval(ask, ONLINE_MS);
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, [load]);
+  return online;
 }

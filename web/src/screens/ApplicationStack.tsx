@@ -1,17 +1,20 @@
 // Стопка нових заявок (FR-APP-2, ADR 0044, 0045): власник гортає аркуші й відповідає просто на заявці.
 // Свайп лише гортає, рішення — тільки рядком дій. Погодив останню — далі її умови (ADR 0047).
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
+import { useOnline } from "../live";
 import { useStackHeight } from "../stackHeight";
 import { useSwipe } from "../swipe";
 import { errorText, Sheet, SheetHead } from "../ui";
 import { writeSheet } from "../writing";
-import { applicationHead, applicationKind, ApplicationPage, applicationSides } from "./DealPath";
-import { INK_MS, PaperHead } from "./Paper";
+import { AllApplications } from "./AllApplications";
+import { LIVE_APPLICATIONS } from "./applicationState";
+import { applicationHead, applicationKind, ApplicationPage, applicationSides, useDeskTint } from "./DealPath";
+import { INK_MS, OnlineContext, PaperHead } from "./Paper";
 
 const REASONS: DeclineReason[] = ["rented", "terms", "other"];
 const FLY_MS = 380;
@@ -63,7 +66,7 @@ export function ApplicationStack({
   items,
   onCard,
   onSeen,
-  onApproved,
+  onOpen,
   onEmpty,
 }: {
   /** Усі заявки квартири: нові відбираємо самі. */
@@ -71,8 +74,8 @@ export function ApplicationStack({
   /** Відповіли — заявка вже не нова. */
   onCard: (card: ApplicationCard) => void;
   onSeen: (id: string) => void;
-  /** Погодили, і нових більше немає: далі — умови з цією людиною. */
-  onApproved: (id: string) => void;
+  /** Сторінка заявки: погодили останню нову — її умови; або обрали іншу у «Всіх заявках». */
+  onOpen: (id: string) => void;
   /** Аркушів не лишилось. */
   onEmpty: () => void;
 }) {
@@ -146,6 +149,10 @@ export function ApplicationStack({
     if (!first && sheet) writeSheet(sheet);
   }, [front, stack]);
 
+  useDeskTint();
+  const id = item?.id;
+  const online = useOnline(useMemo(() => (id ? () => api.applicationOnline(id) : null), [id]));
+
   if (!item) return null;
 
   async function leave(dir: 1 | -1, to: string | null) {
@@ -166,7 +173,7 @@ export function ApplicationStack({
       setHeld({ ...item, status });
       await pause(INK_MS);
       if (!alive.current) return;
-      if (status === "approved" && latest.current.every((x) => x.id === item.id)) return onApproved(item.id);
+      if (status === "approved" && latest.current.every((x) => x.id === item.id)) return onOpen(item.id);
       await leave(1, (people[at + 1] ?? people[at - 1])?.id ?? null);
       onCard(card);
     } catch (e) {
@@ -208,7 +215,7 @@ export function ApplicationStack({
   };
 
   return (
-    <>
+    <OnlineContext.Provider value={online ? "tenant" : null}>
       <section className="path-desk heap">
         <div ref={stack} className="path-stack" {...handlers}>
           {people.length > 2 && <span className="path-sheet far" aria-hidden />}
@@ -227,10 +234,15 @@ export function ApplicationStack({
           </div>
         )}
       </section>
+      <AllApplications
+        items={items.filter((x) => LIVE_APPLICATIONS.has(x.status) || x.signing)}
+        current={item.id}
+        onOpen={(x) => (people.some((p) => p.id === x) ? setCur(x) : onOpen(x))}
+      />
       {error && <p className="error">{error}</p>}
       {declining && (
         <DeclineSheet onPick={(reason) => void decide("declined", () => api.declineApplication(item.id, reason))} onClose={() => setDeclining(false)} />
       )}
-    </>
+    </OnlineContext.Provider>
   );
 }

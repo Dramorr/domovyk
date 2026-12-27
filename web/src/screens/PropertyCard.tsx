@@ -16,7 +16,7 @@ import {
   type RentOffer,
   type TenantCard,
 } from "../api/client";
-import { t, tn, type TextKey } from "../i18n";
+import { t, tn } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import {
   dayMonth,
@@ -517,13 +517,12 @@ export function PropertySectionScreen({
         .then((all) => setPast(all.filter((l) => l.property_id === id && l.my_role === "landlord" && !isOpenLease(l.status))))
         .catch((e: unknown) => setError(errorText(e)));
   }, [id, section]);
-  const title: TextKey = section === "applications" ? "prp_tab_applications" : "prp_history_title";
+  const subtitle = prop ? formatAddress(prop) : undefined;
+  if (section === "applications") return <IncomingApplications propertyId={id} subtitle={subtitle} onBack={onBack} onOpen={onApplication} />;
   return (
-    <Screen onBack={onBack} title={t(title)} subtitle={prop ? formatAddress(prop) : undefined}>
+    <Screen onBack={onBack} title={t("prp_history_title")} subtitle={subtitle}>
       {error && <p className="error">{error}</p>}
-      {section === "applications" ? (
-        <IncomingApplications propertyId={id} onOpen={onApplication} />
-      ) : past ? (
+      {past ? (
         <LeaseRows items={past} webApp={webApp} showAddress={false} onOpen={onOpenLease} onHidden={(x) => setPast((xs) => xs?.filter((l) => l.id !== x) ?? null)} />
       ) : (
         !error && <div className="skeleton" />

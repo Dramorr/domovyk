@@ -44,6 +44,12 @@ class PulseOut(BaseModel):
     version: int
 
 
+class PresenceOut(BaseModel):
+    """Чи інша сторона зараз у застосунку (ADR 0048)."""
+
+    online: bool
+
+
 def feed_item(entry: FeedEntry, render: Renderer) -> FeedItemOut | None:
     message = render(PendingNotification(entry.id, _NO_USER, entry.type, entry.payload))
     if message is None:

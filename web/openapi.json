@@ -407,6 +407,11 @@
               }
             ]
           },
+          "signing": {
+            "default": false,
+            "title": "Signing",
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/ApplicationStatus"
           },
@@ -569,6 +574,11 @@
                 "type": "null"
               }
             ]
+          },
+          "signing": {
+            "default": false,
+            "title": "Signing",
+            "type": "boolean"
           },
           "status": {
             "$ref": "#/components/schemas/ApplicationStatus"
@@ -5289,6 +5299,20 @@
         "title": "PhotoOut",
         "type": "object"
       },
+      "PresenceOut": {
+        "description": "Чи інша сторона зараз у застосунку (ADR 0048).",
+        "properties": {
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "online"
+        ],
+        "title": "PresenceOut",
+        "type": "object"
+      },
       "PropertyCreate": {
         "properties": {
           "address": {
@@ -7960,6 +7984,7 @@
           "terms_proposed",
           "proposal_accepted",
           "proposal_declined",
+          "proposal_withdrawn",
           "contract_ready",
           "contract_signed_by",
           "contract_external",
@@ -9443,6 +9468,62 @@
           }
         },
         "summary": "Post Application Message"
+      }
+    },
+    "/api/v1/applications/{application_id}/online": {
+      "get": {
+        "operationId": "application_online_api_v1_applications__application_id__online_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Application Online"
       }
     },
     "/api/v1/applications/{application_id}/proposal": {
@@ -12401,6 +12482,62 @@
           }
         },
         "summary": "Set Lease Notification Prefs"
+      }
+    },
+    "/api/v1/leases/{lease_id}/online": {
+      "get": {
+        "operationId": "lease_online_api_v1_leases__lease_id__online_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lease Online"
       }
     },
     "/api/v1/leases/{lease_id}/overview": {
@@ -17050,7 +17187,7 @@
     },
     "/api/v1/pulse": {
       "get": {
-        "description": "Легке питання відкритого екрана «чи є нове» (раз на кілька секунд).",
+        "description": "Легке питання відкритого екрана «чи є нове»; воно ж позначає «у мережі».",
         "operationId": "pulse_api_v1_pulse_get",
         "parameters": [
           {

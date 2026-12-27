@@ -81,6 +81,7 @@ def users_config(settings: Settings) -> UsersConfig:
         terms_url=settings.terms_url,
         privacy_url=settings.privacy_url,
         min_age=settings.user_min_age,
+        online_seconds=settings.user_online_seconds,
     )
 
 

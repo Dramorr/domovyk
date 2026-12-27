@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from domovyk.adapters.images.base import ImageProcessor, ImageRejected
 from domovyk.adapters.storage.base import FileStorage
@@ -83,6 +83,9 @@ class UsersConfig:
     # Мінімальний вік, щоб орендувати чи здавати (повна дієздатність, ЦКУ ст. 34; ADR 0016).
     min_age: int = 18
     avatar_max_bytes: int = 15 * 1024 * 1024
+    # «У мережі» (ADR 0048): відкритий застосунок озивається раз на 5 с, позначку оновлюємо рідше.
+    online_seconds: int = 40
+    touch_seconds: int = 15
 
 
 class UsersService:
@@ -170,6 +173,19 @@ class UsersService:
         """Для інших модулів: ім'я, роль, Telegram ID власника тощо."""
         async with self._tx.begin() as tx:
             return await self._repo(tx).get(user_id)
+
+    async def touch(self, telegram_uid: int) -> None:
+        """Застосунок відкрито на екрані (ADR 0048)."""
+        now = self._clock.now()
+        stale = now - timedelta(seconds=self._config.touch_seconds)
+        async with self._tx.begin() as tx:
+            await self._repo(tx).touch(IdentityProvider.TELEGRAM, str(telegram_uid), now, stale)
+
+    async def online(self, user_id: uuid.UUID) -> bool:
+        """Лише «зараз у застосунку»; коли був востаннє — не кажемо нікому."""
+        since = self._clock.now() - timedelta(seconds=self._config.online_seconds)
+        async with self._tx.begin() as tx:
+            return await self._repo(tx).active_since(user_id, since)
 
     async def party_profile(self, user_id: uuid.UUID) -> PartyProfile | None:
         """Для заявок (FR-APP-1): ім'я, з якого часу на Домовику, вік. Без контактів."""

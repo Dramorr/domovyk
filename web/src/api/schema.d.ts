@@ -161,6 +161,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{application_id}/online": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Application Online */
+        get: operations["application_online_api_v1_applications__application_id__online_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/applications/{application_id}/proposal": {
         parameters: {
             query?: never;
@@ -911,6 +928,23 @@ export interface paths {
         get: operations["lease_notification_prefs_api_v1_leases__lease_id__notifications_get"];
         /** Set Lease Notification Prefs */
         put: operations["set_lease_notification_prefs_api_v1_leases__lease_id__notifications_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{lease_id}/online": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lease Online */
+        get: operations["lease_online_api_v1_leases__lease_id__online_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2057,7 +2091,7 @@ export interface paths {
         };
         /**
          * Pulse
-         * @description Легке питання відкритого екрана «чи є нове» (раз на кілька секунд).
+         * @description Легке питання відкритого екрана «чи є нове»; воно ж позначає «у мережі».
          */
         get: operations["pulse_api_v1_pulse_get"];
         put?: never;
@@ -2437,6 +2471,11 @@ export interface components {
             /** Proposed At */
             proposed_at?: string | null;
             showing?: components["schemas"]["ShowingOut"] | null;
+            /**
+             * Signing
+             * @default false
+             */
+            signing: boolean;
             status: components["schemas"]["ApplicationStatus"];
             /** Unread */
             unread: number;
@@ -2486,6 +2525,11 @@ export interface components {
             /** Proposed At */
             proposed_at?: string | null;
             showing?: components["schemas"]["ShowingOut"] | null;
+            /**
+             * Signing
+             * @default false
+             */
+            signing: boolean;
             status: components["schemas"]["ApplicationStatus"];
             /** Unread */
             unread: number;
@@ -4195,6 +4239,14 @@ export interface components {
             /** Width */
             width: number;
         };
+        /**
+         * PresenceOut
+         * @description Чи інша сторона зараз у застосунку (ADR 0048).
+         */
+        PresenceOut: {
+            /** Online */
+            online: boolean;
+        };
         /** PropertyCreate */
         PropertyCreate: {
             address: components["schemas"]["AddressIn"];
@@ -5032,7 +5084,7 @@ export interface components {
          * @description Системні повідомлення (FR-CHT-2). Текст — у файлі локалізації інтерфейсу.
          * @enum {string}
          */
-        SystemCode: "lease_created" | "member_joined" | "member_left" | "terms_accepted" | "terms_change_requested" | "terms_declined" | "terms_updated" | "lease_cancelled" | "terms_proposed" | "proposal_accepted" | "proposal_declined" | "contract_ready" | "contract_signed_by" | "contract_external" | "contract_external_rejected" | "lease_activated" | "termination_requested" | "termination_withdrawn" | "lease_ended" | "payment_reported" | "payment_confirmed" | "payment_rejected";
+        SystemCode: "lease_created" | "member_joined" | "member_left" | "terms_accepted" | "terms_change_requested" | "terms_declined" | "terms_updated" | "lease_cancelled" | "terms_proposed" | "proposal_accepted" | "proposal_declined" | "proposal_withdrawn" | "contract_ready" | "contract_signed_by" | "contract_external" | "contract_external_rejected" | "lease_activated" | "termination_requested" | "termination_withdrawn" | "lease_ended" | "payment_reported" | "payment_confirmed" | "payment_rejected";
         /**
          * Target
          * @description Куди веде кнопка картки «Зараз» (вкладка чи екран сторінки).
@@ -5714,6 +5766,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    application_online_api_v1_applications__application_id__online_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresenceOut"];
                 };
             };
             /** @description Validation Error */
@@ -7438,6 +7523,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaseNotificationPrefs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lease_online_api_v1_leases__lease_id__online_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresenceOut"];
                 };
             };
             /** @description Validation Error */

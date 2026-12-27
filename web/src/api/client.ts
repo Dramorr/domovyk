@@ -398,6 +398,9 @@ export const api = {
       `/api/v1/applications/incoming${propertyId ? `?property_id=${encodeURIComponent(propertyId)}` : ""}`,
     ),
   application: (id: string) => request<ApplicationCard>("GET", a(id)),
+  /** Чи інша сторона зараз у застосунку (ADR 0048). */
+  applicationOnline: (id: string) => request<S["PresenceOut"]>("GET", `${a(id)}/online`),
+  leaseOnline: (id: string) => request<S["PresenceOut"]>("GET", `/api/v1/leases/${encodeURIComponent(id)}/online`),
   approveApplication: (id: string) => request<ApplicationCard>("POST", `${a(id)}/approve`),
   declineApplication: (id: string, reason: DeclineReason | null) =>
     request<ApplicationCard>("POST", `${a(id)}/decline`, { reason }),

@@ -76,6 +76,7 @@ class _User:
     personal: PersonalIn = field(default_factory=PersonalIn)
     avatar_key: str | None = None
     avatar_at: datetime | None = None
+    active_at: datetime | None = None
 
 
 @dataclass
@@ -203,6 +204,17 @@ class FakeUsersRepository:
 
     async def set_display_name(self, user_id: uuid.UUID, name: str) -> None:
         self.db.users[user_id].display_name = name
+
+    async def touch(
+        self, provider: IdentityProvider, uid: str, now: datetime, stale: datetime
+    ) -> None:
+        for u in self.db.users.values():
+            if self._uid(u.id, provider) == uid and (not u.active_at or u.active_at < stale):
+                u.active_at = now
+
+    async def active_since(self, user_id: uuid.UUID, since: datetime) -> bool:
+        at = self.db.users[user_id].active_at
+        return at is not None and at >= since
 
     async def set_mode(self, user_id: uuid.UUID, mode: AppMode) -> None:
         self.db.users[user_id].mode = mode

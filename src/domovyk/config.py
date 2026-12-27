@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     tenant_max_open_leases: int = Field(default=2, ge=1, le=20)
     # Мінімальний вік для оренди й здавання (ADR 0016): повна дієздатність — 18.
     user_min_age: int = Field(default=18, ge=14, le=21)
+    # «У мережі» (ADR 0048): застосунок на екрані озивався не давніше, ніж N секунд тому.
+    user_online_seconds: int = Field(default=40, ge=20, le=600)
     # Скасовану оренду стираємо повністю (з чатом і файлами) через N днів (FR-LSE-9).
     lease_cancelled_retention_days: int = Field(default=30, ge=0, le=365)
     # Мінімальна заповненість анкети для публікації оголошення, %.

@@ -11,10 +11,11 @@ import { Facade } from "../facade";
 import { dayMonth, money } from "../sections";
 import { useStackHeight } from "../stackHeight";
 import { useSwipe } from "../swipe";
+import { tintChrome } from "../telegram";
 import { Avatar, formatAddress, roomsText, ScatterText } from "../ui";
 import { writeSheet } from "../writing";
 import { PhotoImage } from "./Photos";
-import { Big, INK_MS, PaperHead, Row, Sides, type Action, type Cell, type Head, type Role, type Side } from "./Paper";
+import { Big, INK_MS, OnlineContext, PaperHead, Row, Sides, type Action, type Cell, type Head, type Role, type Side } from "./Paper";
 import { periodText } from "./PaperTerms";
 
 export type PathPage = { title: string; /** Рядок над заголовком; без нього — назва етапу. */ kind?: string; body?: ReactNode };
@@ -22,21 +23,35 @@ export type PathPage = { title: string; /** Рядок над заголовко
 // Де людина була востаннє: етап змінився — видно, як аркуш відгортається.
 const lastAt = new Map<string, number>();
 
+/** Сторінка з аркушами — вся в кольорі столу (styles.css), і панелі Telegram теж. */
+export function useDeskTint(): void {
+  useEffect(() => tintChrome(getComputedStyle(document.documentElement).getPropertyValue("--brand-50").trim()), []);
+}
+
 export function DealPath({
   id,
   head,
+  other,
   pages,
   at,
   locked = false,
+  online = false,
+  all,
   children,
 }: {
   id: string;
   /** Шапка в усіх аркушів одна: чия квартира або хто орендар. */
   head: Head;
+  /** Хто навпроти: про нього «у мережі». */
+  other: Role;
   pages: PathPage[];
   at: number;
   /** Правлять умови — аркуш не гортається. */
   locked?: boolean;
+  /** Інша сторона зараз у застосунку. */
+  online?: boolean;
+  /** «Всі заявки» — одразу під аркушем, на будь-якому етапі. */
+  all?: ReactNode;
   children?: ReactNode;
 }) {
   // Етап, до якого вже догорнули: новий відкриваємо, коли людина побачила, що в графі написано.
@@ -73,8 +88,9 @@ export function DealPath({
     return undefined;
   };
 
+  useDeskTint();
   return (
-    <>
+    <OnlineContext.Provider value={online ? other : null}>
       <section className="path-desk">
         <div ref={stack} className="path-stack" {...handlers}>
           {pages.map((p, i) => (
@@ -111,6 +127,7 @@ export function DealPath({
           ))}
         </ol>
       </section>
+      {!locked && all}
       {view !== now && (
         <button type="button" className="button secondary path-back" onClick={() => setView(now)}>
           {t("path_to_now")}
@@ -118,7 +135,7 @@ export function DealPath({
       )}
       {/* Не прибираємо, а ховаємо: у договорі людина могла вже щось вписати. */}
       <div hidden={view !== now}>{children}</div>
-    </>
+    </OnlineContext.Provider>
   );
 }
 
@@ -327,10 +344,10 @@ export function dealSides(card: ApplicationCard, acts: TermsActs & { setup?: () 
   const agreed = card.deal_turn === "agreed";
   const sides = termsSides(card.my_role === "landlord" ? "landlord" : "tenant", { landlord: true, tenant: agreed }, card.deal.proposal ? "tenant" : null, acts);
   const landlord = sides[0];
-  // Умови погоджено — далі крок власника: договір.
+  // Умови погоджено — далі крок власника: договір. Доти він може обирати між кількома людьми.
   if (agreed && landlord && !landlord.acts) {
-    if (!acts.contract) sides[0] = { ...landlord, kind: "wait", text: t("dp_prepares") };
-    else sides[0] = { ...landlord, acts: [{ label: t("ap_to_contract"), icon: "doc", onClick: acts.contract }, ...(landlord.also ? [landlord.also] : [])], also: undefined };
+    if (card.my_role === "tenant") sides[0] = { ...landlord, kind: "wait", text: t("dp_choosing") };
+    else if (acts.contract) sides[0] = { ...landlord, acts: [{ label: t("ap_to_contract"), icon: "doc", onClick: acts.contract }, ...(landlord.also ? [landlord.also] : [])], also: undefined };
   }
   return sides;
 }

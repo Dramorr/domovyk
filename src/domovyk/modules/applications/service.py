@@ -323,7 +323,11 @@ class ApplicationsService:
             app = await self._negotiable(tx, ctx)
             current = self._current_deal(app, offer)
             same = current == data
-            if ctx.role == "tenant" and same:
+            if ctx.role == "tenant" and same and app.deal_proposal:
+                # Повернув останню зміну назад: пропозиції більше немає, погоджує — окремою дією.
+                await self._repo(tx).update(app.id, deal_proposal=None, deal_proposed_at=None)
+                await self._tell_deal(tx, ctx, "terms_withdrawn")
+            elif ctx.role == "tenant" and same:
                 # Повернувся до чинних умов — отже, погоджується з ними.
                 await self._save_agreement(tx, ctx, data)
             elif ctx.role == "tenant":
@@ -506,6 +510,16 @@ class ApplicationsService:
         async with self._tx.begin() as tx:
             conversation = await self._chat.ensure_for_application(tx, application_id)
             await self._chat.mark_read(tx, conversation, user.id, message_id)
+
+    async def other_online(self, telegram_uid: int, application_id: uuid.UUID) -> bool:
+        """Чи інша сторона зараз у застосунку (ADR 0048)."""
+        user = await self._users.require_active(telegram_uid)
+        ctx = await self._ctx(user, application_id)
+        if ctx.app.status not in OPEN and not ctx.signing:
+            return False  # заявку закрито — більше не наша справа
+        return await self._users.online(
+            ctx.prop.owner_user_id if ctx.role == "tenant" else ctx.app.tenant_user_id
+        )
 
     # ------------------------------------------------------- огляди (M6.5)
 
@@ -1130,7 +1144,10 @@ class ApplicationsService:
             if prop is None:
                 continue
             role = "tenant" if app.tenant_user_id == user.id else "landlord"
-            out.append(await self._out(user, _Ctx(app, listing, prop, role)))
+            signing = app.status is ApplicationStatus.LEASE_CREATED and (
+                app.lease_id is not None and await self._leases.is_signing(app.lease_id)
+            )
+            out.append(await self._out(user, _Ctx(app, listing, prop, role, signing)))
         return out
 
     async def _deal(self, ctx: _Ctx) -> DealOut | None:
@@ -1227,6 +1244,7 @@ class ApplicationsService:
             showing=showing,
             proposed_at=self._proposal(ctx.app),
             deal_turn=await self._turn(ctx),
+            signing=ctx.signing,
         )
 
     async def _notify(

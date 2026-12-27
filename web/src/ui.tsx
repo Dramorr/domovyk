@@ -202,6 +202,10 @@ export function Sheet({
 
 // ------------------------------------------------------------- оболонка
 
+/** Хто слухає «Назад»: екран, а поверх нього — те, що відкрили останнім. Спрацьовує лише верхній. */
+const backs: { current: (() => void) | undefined }[] = [];
+const goBack = () => backs[backs.length - 1]?.current?.();
+
 /** «Назад» — рідною кнопкою Telegram; true, якщо вона є (тоді своєї в шапці не треба). */
 function useNativeBack(onBack?: () => void): boolean {
   const button = nativeBackButton(getWebApp());
@@ -210,11 +214,15 @@ function useNativeBack(onBack?: () => void): boolean {
   const wanted = !!onBack;
   useEffect(() => {
     if (!button || !wanted) return;
-    const handler = () => latest.current?.();
-    button.onClick(handler);
-    button.show();
+    backs.push(latest);
+    if (backs.length === 1) {
+      button.onClick(goBack);
+      button.show();
+    }
     return () => {
-      button.offClick(handler);
+      backs.splice(backs.indexOf(latest), 1);
+      if (backs.length > 0) return;
+      button.offClick(goBack);
       button.hide();
     };
   }, [button, wanted]);

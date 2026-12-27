@@ -115,6 +115,15 @@ export function applyBrandChrome(app: WebApp): void {
   if (app.isVersionAtLeast("7.10")) app.setBottomBarColor?.("#ffffff");
 }
 
+/** Панелі Telegram у колір тла сторінки (аркуші лежать на шавлієвому). Повертає «як було». */
+export function tintChrome(color: string): () => void {
+  const app = getWebApp();
+  if (!app?.isVersionAtLeast("6.1")) return () => undefined;
+  app.setHeaderColor?.(color);
+  app.setBackgroundColor?.(color);
+  return () => applyBrandChrome(app);
+}
+
 /** Поки на екрані карта, рух пальцем униз не згортає застосунок (Bot API 7.7). Повертає «відпустити». */
 export function holdVerticalSwipes(app: WebApp): () => void {
   if (!app.isVersionAtLeast("7.7")) return () => undefined;

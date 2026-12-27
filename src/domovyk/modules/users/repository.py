@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
@@ -42,6 +42,10 @@ class UsersRepository(Protocol):
         self, user_id: uuid.UUID, status: UserStatus, *, deleted_at: datetime | None = None
     ) -> None: ...
     async def set_display_name(self, user_id: uuid.UUID, name: str) -> None: ...
+    async def touch(
+        self, provider: IdentityProvider, uid: str, now: datetime, stale: datetime
+    ) -> None: ...
+    async def active_since(self, user_id: uuid.UUID, since: datetime) -> bool: ...
     async def set_mode(self, user_id: uuid.UUID, mode: AppMode) -> None: ...
     async def add_consent(
         self, user_id: uuid.UUID, document: ConsentDocument, version: str, at: datetime
@@ -149,12 +153,36 @@ class SqlUsersRepository:
     ) -> None:
         values: dict[str, object] = {"status": status}
         if deleted_at is not None:
-            values["deleted_at"] = deleted_at
+            values |= {"deleted_at": deleted_at, "last_active_at": None}
         await self._s.execute(update(UserRow).where(UserRow.id == user_id).values(**values))
 
     async def set_mode(self, user_id: uuid.UUID, mode: AppMode) -> None:
         await self._s.execute(
             update(UserRow).where(UserRow.id == user_id).values(app_mode=mode.value)
+        )
+
+    async def touch(
+        self, provider: IdentityProvider, uid: str, now: datetime, stale: datetime
+    ) -> None:
+        """Людина в застосунку. Пишемо, лише коли попередня позначка старша за `stale`."""
+        owner = select(AuthIdentityRow.user_id).where(
+            AuthIdentityRow.provider == provider, AuthIdentityRow.provider_uid == uid
+        )
+        await self._s.execute(
+            update(UserRow)
+            .where(
+                UserRow.id.in_(owner),
+                or_(UserRow.last_active_at.is_(None), UserRow.last_active_at < stale),
+            )
+            .values(last_active_at=now)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def active_since(self, user_id: uuid.UUID, since: datetime) -> bool:
+        return bool(
+            await self._s.scalar(
+                select(exists().where(UserRow.id == user_id, UserRow.last_active_at >= since))
+            )
         )
 
     async def set_display_name(self, user_id: uuid.UUID, name: str) -> None:
