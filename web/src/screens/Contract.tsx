@@ -292,6 +292,20 @@ export function ContractBlock({
   }
 
   const myName = me?.legal_name ?? null;
+  const nameForm = (
+    <NameForm
+      initial={myName ?? s.landlord_name_hint}
+      fromDoc={!myName && !!s.landlord_name_hint}
+      busy={busy}
+      onSave={(name) =>
+        run(async () => {
+          const r = await api.setLegalName(leaseId, name);
+          setEditName(false);
+          return r;
+        })
+      }
+    />
+  );
   const showNameForm = me && (!myName || editName) && !(live && me.signature);
 
   return (
@@ -310,20 +324,7 @@ export function ContractBlock({
               <span className="hint small">{k(`ct_party_${p.role}`)}</span>
             </div>
           ))}
-          {showNameForm && (
-            <NameForm
-              initial={myName ?? s.landlord_name_hint}
-              fromDoc={!myName && !!s.landlord_name_hint}
-              busy={busy}
-              onSave={(name) =>
-                run(async () => {
-                  const r = await api.setLegalName(leaseId, name);
-                  setEditName(false);
-                  return r;
-                })
-              }
-            />
-          )}
+          {showNameForm && nameForm}
           {me && myName && !editName && (
             <button className="link" onClick={() => setEditName(true)}>
               {t("ct_name_edit")}
@@ -373,6 +374,15 @@ export function ContractBlock({
           {me?.signature?.state === "review" && s.require_moderator && (
             <p className="hint small">{t("ct_review_tip")}</p>
           )}
+          {/* Договір формується сам, щойно вписано обидва ПІБ: помилку виправляють, доки ніхто не підписав. */}
+          {me && s.parties.every((p) => !p.signature) &&
+            (editName ? (
+              nameForm
+            ) : (
+              <button className="link" onClick={() => setEditName(true)}>
+                {t("ct_name_edit")}
+              </button>
+            ))}
           {s.can_sign && (
             <>
               <button className="button secondary" disabled={busy} onClick={() => download("pdf")}>

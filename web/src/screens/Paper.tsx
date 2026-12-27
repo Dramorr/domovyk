@@ -159,7 +159,7 @@ export function Sides({ sides, cells = [], busy = false }: { sides: Side[]; cell
       {acts.length > 0 && (
         <div className="deal-acts">
           {acts.map((a) => (
-            <button key={a.label} type="button" className={a.tone} disabled={busy || a.disabled} onClick={a.onClick}>
+            <button key={a.label} type="button" className={a.tone ?? "main"} disabled={busy || a.disabled} onClick={a.onClick}>
               <Icon name={a.icon} size={20} />
               {a.label}
             </button>

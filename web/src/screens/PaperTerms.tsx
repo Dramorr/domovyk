@@ -7,7 +7,7 @@ import type { ApplicationCard, Lease, LeaseTerms } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { MoneyInput } from "../money";
-import { money } from "../sections";
+import { isFresh, markSeen, money } from "../sections";
 import { formatDate } from "../ui";
 import { Big, Row, Sides, Value, type Cell, type Side } from "./Paper";
 
@@ -117,6 +117,7 @@ export type Editing = { draft: Draft; set: (patch: Partial<Draft>) => void };
 export function TermsPage({
   now,
   next,
+  news,
   pay,
   landlord,
   sides,
@@ -127,8 +128,10 @@ export function TermsPage({
   onInviteCo,
 }: {
   now: Terms;
-  /** Запропоновані зміни: нове видно поруч зі старим. */
+  /** Змінені умови: нове видно поруч зі старим. */
   next?: Terms | null;
+  /** Змінила інша сторона: під цим ключем пам'ятаємо, чи згорнуті зміни вже переглянуто. */
+  news?: string | null;
   /** Куди платити, словами. */
   pay: string | null;
   /** Хто здає — орендареві: у власника на аркуші людина в шапці. */
@@ -146,12 +149,16 @@ export function TermsPage({
   const editing = !!edit;
   useEffect(() => setField(null), [editing]);
   const shown = edit ? asTerms(edit.draft) : (next ?? now);
-  // Змінили самі умови — розгортаємо одразу, щоб не довелось шукати.
-  const changed = Object.values(TERMS).some((r) => r.text(now.terms) !== r.text(shown.terms));
-  const [open, setOpen] = useState(changed);
+  const [open, setOpen] = useState(false);
+  // Що змінилось під згином: згорнуто — на «Усі умови» бульбашка, доки не розгорнуть.
+  const changed = Object.values(TERMS)
+    .filter((r) => r.text(now.terms) !== r.text(shown.terms))
+    .map((r) => `${r.key}=${r.text(shown.terms)}`);
+  const version = changed.join(";");
+  const fresh = !!news && !open && changed.length > 0 && isFresh(news, version);
   useEffect(() => {
-    if (changed) setOpen(true);
-  }, [changed]);
+    if (news && open && version) markSeen(news, version);
+  }, [news, open, version]);
 
   const deposit = (x: Terms) => (x.deposit_amount ? money(x.deposit_amount) : t("dp_no_deposit"));
   const due = (x: Terms) => t("lf_due_value", { day: String(x.rent_due_day) });
@@ -235,6 +242,7 @@ export function TermsPage({
       {!edit && (
         <button type="button" className="deal-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span>{t(open ? "tm_fold" : "tm_all")}</span>
+          {fresh && <u aria-label={t("sec_new_n", { n: String(changed.length) })}>{changed.length}</u>}
           <Icon name="chevron" size={18} />
         </button>
       )}

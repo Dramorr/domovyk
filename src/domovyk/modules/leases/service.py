@@ -89,6 +89,7 @@ from domovyk.modules.leases.schemas import (
     TenantCard,
     TerminationIn,
     TerminationOut,
+    TermsSnapshot,
 )
 from domovyk.modules.notifications.service import (
     LeaseNotificationPrefs,
@@ -192,6 +193,7 @@ class LeasesService:
         self._released_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
         self._cancelled_hook: Callable[[uuid.UUID, uuid.UUID], Awaitable[None]] | None = None
         self._rented_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
+        self._agreed_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
         self._offer_hook: Callable[[list[uuid.UUID], RentOfferOut], Awaitable[None]] | None = None
 
     # ------------------------------------------------------- для інших модулів
@@ -227,6 +229,15 @@ class LeasesService:
     def set_rented_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
         """Оренда активна: оголошення «здано», решта заявок закривається."""
         self._rented_hook = hook
+
+    def set_agreed_hook(self, hook: Callable[[uuid.UUID], Awaitable[None]]) -> None:
+        """Умови погоджено обома: договір формується сам (ADR 0046)."""
+        self._agreed_hook = hook
+
+    async def _after_agreed(self, ready: bool, lease_id: uuid.UUID) -> None:
+        """Кличемо, коли транзакцію зі згодою вже збережено."""
+        if ready and self._agreed_hook is not None:
+            await self._agreed_hook(lease_id)
 
     async def after_activation(self, lease_id: uuid.UUID) -> None:
         """Кличе модуль договорів, коли транзакцію з `activate` вже збережено."""
@@ -480,7 +491,7 @@ class LeasesService:
             await repo.update(lease_id, landlord_accepted_at=now, terms_accepted_at=now)
             await repo.revoke_property_invites(prop.id, now)
             await repo.add_member(lease_id, tenant_user_id, MemberRole.RESPONSIBLE, now)
-            await self._maybe_ready(repo, lease_id)
+            ready = await self._maybe_ready(repo, lease_id)
             conversation = await self._chat.ensure_for_lease(tx, lease_id)
             await self._chat.system(tx, conversation, SystemCode.LEASE_CREATED)
             await self._chat.system(
@@ -495,6 +506,7 @@ class LeasesService:
             out = await self._out(tx, await self._ctx(tx, lease_id, user))
         if self._opened_hook is not None:
             await self._opened_hook([u.id for u in prop.units])
+        await self._after_agreed(ready, lease_id)
         return out
 
     def _pick_unit(self, prop: PropertyOut, unit_id: uuid.UUID | None) -> uuid.UUID:
@@ -1046,10 +1058,14 @@ class LeasesService:
                 declined_by=None,
                 declined_at=None,
             )
+            responsible = _responsible(ctx.members)
+            if responsible is not None:
+                # «Було» — умови, які орендар бачив останніми, а не попередня правка власника.
+                before = ctx.lease.terms_before or _snapshot(ctx.lease)
+                values["terms_before"] = before if before != _snapshot(conditions) else None
             await repo.update(lease_id, **values)
             conversation = await self._chat.ensure_for_lease(tx, lease_id)
             await self._chat.system(tx, conversation, SystemCode.TERMS_UPDATED)
-            responsible = _responsible(ctx.members)
             if responsible is not None:
                 await self._notify_lease(tx, ctx.lease, [responsible.user_id], "terms_updated", {})
             return await self._out(tx, await self._ctx(tx, lease_id, user))
@@ -1073,7 +1089,7 @@ class LeasesService:
             values: dict[str, object] = (
                 {"landlord_accepted_at": now}
                 if ctx.my_role == "landlord"
-                else {"terms_accepted_at": now}
+                else {"terms_accepted_at": now, "terms_before": None}
             )
             if ctx.lease.declined_by == user.id:
                 values.update(declined_by=None, declined_at=None)
@@ -1086,8 +1102,10 @@ class LeasesService:
             event = "landlord_agreed" if ctx.my_role == "landlord" else "terms_accepted"
             if other is not None:
                 await self._notify_lease(tx, ctx.lease, [other], event, {})
-            await self._maybe_ready(repo, lease_id)
-            return await self._out(tx, await self._ctx(tx, lease_id, user))
+            ready = await self._maybe_ready(repo, lease_id)
+            out = await self._out(tx, await self._ctx(tx, lease_id, user))
+        await self._after_agreed(ready, lease_id)
+        return out
 
     async def propose_changes(
         self, telegram_uid: int, lease_id: uuid.UUID, data: ProposalIn
@@ -1107,6 +1125,7 @@ class LeasesService:
             if ctx.lease.status not in EDITABLE_STATUSES:
                 raise Conflict("Оренда вже активна", field="status")
             values: dict[str, object] = {
+                "terms_before": None,
                 "proposal": {
                     "start_date": data.start_date.isoformat(),
                     "end_date": end.isoformat(),
@@ -1186,25 +1205,28 @@ class LeasesService:
             responsible = _responsible(ctx.members)
             if responsible is not None:
                 await self._notify_lease(tx, ctx.lease, [responsible.user_id], event, {})
-            await self._maybe_ready(repo, lease_id)
-            return await self._out(tx, await self._ctx(tx, lease_id, user))
+            ready = await self._maybe_ready(repo, lease_id)
+            out = await self._out(tx, await self._ctx(tx, lease_id, user))
+        await self._after_agreed(ready, lease_id)
+        return out
 
-    async def _maybe_ready(self, repo: LeasesRepository, lease_id: uuid.UUID) -> None:
+    async def _maybe_ready(self, repo: LeasesRepository, lease_id: uuid.UUID) -> bool:
         """Обидві сторони погодили, пропозицій немає → «чекаємо договір»."""
         lease = await repo.get(lease_id)
         if lease is None or lease.status is not LeaseStatus.AWAITING_TENANT:
-            return
+            return False
         if (
             lease.proposal is not None
             or not lease.terms_accepted_at
             or not lease.landlord_accepted_at
         ):
-            return
+            return False
         if _responsible(await repo.members(lease_id)) is None:
-            return
+            return False
         await repo.update(
             lease_id, status=LEASE.transition(lease.status, LeaseStatus.AWAITING_SIGNATURES)
         )
+        return True
 
     async def request_changes(self, telegram_uid: int, lease_id: uuid.UUID, text: str) -> LeaseOut:
         """LSE-TERMS ✏️: прохання змін іде власнику повідомленням у чат."""
@@ -1601,6 +1623,7 @@ class LeasesService:
             terms_accepted_at=lease.terms_accepted_at,
             agreement=_agreement(lease, ctx.members),
             proposal=_proposal_out(lease),
+            before=TermsSnapshot.model_validate(lease.terms_before) if lease.terms_before else None,
             termination=_termination_out(lease, ctx.members),
             can_terminate=ctx.my_role in ("landlord", "responsible")
             and lease.status is LeaseStatus.ACTIVE,
@@ -1735,6 +1758,19 @@ def _termination_out(lease: LeaseRecord, members: list[MemberRecord]) -> Termina
         by=by,
         requested_at=lease.termination_requested_at or lease.created_at,
     )
+
+
+def _snapshot(x: LeaseRecord | _Conditions) -> dict[str, Any]:
+    """Умови без реквізитів — щоб показати «було» поруч із «стало»."""
+    return TermsSnapshot(
+        start_date=x.start_date,
+        end_date=x.end_date,
+        months=months_between(x.start_date, x.end_date) + 1,
+        rent_amount=x.rent_amount,
+        rent_due_day=x.rent_due_day,
+        deposit_amount=x.deposit_amount,
+        terms=LeaseTerms.model_validate(x.terms),
+    ).model_dump(mode="json")
 
 
 def _proposal_out(lease: LeaseRecord) -> ProposalOut | None:

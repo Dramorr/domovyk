@@ -47,6 +47,8 @@ class ApplicationRow(Base):
     # Зміни, які пропонує орендар; чинні умови тим часом лишаються в deal.
     deal_proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     deal_proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Умови до змін власника: орендар бачить «було» й «стало», доки не погодить (ADR 0046).
+    deal_before: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     contacts_revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Власник відкрив картку заявки; None — «не переглянуто».
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

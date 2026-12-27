@@ -144,6 +144,7 @@ class DealOut(BaseModel):
     """Умови, які сторони погоджують, і зміни, які пропонує орендар."""
 
     now: DealTermsOut
+    before: DealTermsOut | None = None  # умови до змін власника, яких орендар ще не погодив
     proposal: DealTermsOut | None = None
     proposed_at: datetime | None = None
     pay: PayDisplay | None = None  # куди платити — з умов квартири
