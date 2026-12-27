@@ -20,7 +20,8 @@ export function writeSheet(sheet: HTMLElement): void {
   // Почали писати знову, не дописавши, — старий запис уже нічого не прибирає.
   const run = String(++last);
   // «Було» й «стало» — різного кольору, тож пишемо їх окремо.
-  const lines = [...sheet.querySelectorAll<HTMLElement>(INK)].flatMap((el) => {
+  // Згорнутих умов не видно: на них час не витрачаємо.
+  const lines = [...sheet.querySelectorAll<HTMLElement>(INK)].filter((el) => !el.closest(".deal-more:not(.open)")).flatMap((el) => {
     const parts = [...el.querySelectorAll<HTMLElement>(".deal-was > *")];
     return parts.length ? parts : [el];
   });
