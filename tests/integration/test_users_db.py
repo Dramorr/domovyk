@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -151,3 +151,28 @@ async def test_personal_data_and_avatar_columns(users: UsersService, engine: Asy
             )
         ).one()
     assert tuple(row) == (None, None, None, None)
+
+
+async def test_online_mark(users: UsersService, engine: AsyncEngine) -> None:
+    """ADR 0048: «у мережі» — свіжа позначка; частіше, ніж треба, її не переписуємо."""
+    await _register(users, 42)
+    user = await users.find_by_telegram(42)
+    assert user is not None and not await users.online(user.id)
+    await users.touch(42)
+    await users.touch(999)  # ще не зареєстрований — нічого не робимо
+    assert await users.online(user.id)
+
+    async def mark() -> datetime:
+        async with engine.connect() as conn:
+            value = await conn.scalar(text("SELECT last_active_at FROM users"))
+        assert isinstance(value, datetime)
+        return value
+
+    first = await mark()
+    await users.touch(42)
+    assert await mark() == first
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE users SET last_active_at = :at"), {"at": first - timedelta(days=1)}
+        )
+    assert not await users.online(user.id)

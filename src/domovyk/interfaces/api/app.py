@@ -45,7 +45,7 @@ from domovyk.domain.contracts import EXTERNAL_PDF_MAX_BYTES, SIGNATURE_MAX_BYTES
 from domovyk.domain.leases import MemberRole
 from domovyk.domain.payments import RECEIPT_MAX_BYTES
 from domovyk.interfaces.api.download_links import DownloadLinks
-from domovyk.interfaces.api.feed import FeedOut, PulseOut, UnreadOut, feed_item
+from domovyk.interfaces.api.feed import FeedOut, PresenceOut, PulseOut, UnreadOut, feed_item
 from domovyk.interfaces.api.telegram_auth import (
     InitDataError,
     TelegramAuth,
@@ -899,8 +899,17 @@ def create_app(
 
     @app.get("/api/v1/pulse")
     async def pulse(auth: Auth) -> PulseOut:
-        """Легке питання відкритого екрана «чи є нове» (раз на кілька секунд)."""
+        """Легке питання відкритого екрана «чи є нове»; воно ж позначає «у мережі»."""
+        await svc.users.touch(auth.user.id)
         return PulseOut(version=await svc.notifications.pulse(auth.user.id))
+
+    @app.get("/api/v1/applications/{application_id}/online")
+    async def application_online(auth: Auth, application_id: uuid.UUID) -> PresenceOut:
+        return PresenceOut(online=await svc.applications.other_online(auth.user.id, application_id))
+
+    @app.get("/api/v1/leases/{lease_id}/online")
+    async def lease_online(auth: Auth, lease_id: uuid.UUID) -> PresenceOut:
+        return PresenceOut(online=await svc.leases.other_online(auth.user.id, lease_id))
 
     @app.post("/api/v1/notifications/read", status_code=status.HTTP_204_NO_CONTENT)
     async def notifications_read(auth: Auth) -> Response:

@@ -416,6 +416,44 @@ async def test_terms_proposal_and_owner_change(
     assert owner == ["new", "terms_proposed", "terms_proposed", "terms_agreed"]
 
 
+async def test_tenant_reverts_last_change(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    """Повернув значення назад: пропозиції немає, але й згоди теж — її дають окремою дією."""
+    s, db = env
+    _, listing = await _listing(s, db)
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    await s.applications.approve(OWNER, app.id)
+    base = _seen(await s.applications.card(TENANT, app.id))
+    asked = base.model_copy(update={"rent_amount": 14000, "rent_due_day": 3})
+    await s.applications.change_terms(TENANT, app.id, asked)
+    clock.advance(timedelta(minutes=1))
+    one = await s.applications.change_terms(
+        TENANT, app.id, asked.model_copy(update={"rent_due_day": base.rent_due_day})
+    )
+    assert one.deal is not None and one.deal.proposal is not None
+    assert one.deal.proposal.rent_due_day == base.rent_due_day  # скасовано лише одну зміну
+    clock.advance(timedelta(minutes=1))
+    none = await s.applications.change_terms(TENANT, app.id, base)
+    assert none.deal is not None and none.deal.proposal is None
+    assert none.deal_turn is DealTurn.TENANT and not none.can_create_lease
+    assert _events(db, await _uid(s, OWNER))[-1] == "terms_withdrawn"
+    assert (await s.applications.agree_terms(TENANT, app.id, base)).deal_turn is DealTurn.AGREED
+
+
+async def test_other_side_online(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    """ADR 0048: «у мережі» бачать лише сторони заявки, і лише поки застосунок відкрито."""
+    s, db = env
+    _, listing = await _listing(s, db)
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    assert not await s.applications.other_online(TENANT, app.id)
+    await s.users.touch(OWNER)
+    assert await s.applications.other_online(TENANT, app.id)
+    assert not await s.applications.other_online(OWNER, app.id)
+    clock.advance(timedelta(minutes=1))
+    assert not await s.applications.other_online(TENANT, app.id)
+    with pytest.raises(NotFound):
+        await s.applications.other_online(OTHER, app.id)
+
+
 async def test_viewing_until_signed(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
     """Огляд не етап: запис живе й тоді, коли оренду вже оформлюють (ADR 0043)."""
     s, db = env

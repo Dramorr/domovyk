@@ -177,6 +177,7 @@ class ApplicationOut(BaseModel):
     showing: ShowingOut | None = None
     proposed_at: datetime | None = None  # час, який пропонує орендар; минулий не показуємо
     deal_turn: DealTurn | None = None  # чий хід в умовах; None — зараз не домовляються
+    signing: bool = False  # оренду створено, договір ще підписують
 
 
 class ApplicationCard(ApplicationOut):

@@ -8,60 +8,21 @@ import { api, ApiFailure, type Application, type ApplicationCard } from "../api/
 import { loadDraft, saveDraft } from "../applyDraft";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { useLiveData } from "../live";
+import { useLiveData, useOnline } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
-import type { Line, Tone } from "../sections";
+import { AllApplications, takeNear, useActiveApplications } from "./AllApplications";
+import { applicationState, LIVE_APPLICATIONS } from "./applicationState";
 import { ApplicationStack, DeclineSheet, freshApplications } from "./ApplicationStack";
 import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, applicationSides, dealSides, DealPath, payText, type PathPage } from "./DealPath";
 import { INK_MS, Sides, type Cell } from "./Paper";
 import { canSend, TermsPage, toDraft, type Draft } from "./PaperTerms";
 import { PhotoImage } from "./Photos";
-import { formatSlot } from "./ShowingDays";
 import { ShowingAsk, showingCell, ShowingSheet } from "./Showings";
 import { leaseError } from "./TermsForm";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
-
-const TONE: Record<Application["status"], Tone> = {
-  pending: "action",
-  approved: "good",
-  declined: "quiet",
-  withdrawn: "quiet",
-  expired: "quiet",
-  showing_scheduled: "good",
-  showing_done: "good",
-  no_show: "quiet",
-  lease_created: "good",
-};
-
-/** Ще в роботі: відмови, відкликані й прострочені сюди не входять. */
-export const LIVE_APPLICATIONS = new Set<Application["status"]>(["pending", "approved", "showing_scheduled", "showing_done"]);
-
-/** Чий хід в умовах: діяти треба лише тому, чия черга. */
-const DEAL_STATE: Record<NonNullable<Application["deal_turn"]>, Record<"tenant" | "landlord", { text: TextKey; mine: boolean }>> = {
-  setup: { landlord: { text: "ap_set_terms", mine: true }, tenant: { text: "ap_wait_landlord", mine: false } },
-  tenant: { landlord: { text: "ss_wait_tenant", mine: false }, tenant: { text: "ss_agree", mine: true } },
-  landlord: { landlord: { text: "ls_proposal_title", mine: true }, tenant: { text: "ss_wait_reply", mine: false } },
-  agreed: { landlord: { text: "ss_sign", mine: true }, tenant: { text: "ap_wait_landlord", mine: false } },
-};
-
-/** Стан заявки словом. Поки власник не відкрив: орендарю — «Не переглянуто», власнику — «Нова». */
-export function applicationState(item: Pick<Application, "status" | "viewed" | "my_role" | "proposed_at" | "deal_turn">): Line {
-  const tenant = item.my_role === "tenant";
-  if (item.proposed_at && !tenant) return { text: k("ap_proposes", { when: formatSlot(item.proposed_at) }), tone: "action" };
-  if (item.status === "pending") {
-    const key = item.viewed ? "ap_status_pending" : tenant ? "ap_status_unseen" : "ap_status_new";
-    return { text: k(key), tone: tenant ? "quiet" : "action" };
-  }
-  if (item.deal_turn) {
-    const state = DEAL_STATE[item.deal_turn][tenant ? "tenant" : "landlord"];
-    return { text: t(state.text), tone: state.mine ? "action" : "quiet" };
-  }
-  if (item.status === "withdrawn" && !tenant) return { text: t("ap_status_withdrawn_landlord"), tone: "quiet" };
-  return { text: k(`ap_status_${item.status}`), tone: TONE[item.status] };
-}
 
 function money(n: number): string {
   return n.toLocaleString("uk-UA");
@@ -220,48 +181,61 @@ type View = "sheets" | "list";
 /** Обраний вигляд живе, доки відкритий застосунок: повернувся з заявки — він той самий. */
 let chosen: View = "sheets";
 
-/** Заявки на оголошення квартири (екран «Заявки», ADR 0047): нові аркушами або всі списком. */
-export function IncomingApplications({ propertyId, onOpen }: { propertyId: string; onOpen: (id: string) => void }) {
+/** Екран «Заявки» квартири (ADR 0047): нові аркушами або всі списком; вигляд міняє іконка в шапці. */
+export function IncomingApplications({ propertyId, subtitle, onBack, onOpen }: { propertyId: string; subtitle?: string; onBack: () => void; onOpen: (id: string) => void }) {
   const { data: items, error, set } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
-  if (!items && error) return <p className="error">{error}</p>;
-  if (!items) return <div className="skeleton" />;
-  if (items.length === 0) return <p className="hint">{t("ap_incoming_empty")}</p>;
+  const [picked, setPicked] = useState<View | null>(null);
   const patch = (id: string, next: Partial<Application>) => set((now) => now?.map((x) => (x.id === id ? { ...x, ...next } : x)) ?? null);
-  return <Incoming items={items} patch={patch} onOpen={onOpen} />;
-}
-
-function Incoming({ items, patch, onOpen }: { items: Application[]; patch: (id: string, next: Partial<Application>) => void; onOpen: (id: string) => void }) {
-  const fresh = freshApplications(items);
+  const fresh = freshApplications(items ?? []);
+  const hasFresh = fresh.length > 0;
   // Гортати нічого — список. Прийшла нова, поки він відкритий, — з-під пальця його не забираємо.
-  const [view, setView] = useState<View>(fresh.length > 0 ? chosen : "list");
-  const pick = (next: View) => {
-    chosen = next;
-    setView(next);
-  };
+  const view = picked ?? (hasFresh ? chosen : "list");
+  const loaded = !!items;
+  useEffect(() => {
+    if (loaded) setPicked((now) => now ?? (hasFresh ? chosen : "list"));
+  }, [loaded, hasFresh]);
+  const other: View = view === "sheets" ? "list" : "sheets";
   return (
-    <>
-      {(fresh.length > 0 || view === "sheets") && (
-        <div className="cells views" role="group" aria-label={t("ap_view")}>
-          {(["sheets", "list"] as const).map((v) => (
-            <button key={v} type="button" className={view === v ? "on" : undefined} aria-pressed={view === v} onClick={() => pick(v)}>
-              <Icon name={v === "sheets" ? "doc" : "list"} size={18} />
-              {t(v === "sheets" ? "ap_as_sheets" : "ap_as_list")}
-            </button>
-          ))}
-        </div>
-      )}
-      {view === "sheets" ? (
+    <Screen
+      onBack={onBack}
+      title={t("prp_tab_applications")}
+      subtitle={subtitle}
+      actions={
+        (hasFresh || (loaded && view === "sheets")) && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t(other === "sheets" ? "ap_as_sheets" : "ap_as_list")}
+            onClick={() => {
+              chosen = other;
+              setPicked(other);
+            }}
+          >
+            <Icon name={other} size={24} />
+          </button>
+        )
+      }
+    >
+      {!items ? (
+        error ? (
+          <p className="error">{error}</p>
+        ) : (
+          <div className="skeleton" />
+        )
+      ) : items.length === 0 ? (
+        <p className="hint">{t("ap_incoming_empty")}</p>
+      ) : view === "sheets" ? (
         <ApplicationStack
           items={items}
           onCard={(card) => patch(card.id, card)}
           onSeen={(id) => patch(id, { viewed: true })}
-          onApproved={onOpen}
-          onEmpty={() => setView("list")}
+          onOpen={onOpen}
+          onEmpty={() => setPicked("list")}
         />
       ) : (
         <ApplicationList items={[...fresh, ...items.filter((x) => x.status !== "pending")]} onOpen={onOpen} />
       )}
-    </>
+    </Screen>
   );
 }
 
@@ -326,7 +300,12 @@ export function ApplicationScreen({
   /** Договір уже оформлюють: далі шлях — на сторінці оренди. */
   onLease: (leaseId: string) => void;
 }) {
-  const { data: card, error: failed, set: setCard, reload } = useLiveData<ApplicationCard>(useCallback(() => api.application(id), [id]));
+  const { data: card, error: failed, set: setCard, reload } = useLiveData<ApplicationCard>(
+    useCallback(() => api.application(id), [id]),
+    useState(() => takeNear(id))[0],
+  );
+  const online = useOnline(useCallback(() => api.applicationOnline(id), [id]));
+  const others = useActiveApplications(card?.my_role === "landlord" ? card.listing.property_id : null, !!card);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Обирають причину відмови. */
@@ -389,7 +368,8 @@ export function ApplicationScreen({
       draft && deal && mine
         ? {
             label: t(landlord ? "save" : "dp_send"),
-            ready: canSend(draft, mine, toDraft(deal.now)),
+            // Повернув усе, як було, — це скасовані зміни, теж надсилаємо.
+            ready: canSend(draft, mine),
             save: () => void run(() => api.changeTerms(card.id, draft)),
             cancel: () => {
               setDraft(null);
@@ -459,6 +439,9 @@ export function ApplicationScreen({
         pages={pages}
         at={turn ? 1 : 0}
         locked={!!draft}
+        other={landlord ? "tenant" : "landlord"}
+        online={online}
+        all={<AllApplications items={others} current={card.id} onOpen={onApplication} />}
       >
         {closedHint && <p className="hint path-note">{closedHint}</p>}
       </DealPath>

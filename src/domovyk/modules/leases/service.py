@@ -1124,16 +1124,28 @@ class LeasesService:
                 raise PermissionDenied("Зміни пропонує відповідальний орендар")
             if ctx.lease.status not in EDITABLE_STATUSES:
                 raise Conflict("Оренда вже активна", field="status")
+            asked: dict[str, object] = {
+                "start_date": data.start_date.isoformat(),
+                "end_date": end.isoformat(),
+                "months": data.months,
+                "rent_amount": data.rent_amount,
+                "rent_due_day": due_day,
+                "deposit_amount": data.deposit_amount,
+                "terms": data.terms.model_dump(),
+            }
+            if asked == _snapshot(ctx.lease):
+                return await self._withdraw_proposal(tx, ctx, user)
+            accepted = ctx.lease.landlord_accepted_at
             values: dict[str, object] = {
                 "terms_before": None,
-                "proposal": {
-                    "start_date": data.start_date.isoformat(),
-                    "end_date": end.isoformat(),
-                    "months": data.months,
-                    "rent_amount": data.rent_amount,
-                    "rent_due_day": due_day,
-                    "deposit_amount": data.deposit_amount,
-                    "terms": data.terms.model_dump(),
+                # Чи погоджував власник чинні умови: скасують пропозицію — його згода повернеться.
+                "proposal": asked
+                | {
+                    "landlord_accepted_at": ctx.lease.proposal.get("landlord_accepted_at")
+                    if ctx.lease.proposal
+                    else accepted.isoformat()
+                    if accepted
+                    else None
                 },
                 "proposal_by": user.id,
                 "proposal_at": now,
@@ -1153,6 +1165,38 @@ class LeasesService:
                 tx, ctx.lease, [ctx.lease.landlord_user_id], "terms_proposed", {}
             )
             return await self._out(tx, await self._ctx(tx, lease_id, user))
+
+    async def _withdraw_proposal(self, tx: Tx, ctx: _Ctx, user: UserOut) -> LeaseOut:
+        """Орендар повернув останню зміну назад: лишаються чинні умови, ще не погоджені ним."""
+        p = ctx.lease.proposal
+        if p is None:
+            raise Conflict("Умови ті самі", field="proposal")
+        accepted = p.get("landlord_accepted_at")
+        await self._repo(tx).update(
+            ctx.lease.id,
+            proposal=None,
+            proposal_by=None,
+            proposal_at=None,
+            landlord_accepted_at=datetime.fromisoformat(accepted) if accepted else None,
+        )
+        conversation = await self._chat.ensure_for_lease(tx, ctx.lease.id)
+        await self._chat.system(
+            tx, conversation, SystemCode.PROPOSAL_WITHDRAWN, {"name": user.display_name}
+        )
+        await self._notify_lease(tx, ctx.lease, [ctx.lease.landlord_user_id], "terms_withdrawn", {})
+        return await self._out(tx, await self._ctx(tx, ctx.lease.id, user))
+
+    async def other_online(self, telegram_uid: int, lease_id: uuid.UUID) -> bool:
+        """Чи інша сторона зараз у застосунку: власникові — орендар, решті — власник (ADR 0048)."""
+        user = await self._users.require_active(telegram_uid)
+        async with self._tx.begin() as tx:
+            ctx = await self._ctx(tx, lease_id, user)
+        if ctx.lease.status in (LeaseStatus.CANCELLED, LeaseStatus.ENDED):
+            return False
+        if ctx.my_role != "landlord":
+            return await self._users.online(ctx.lease.landlord_user_id)
+        tenant = _responsible(ctx.members)
+        return tenant is not None and await self._users.online(tenant.user_id)
 
     async def respond_proposal(
         self, telegram_uid: int, lease_id: uuid.UUID, accept: bool

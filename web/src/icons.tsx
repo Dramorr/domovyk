@@ -47,9 +47,11 @@ type IconName =
   | "bolt"
   | "drop"
   | "flame"
-  | "thermo";
+  | "thermo"
+  | "sheets";
 
 const PATHS: Record<IconName, string> = {
+  sheets: "M9 5h6a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 7.5v9M20 7.5v9",
   bolt: "M13 3 5 14h6l-1 7 8-11h-6z",
   drop: "M12 3.5s6 6.4 6 10.7a6 6 0 0 1-12 0c0-4.3 6-10.7 6-10.7z",
   flame: "M12 3c.5 3.5 5.5 5.8 5.5 11a5.5 5.5 0 0 1-11 0c0-2.4 1.2-4 2.5-5 .2 1.6.9 2.5 1.8 3C10.5 9 10.5 6 12 3z",

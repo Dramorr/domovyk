@@ -24,6 +24,7 @@ class SystemCode(StrEnum):
     TERMS_PROPOSED = "terms_proposed"  # {name} — орендар запропонував зміни умов
     PROPOSAL_ACCEPTED = "proposal_accepted"  # власник погодив зміни
     PROPOSAL_DECLINED = "proposal_declined"  # власник відхилив зміни
+    PROPOSAL_WITHDRAWN = "proposal_withdrawn"  # {name} — орендар передумав щодо змін
     CONTRACT_READY = "contract_ready"  # M4: договір сформовано
     CONTRACT_SIGNED_BY = "contract_signed_by"  # {name, role}
     CONTRACT_EXTERNAL = "contract_external"  # власник завантажив чинний договір

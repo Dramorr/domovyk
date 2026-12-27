@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { api, type ApplicationCard, type Charge, type ContractState, type Invite, type Lease, type LeaseOverview } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { useLiveData } from "../live";
+import { useLiveData, useOnline } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
 import { Avatar, Divider, errorText, formatDate, Screen } from "../ui";
@@ -28,7 +28,8 @@ import {
   payText,
   type PathPage,
 } from "./DealPath";
-import { canSend, leaseDraft, periodText, TermsPage, type Draft } from "./PaperTerms";
+import { canSend, leaseDraft, periodText, TermsPage, toDraft, type Draft } from "./PaperTerms";
+import { AllApplications, useActiveApplications } from "./AllApplications";
 import { leaseAddress, offerToKeep, TerminationBlock, termsLines } from "./Leases";
 import { PaymentsBlock, PaySheet } from "./Payments";
 import { dayOf } from "./ShowingDays";
@@ -142,7 +143,10 @@ export function LeaseBody({
   const inviteCo =
     l.can_invite_co_tenant && responsible ? () => void run(async () => onInvite(await api.newInvite(l.id, "co_tenant"))) : undefined;
   // Змінити умови: власник — сам, орендар — пропозицією. Поки є пропозиція, спершу на неї відповідають.
-  const editTerms = l.proposal ? undefined : l.can_edit ? () => onEdit(l) : needsMyAgreement ? () => setDraft(leaseDraft(l)) : undefined;
+  // Свою пропозицію орендар править далі: можна повернути й одну зміну, й усі.
+  const myProposal = iAmResponsible && l.status === "awaiting_tenant" && l.proposal?.by === "responsible" ? l.proposal : null;
+  const mine = myProposal ? toDraft(myProposal) : leaseDraft(l);
+  const editTerms = myProposal ? () => setDraft(mine) : l.proposal ? undefined : l.can_edit ? () => onEdit(l) : needsMyAgreement ? () => setDraft(mine) : undefined;
 
   // Заявка, з якої виросла оренда: перший аркуш, телефон і огляд до підписання.
   const appId = path && l.my_role !== "co_tenant" ? l.application_id : null;
@@ -154,6 +158,9 @@ export function LeaseBody({
   useEffect(() => {
     if (keysOnly) api.contract(l.id).then(setContract).catch(() => undefined);
   }, [keysOnly, l.id]);
+
+  const online = useOnline(useMemo(() => (path ? () => api.leaseOnline(l.id) : null), [path, l.id]));
+  const others = useActiveApplications(l.my_role === "landlord" ? l.property_id : null, path && !!l.application_id && l.my_role !== "co_tenant");
 
   // ---------------------------------------------------------- шлях оренди (ADR 0043)
   // Чиєї дії чекаємо — у графах аркуша, відповіді — рядком дій (ADR 0045).
@@ -177,7 +184,7 @@ export function LeaseBody({
     editing: draft
       ? {
           label: t("dp_send"),
-          ready: canSend(draft, leaseDraft(l)),
+          ready: canSend(draft, mine),
           save: () => void run(() => api.proposeChanges(l.id, draft)),
           cancel: () => {
             setDraft(null);
@@ -256,6 +263,9 @@ export function LeaseBody({
             pages={pages}
             at={at}
             locked={!!draft}
+            other={l.my_role === "landlord" ? "tenant" : "landlord"}
+            online={online}
+            all={l.application_id && <AllApplications items={others} current={l.application_id} onOpen={onApplication} />}
           >
             {l.status === "awaiting_signatures" ? (
               <>

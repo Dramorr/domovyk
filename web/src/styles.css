@@ -84,7 +84,7 @@ button {
   gap: 10px;
   min-height: 60px;
   padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
-  background: rgb(255 255 255 / 88%);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: saturate(1.4) blur(12px);
   -webkit-backdrop-filter: saturate(1.4) blur(12px);
   border-bottom: 1px solid transparent;
@@ -6433,9 +6433,29 @@ div.sec-row:active {
 /* ------------------------------------------------ шлях оренди аркушами (DealPath.tsx, ADR 0043)
    Стіл — світла смуга на всю ширину; етап — аркуш, пройдені відгортаються вліво, наступні видно краєм. */
 .path-desk {
-  margin: 18px calc(50% - 50vw) 0;
+  margin: 0 calc(50% - 50vw);
   padding-bottom: 6px;
-  background: var(--brand-50);
+}
+
+/* Уся сторінка з аркушами — стіл: тло шавлієве й під шапкою, і під містечком унизу. */
+.app:has(.path-desk),
+.overview {
+  --bg: var(--brand-50);
+  --surface-2: #fff;
+  --line: color-mix(in srgb, var(--brand) 16%, var(--brand-50));
+
+  background: var(--bg);
+}
+
+.path-sheet,
+.app:has(.path-desk) .card {
+  --bg: #fff;
+  --surface-2: #f1f4ef;
+  --line: #e4e8e2;
+}
+
+.app:has(.path-desk) .button.secondary {
+  background: var(--surface);
 }
 
 .path-stack {
@@ -6815,6 +6835,47 @@ div.sec-row:active {
   color: var(--amber-700);
   font-weight: 700;
   text-decoration: none;
+}
+
+/* Було й стало — одне під одним: старе дрібніше, нове на лінії рядка. */
+.deal-was {
+  display: inline-block; /* лінія рядка — за останнім, новим значенням */
+}
+
+.deal-was > * {
+  display: block;
+}
+
+.deal-was s {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.deal-price .deal-was s {
+  font-size: 16px;
+}
+
+.deal-row:has(.deal-was) {
+  align-items: last baseline;
+}
+
+/* «У мережі» — друга сторона зараз у застосунку. */
+.deal-role em {
+  margin-left: 7px;
+  color: #23804a;
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.deal-role em::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #2fa862;
 }
 
 /* Згин аркуша: під ним решта умов. */
@@ -7218,24 +7279,7 @@ div.sec-row:active {
 }
 
 /* Стопка нових заявок (ApplicationStack.tsx). */
-/* Вигляд заявок: аркушами чи списком. */
-.cells.views {
-  margin-top: 4px;
-}
-
-.cells.views button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.cells.views button.on {
-  background: var(--brand-50);
-  color: var(--brand-ink);
-}
-
-.cells.views + .path-desk.heap {
+.path-desk.heap {
   margin-top: 16px;
 }
 
@@ -7276,6 +7320,100 @@ div.sec-row:active {
 
 .heap-count .prev .icon {
   transform: scaleX(-1);
+}
+
+/* «Всі заявки» (AllApplications.tsx): стопки поруч, меншими. */
+.all-apps {
+  display: flex !important;
+  margin: 4px auto 0;
+  text-decoration: none;
+}
+
+.overview {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.overview .appbar {
+  transition: opacity 0.2s;
+}
+
+.overview-strip {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.overview.leaving .overview-strip {
+  scroll-snap-type: none;
+  pointer-events: none;
+}
+
+.overview-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.overview-track {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  transform-origin: 0 0;
+}
+
+.pile {
+  position: relative;
+  flex: none;
+  scroll-snap-align: center;
+}
+
+.pile-paper > div {
+  position: relative;
+  isolation: isolate;
+  transform-origin: 0 0;
+}
+
+.pile-paper .path-sheet {
+  min-height: 390px;
+}
+
+.pile-paper .path-sheet:is(.next, .far) {
+  z-index: -1;
+}
+
+.pile-state {
+  display: block;
+  margin-top: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-2);
+  transition: opacity 0.15s;
+}
+
+.overview.leaving .pile-state {
+  opacity: 0;
+}
+
+.pile-state.tone-action {
+  color: var(--amber-700);
+}
+
+.pile > button {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
 }
 
 /* ------------------------------------------------ карта й шторка (Explore.tsx, ADR 0038) */

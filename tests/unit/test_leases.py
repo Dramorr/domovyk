@@ -455,6 +455,20 @@ async def test_proposal_accept_and_decline(env: tuple[Services, FakeDb]) -> None
     with pytest.raises(Conflict):  # спершу відповідь на пропозицію
         await s.leases.accept_terms(OWNER, lease.id)
 
+    # Орендар повернув усе назад: пропозиції немає, згода власника лишилась, своя — ще ні.
+    same = ProposalIn.model_validate(
+        {**view.model_dump(exclude={"months"}), "months": view.months_total}
+    )
+    view = await s.leases.propose_changes(TENANT, lease.id, same)
+    assert view.proposal is None and view.status is LeaseStatus.AWAITING_TENANT
+    assert (view.agreement.tenant, view.agreement.landlord) == ("none", "agreed")
+    with pytest.raises(Conflict):
+        await s.leases.propose_changes(TENANT, lease.id, same)
+    await s.users.touch(OWNER)
+    assert await s.leases.other_online(TENANT, lease.id)
+    assert not await s.leases.other_online(OWNER, lease.id)
+    await s.leases.propose_changes(TENANT, lease.id, proposal)
+
     # Власник відхиляє → його половина «відхилив», обидва погоджують старі умови знову.
     view = await s.leases.respond_proposal(OWNER, lease.id, False)
     assert view.proposal is None and view.rent_amount == 18000
