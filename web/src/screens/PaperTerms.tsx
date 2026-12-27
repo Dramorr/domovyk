@@ -8,6 +8,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { formatMoneyInput, MoneyInput } from "../money";
 import { isFresh, markSeen, money } from "../sections";
+import { useUnfold } from "../stackHeight";
 import { formatDate } from "../ui";
 import { Big, Row, Sides, Value, type Cell, type Side } from "./Paper";
 
@@ -187,6 +188,8 @@ export function TermsPage({
 }) {
   const shown = edit ? asTerms(edit.draft) : (next ?? now);
   const [open, setOpen] = useState(false);
+  const unfolded = open || !!edit;
+  const more = useUnfold(unfolded);
   // Що змінилось під згином: згорнуто — на «Усі умови» бульбашка, доки не розгорнуть.
   const changed = Object.values(TERMS)
     .filter((r) => r.text(now.terms) !== r.text(shown.terms))
@@ -289,8 +292,10 @@ export function TermsPage({
           <Icon name="chevron" size={18} />
         </button>
       )}
-      {(open || edit) && (
-        <div className="deal-more">
+      {/* Згорнуте лишається на аркуші, лише без висоти: так він плавно росте вниз і так само складається.
+          Зовнішній div ховає стіс, коли аркуш лягає під інший (.path-sheet > *). */}
+      <div>
+        <div ref={more} className={`deal-more${unfolded ? " open" : ""}`}>
           <h3>{t("tm_home")}</h3>
           {term(TERMS.utilities)}
           {term(TERMS.minor)}
@@ -316,7 +321,7 @@ export function TermsPage({
             </button>
           )}
         </div>
-      )}
+      </div>
       <Sides sides={sides} cells={edit ? [] : cells} busy={busy} />
     </>
   );

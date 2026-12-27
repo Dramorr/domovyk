@@ -6613,10 +6613,6 @@ div.sec-row:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deal-more {
-    animation: none;
-  }
-
   .path-sheet,
   .path-dots button::before {
     transition: none;
@@ -6917,22 +6913,44 @@ div.sec-row:active {
 
 .deal-fold .icon {
   transform: rotate(90deg);
-  transition: transform 0.2s;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
 .deal-fold[aria-expanded="true"] .icon {
   transform: rotate(-90deg);
 }
 
+/* Аркуш розгортається вниз: росте його висота (useUnfold), а рядки проступають услід за нижнім
+   краєм — край маски м'який, у розгорнутого він уже за межами. */
 .deal-more {
-  animation: unfold 0.3s ease-out;
+  flex: none;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  -webkit-mask: linear-gradient(#000 calc(100% - 96px), transparent) top / 100% 100% no-repeat;
+  mask: linear-gradient(#000 calc(100% - 96px), transparent) top / 100% 100% no-repeat;
+  transition:
+    -webkit-mask-size 0.2s ease-out,
+    mask-size 0.2s ease-out,
+    visibility 0s 0.45s;
 }
 
-@keyframes unfold {
-  from {
-    opacity: 0;
-    transform: perspective(500px) rotateX(-35deg);
-    transform-origin: top;
+/* Не visible: коли аркуш лягає під інший, вміст ховає стіс. */
+.deal-more.open {
+  height: auto;
+  visibility: inherit;
+  -webkit-mask-size: 100% calc(100% + 96px);
+  mask-size: 100% calc(100% + 96px);
+  transition:
+    -webkit-mask-size 0.45s ease-in,
+    mask-size 0.45s ease-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deal-fold .icon,
+  .deal-more,
+  .deal-more.open {
+    transition: none;
   }
 }
 
