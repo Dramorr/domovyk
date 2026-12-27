@@ -240,6 +240,28 @@ async def test_contract_forms_itself(env: tuple[Services, FakeDb]) -> None:
     assert "Петренко Андрій Ілліч" in (db.pdf.last_html or "")
 
 
+async def test_name_fixed_while_forming(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Власник виправив ПІБ, поки робився PDF: живий договір один і вже з новим ПІБ."""
+    s, db = env
+    lease_id = await _agreed_lease(s, db)
+    await s.contracts.set_legal_name(OWNER, lease_id, OWNER_NAME)
+    render, fixed = db.pdf.render, "Шевченко Тарас Іванович"
+
+    async def slow(html: str) -> bytes:
+        monkeypatch.setattr(db.pdf, "render", render)
+        await s.contracts.set_legal_name(OWNER, lease_id, fixed)
+        return await render(html)
+
+    monkeypatch.setattr(db.pdf, "render", slow)
+    state = await s.contracts.set_legal_name(TENANT, lease_id, TENANT_NAME)
+    assert state.contract is not None and state.can_sign
+    contracts = list(db.contract.contracts.values())
+    assert len(contracts) == 1 and fixed in str(contracts[0].data_snapshot)
+    assert len([k for k in db.storage.files if k.startswith("contracts/")]) == 1
+
+
 async def test_pdf_failure_leaves_manual_button(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     lease_id = await _agreed_lease(s, db)

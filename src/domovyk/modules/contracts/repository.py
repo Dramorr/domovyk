@@ -104,6 +104,7 @@ class ChatCopy:
 
 
 class ContractsRepository(Protocol):
+    async def lock_lease(self, lease_id: uuid.UUID) -> None: ...
     async def party_names(self, lease_id: uuid.UUID) -> dict[uuid.UUID, str]: ...
     async def set_party_name(
         self, lease_id: uuid.UUID, user_id: uuid.UUID, role: PartyRole, name: str, at: datetime
@@ -188,6 +189,12 @@ class SqlContractsRepository:
         self._s = session_of(tx)
 
     # -------------------------------------------------------------- сторони
+
+    async def lock_lease(self, lease_id: uuid.UUID) -> None:
+        """До кінця транзакції ПІБ і версії договору цієї оренди міняє хтось один."""
+        await self._s.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(f"contract:{lease_id}", 0)))
+        )
 
     async def party_names(self, lease_id: uuid.UUID) -> dict[uuid.UUID, str]:
         rows = await self._s.scalars(

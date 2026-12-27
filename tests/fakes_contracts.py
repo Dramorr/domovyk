@@ -54,6 +54,9 @@ class FakeContractsRepository:
         self.db = db
         self._now = now
 
+    async def lock_lease(self, lease_id: uuid.UUID) -> None:
+        return None
+
     async def party_names(self, lease_id: uuid.UUID) -> dict[uuid.UUID, str]:
         return {u: name for (lid, u), (_, name) in self.db.parties.items() if lid == lease_id}
 
