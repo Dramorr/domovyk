@@ -47,7 +47,7 @@ pnpm -C web install && pnpm -C web dev         # Mini App
 
 **Найпростіше для беті:** `uv run python -m domovyk.dev` — API, тунель ngrok і бот одним процесом. Mini App з GitHub Pages ходить до API на ноуті через сталий домен ngrok. Налаштування — [docs/TUNNEL.md](docs/TUNNEL.md).
 
-Перевірки: `uv run pytest`, `uv run ruff check .`, `uv run mypy src`, `pnpm -C web lint`.
+Перевірки: `uv run pytest`, `uv run ruff check .`, `uv run mypy src`, `uv run lint-imports`, `pnpm -C web lint`.
 
 ## Відкритий код і права
 
