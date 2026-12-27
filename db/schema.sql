@@ -405,6 +405,7 @@ CREATE TABLE applications (
     tenant_agreed_at        timestamptz,            -- орендар погодив саме ці умови
     deal_proposal           jsonb,                  -- зміни, які пропонує орендар; deal тим часом чинний
     deal_proposed_at        timestamptz,
+    deal_before             jsonb,                  -- умови до змін власника, яких орендар ще не погодив (ADR 0046)
     contacts_revealed_at    timestamptz,
     viewed_at               timestamptz,            -- власник відкрив картку; NULL — «не переглянуто»
     decided_at              timestamptz,
@@ -492,6 +493,7 @@ CREATE TABLE leases (
     proposal            jsonb,                 -- зміни, запропоновані орендарем (без реквізитів)
     proposal_by         uuid REFERENCES users(id),
     proposal_at         timestamptz,
+    terms_before        jsonb,                 -- умови до змін власника, яких орендар ще не погодив (ADR 0046)
     declined_by         uuid REFERENCES users(id),   -- хто відхилив останню пропозицію
     declined_at         timestamptz,
     termination_date    date,                  -- FR-LSE-7: останній день при розірванні

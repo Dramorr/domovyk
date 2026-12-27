@@ -71,6 +71,8 @@ class LeaseRow(Base):
         UUID(as_uuid=True), ForeignKey("users.id")
     )
     proposal_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Умови до змін власника, яких орендар ще не погодив (ADR 0046); без реквізитів.
+    terms_before: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     declined_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id")
     )

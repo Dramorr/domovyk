@@ -1575,6 +1575,16 @@
       "DealOut": {
         "description": "Умови, які сторони погоджують, і зміни, які пропонує орендар.",
         "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DealTermsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "now": {
             "$ref": "#/components/schemas/DealTermsOut"
           },
@@ -2445,6 +2455,16 @@
               }
             ],
             "title": "Application Id"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermsSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "can_edit": {
             "title": "Can Edit",
@@ -8206,6 +8226,58 @@
         "title": "TerminationOut",
         "type": "object"
       },
+      "TermsSnapshot": {
+        "description": "Умови оренди цілком, без реквізитів: «було» або «пропонують».",
+        "properties": {
+          "deposit_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Amount"
+          },
+          "end_date": {
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "rent_amount": {
+            "title": "Rent Amount",
+            "type": "integer"
+          },
+          "rent_due_day": {
+            "title": "Rent Due Day",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/LeaseTerms"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "months",
+          "rent_amount",
+          "rent_due_day",
+          "deposit_amount",
+          "terms"
+        ],
+        "title": "TermsSnapshot",
+        "type": "object"
+      },
       "TextIn": {
         "properties": {
           "text": {
@@ -8719,7 +8791,6 @@
           }
         },
         "required": [
-          "by",
           "start_date",
           "end_date",
           "months",
@@ -8727,6 +8798,7 @@
           "rent_due_day",
           "deposit_amount",
           "terms",
+          "by",
           "proposed_at"
         ],
         "title": "ProposalOut",

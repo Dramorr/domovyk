@@ -36,6 +36,7 @@ class ApplicationRecord:
     tenant_agreed_at: datetime | None = None
     deal_proposal: dict[str, Any] | None = None
     deal_proposed_at: datetime | None = None
+    deal_before: dict[str, Any] | None = None
 
 
 def _record(r: ApplicationRow) -> ApplicationRecord:
@@ -60,6 +61,7 @@ def _record(r: ApplicationRow) -> ApplicationRecord:
         tenant_agreed_at=r.tenant_agreed_at,
         deal_proposal=dict(r.deal_proposal) if r.deal_proposal else None,
         deal_proposed_at=r.deal_proposed_at,
+        deal_before=dict(r.deal_before) if r.deal_before else None,
     )
 
 

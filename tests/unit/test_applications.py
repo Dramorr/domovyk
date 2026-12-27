@@ -390,13 +390,28 @@ async def test_terms_proposal_and_owner_change(
     # Власник передумав: згода орендаря знімається, договору ще не буде.
     changed = await s.applications.change_terms(OWNER, app.id, base)
     assert changed.deal_turn is DealTurn.TENANT and not changed.can_create_lease
+    # Орендар бачить «було» й «стало»; друга правка поспіль лишає «було», яке він бачив.
+    assert changed.deal is not None and changed.deal.before is not None
+    assert (changed.deal.before.rent_amount, changed.deal.now.rent_amount) == (14000, 15000)
+    dearer = base.model_copy(update={"rent_amount": 15500})
+    clock.advance(timedelta(minutes=1))
+    twice = await s.applications.change_terms(OWNER, app.id, dearer)
+    assert twice.deal is not None and twice.deal.before is not None
+    assert twice.deal.before.rent_amount == 14000
+    # Повернув як було — показувати нічого.
+    clock.advance(timedelta(minutes=1))
+    undone = await s.applications.change_terms(OWNER, app.id, cheaper)
+    assert undone.deal is not None and undone.deal.before is None
+    clock.advance(timedelta(minutes=1))
+    await s.applications.change_terms(OWNER, app.id, base)
     with pytest.raises(Conflict):
         await s.applications.create_lease(OWNER, app.id)
     # Орендар «запропонував» те саме, що й так чинне, — це згода.
     same = await s.applications.change_terms(TENANT, app.id, base)
     assert same.deal_turn is DealTurn.AGREED
+    assert same.deal is not None and same.deal.before is None
     got = _events(db, await _uid(s, TENANT))
-    assert got == ["approved", "terms_declined", "terms_accepted", "terms_updated"]
+    assert got == ["approved", "terms_declined", "terms_accepted"] + ["terms_updated"] * 4
     owner = _events(db, await _uid(s, OWNER))
     assert owner == ["new", "terms_proposed", "terms_proposed", "terms_agreed"]
 

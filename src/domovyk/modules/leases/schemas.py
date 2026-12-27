@@ -76,8 +76,9 @@ class ProposalIn(BaseModel):
         return self
 
 
-class ProposalOut(BaseModel):
-    by: PartyRole
+class TermsSnapshot(BaseModel):
+    """Умови оренди цілком, без реквізитів: «було» або «пропонують»."""
+
     start_date: date
     end_date: date
     months: int
@@ -85,6 +86,10 @@ class ProposalOut(BaseModel):
     rent_due_day: int
     deposit_amount: int | None
     terms: LeaseTerms
+
+
+class ProposalOut(TermsSnapshot):
+    by: PartyRole
     proposed_at: datetime
 
 
@@ -269,6 +274,7 @@ class LeaseOut(LeaseSummary):
     terms_accepted_at: datetime | None
     agreement: Agreement
     proposal: ProposalOut | None
+    before: TermsSnapshot | None = None  # умови до змін власника, яких орендар ще не погодив
     termination: TerminationOut | None = None
     can_terminate: bool = False
     termination_earliest: date | None = None

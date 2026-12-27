@@ -45,6 +45,7 @@ class LeaseRecord:
     proposal: dict[str, Any] | None = None
     proposal_by: uuid.UUID | None = None
     proposal_at: datetime | None = None
+    terms_before: dict[str, Any] | None = None
     declined_by: uuid.UUID | None = None
     # FR-LSE-7: розірвання.
     termination_date: date | None = None
@@ -186,6 +187,7 @@ def _lease(r: LeaseRow) -> LeaseRecord:
         proposal=dict(r.proposal) if r.proposal is not None else None,
         proposal_by=r.proposal_by,
         proposal_at=r.proposal_at,
+        terms_before=dict(r.terms_before) if r.terms_before is not None else None,
         declined_by=r.declined_by,
         termination_date=r.termination_date,
         termination_reason=r.termination_reason,

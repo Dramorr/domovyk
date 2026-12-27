@@ -198,8 +198,9 @@ export function LeaseBody({
       kind: t("dp_terms"),
       body: (
         <TermsPage
-          now={l}
-          next={l.proposal}
+          now={(!l.proposal && l.before) || l}
+          next={l.proposal ?? l}
+          news={(l.my_role === "landlord" ? l.proposal : l.before) && `terms:${l.id}`}
           pay={pay}
           landlord={landlord}
           sides={sides}

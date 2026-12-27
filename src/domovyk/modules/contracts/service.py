@@ -117,6 +117,10 @@ class ContractsConfig:
     chat_copy_hours: int = 24
 
 
+class _Outdated(Exception):
+    """Поки робився PDF, змінилось ПІБ або з'явилась новіша версія договору."""
+
+
 class ContractsService:
     def __init__(
         self,
@@ -169,6 +173,8 @@ class ContractsService:
             raise Conflict("Договір уже підписано", field="status")
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
+            await repo.lock_lease(lease_id)
+            old = (await repo.party_names(lease_id)).get(info.viewer_user_id or uuid.UUID(int=0))
             current = await repo.current_for_lease(lease_id)
             if current is not None and await self._has_signatures(repo, current):
                 # Ім'я вже у підписаному кимось договорі — міняти можна лише разом з новим.
@@ -177,12 +183,21 @@ class ContractsService:
                 raise NotFound("Оренду не знайдено")
             await repo.set_party_name(lease_id, info.viewer_user_id, role, name, self._clock.now())
             await self._users.save_legal_name(tx, info.viewer_user_id, name)
+            if (
+                current is not None
+                and current.status in LIVE_STATUSES
+                and current.source is ContractSource.GENERATED
+                and old != name
+            ):
+                # У готовому PDF старе ПІБ — потрібен новий.
+                await self._void(repo, current, "superseded")
+        await self.form_if_ready(lease_id)
         return await self._state(await self._leases.for_contract(telegram_uid, lease_id))
 
     # ------------------------------------------------------------- генерація
 
     async def generate(self, telegram_uid: int, lease_id: uuid.UUID) -> ContractState:
-        """CTR-GEN: PDF з погоджених умов. Попередня версія (якщо була) стає недійсною."""
+        """CTR-GEN вручну: зазвичай договір формується сам, це — якщо не вийшло."""
         info = await self._leases.for_contract(telegram_uid, lease_id)
         if info.lease.my_role != "landlord":
             raise PermissionDenied("Договір формує власник")
@@ -190,6 +205,48 @@ class ContractsService:
             raise Conflict(
                 "Договір формується після того, як орендар погодив умови", field="status"
             )
+        if info.responsible_user_id is None:
+            raise Conflict("Спершу запроси відповідального орендаря", field="status")
+        with contextlib.suppress(_Outdated):  # договір щойно сформувався сам — покажемо його
+            await self._form(info)
+        return await self._state(await self._leases.for_contract(telegram_uid, lease_id))
+
+    async def form_if_ready(self, lease_id: uuid.UUID) -> None:
+        """Умови погоджено й обидва ПІБ відомі — договір формується сам (ADR 0046).
+
+        Не вийшло зробити PDF — дія людини все одно збережена, а власник має «Сформувати».
+        Поки робився PDF, хтось змінив ПІБ — пробуємо ще раз з новими даними.
+        """
+        for _ in range(3):
+            with contextlib.suppress(_Outdated):
+                await self._form_once(lease_id)
+                return
+
+    async def _form_once(self, lease_id: uuid.UUID) -> None:
+        async with self._tx.begin() as tx:
+            info = await self._leases.for_contract_by_id(tx, lease_id)
+            repo = self._repo(tx)
+            stored = await repo.party_names(lease_id)
+            current = await repo.current_for_lease(lease_id)
+        if info.lease.status is not LeaseStatus.AWAITING_SIGNATURES:
+            return
+        if (
+            current is not None
+            and current.status in LIVE_STATUSES
+            and current.conditions_hash == info.conditions_hash
+        ):
+            return
+        names = await self._current_names(info, stored)
+        if not names.get(info.landlord_user_id) or not (
+            info.responsible_user_id and names.get(info.responsible_user_id)
+        ):
+            return
+        with contextlib.suppress(ServiceUnavailable):  # причину вже записано в лог
+            await self._form(info)
+
+    async def _form(self, info: LeaseForContract) -> None:
+        """PDF з погоджених умов. Попередня версія (якщо була) стає недійсною."""
+        lease_id = info.lease.id
         if info.responsible_user_id is None:
             raise Conflict("Спершу запроси відповідального орендаря", field="status")
         now = self._clock.now()
@@ -216,6 +273,13 @@ class ContractsService:
         await self._storage.put(key, pdf)
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
+            await repo.lock_lease(lease_id)
+            if (
+                await repo.latest_version(lease_id) + 1 != version
+                or await repo.party_names(lease_id) != stored
+            ):
+                await self._storage.delete(key)
+                raise _Outdated
             if current is not None and current.status in LIVE_STATUSES:
                 await self._void(repo, current, "superseded")
             # Саме з цими ПІБ звіряємо підписи, навіть якщо профіль потім зміниться.
@@ -242,7 +306,6 @@ class ContractsService:
             await self._notify(
                 tx, info, [info.landlord_user_id, info.responsible_user_id], "contract_ready"
             )
-        return await self._state(await self._leases.for_contract(telegram_uid, lease_id))
 
     def _snapshot(
         self,

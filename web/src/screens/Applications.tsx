@@ -398,8 +398,9 @@ export function ApplicationScreen({
       kind: t("dp_terms"),
       body: deal ? (
         <TermsPage
-          now={deal.now}
-          next={deal.proposal}
+          now={(!deal.proposal && deal.before) || deal.now}
+          next={deal.proposal ?? deal.now}
+          news={(landlord ? deal.proposal : deal.before) && `terms:${card.id}`}
           pay={deal.pay ? payText(deal.pay) : null}
           landlord={landlord ? undefined : card.other.display_name}
           sides={sides}

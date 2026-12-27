@@ -321,7 +321,8 @@ class ApplicationsService:
         now = self._clock.now()
         async with self._tx.begin() as tx:
             app = await self._negotiable(tx, ctx)
-            same = self._current_deal(app, offer) == data
+            current = self._current_deal(app, offer)
+            same = current == data
             if ctx.role == "tenant" and same:
                 # Повернувся до чинних умов — отже, погоджується з ними.
                 await self._save_agreement(tx, ctx, data)
@@ -331,13 +332,17 @@ class ApplicationsService:
                     deal=app.deal or offer.terms.model_dump(mode="json"),
                     deal_proposal=body,
                     deal_proposed_at=now,
+                    deal_before=None,
                     tenant_agreed_at=None,
                 )
                 await self._tell_deal(tx, ctx, "terms_proposed")
             elif not same or app.deal_proposal:
+                # «Було» — умови, які орендар бачив останніми, а не попередня правка власника.
+                before = app.deal_before or (current or data).model_dump(mode="json")
                 await self._repo(tx).update(
                     app.id,
                     deal=body,
+                    deal_before=before if ProposalIn.model_validate(before) != data else None,
                     deal_proposal=None,
                     deal_proposed_at=None,
                     tenant_agreed_at=None,
@@ -373,6 +378,7 @@ class ApplicationsService:
         await self._repo(tx).update(
             ctx.app.id,
             deal=deal.model_dump(mode="json"),
+            deal_before=None,
             deal_proposal=None,
             deal_proposed_at=None,
             tenant_agreed_at=self._clock.now(),
@@ -1134,9 +1140,10 @@ class ApplicationsService:
         now = self._current_deal(ctx.app, offer)
         if now is None:
             return None
-        proposal = ctx.app.deal_proposal
+        proposal, before = ctx.app.deal_proposal, ctx.app.deal_before
         return DealOut(
             now=_deal_terms(now),
+            before=_deal_terms(ProposalIn.model_validate(before)) if before else None,
             proposal=_deal_terms(ProposalIn.model_validate(proposal)) if proposal else None,
             proposed_at=ctx.app.deal_proposed_at,
             pay=offer.pay if offer else None,

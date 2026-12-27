@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -32,10 +33,28 @@ async def test_contract_cycle_db(services: Services, engine: AsyncEngine) -> Non
     await s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Григорович")
     await s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій")
     await s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій Іванович")  # upsert
-    first = await s.contracts.generate(OWNER, lease.id)
-    state = await s.contracts.generate(OWNER, lease.id)  # попередня версія → void
-    assert state.contract is not None and first.contract is not None
-    assert state.contract.version == 2
+    # ADR 0046: договір формується сам; виправили ПІБ — нова версія, попередня → void.
+    state = await s.contracts.state(OWNER, lease.id)
+    assert state.contract is not None and state.contract.version == 2
+    # Обидва зберігають ПІБ водночас: без помилок, живий договір один і з останніми ПІБ.
+    await asyncio.gather(
+        s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Петрович"),
+        s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій Ілліч"),
+    )
+    await asyncio.gather(
+        s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Григорович"),
+        s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій Іванович"),
+    )
+    state = await s.contracts.state(OWNER, lease.id)
+    assert state.contract is not None
+    async with engine.connect() as conn:
+        live = (
+            await conn.scalars(
+                text("SELECT data_snapshot::text FROM contracts WHERE status = 'sent'")
+            )
+        ).all()
+    assert len(live) == 1
+    assert "Тарас Григорович" in live[0] and "Андрій Іванович" in live[0]
     _, pdf = await s.contracts.document(OWNER, state.contract.id)
 
     cid = state.contract.id
@@ -129,7 +148,7 @@ async def test_tax_limit_query_db(services: Services, engine: AsyncEngine) -> No
         await s.leases.accept_terms(tenant, lease.id)
         await s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Григорович")
         await s.contracts.set_legal_name(tenant, lease.id, "Петренко Андрій Іванович")
-        state = await s.contracts.generate(OWNER, lease.id)
+        state = await s.contracts.state(OWNER, lease.id)
         assert state.contract is not None
         _, pdf = await s.contracts.document(OWNER, state.contract.id)
         contracts.append((tenant, state.contract.id, pdf))

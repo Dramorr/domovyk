@@ -2878,6 +2878,7 @@ export interface components {
          * @description Умови, які сторони погоджують, і зміни, які пропонує орендар.
          */
         DealOut: {
+            before?: components["schemas"]["DealTermsOut"] | null;
             now: components["schemas"]["DealTermsOut"];
             pay?: components["schemas"]["PayDisplay"] | null;
             proposal?: components["schemas"]["DealTermsOut"] | null;
@@ -3195,6 +3196,7 @@ export interface components {
             apartment: string | null;
             /** Application Id */
             application_id?: string | null;
+            before?: components["schemas"]["TermsSnapshot"] | null;
             /** Can Edit */
             can_edit: boolean;
             /** Can Invite Co Tenant */
@@ -5122,6 +5124,31 @@ export interface components {
              * Format: date-time
              */
             requested_at: string;
+        };
+        /**
+         * TermsSnapshot
+         * @description Умови оренди цілком, без реквізитів: «було» або «пропонують».
+         */
+        TermsSnapshot: {
+            /** Deposit Amount */
+            deposit_amount: number | null;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Months */
+            months: number;
+            /** Rent Amount */
+            rent_amount: number;
+            /** Rent Due Day */
+            rent_due_day: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            terms: components["schemas"]["LeaseTerms"];
         };
         /** TextIn */
         TextIn: {

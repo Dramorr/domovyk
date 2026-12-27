@@ -175,8 +175,8 @@ async def _generated(s: Services, db: FakeDb, **kw: object) -> tuple[uuid.UUID, 
     lease_id = await _agreed_lease(s, db, **kw)  # type: ignore[arg-type]
     tenant = kw.get("tenant", TENANT)
     await s.contracts.set_legal_name(OWNER, lease_id, OWNER_NAME)
-    await s.contracts.set_legal_name(tenant, lease_id, TENANT_NAME)  # type: ignore[arg-type]
-    state = await s.contracts.generate(OWNER, lease_id)
+    # Обидва ПІБ відомі — договір сформувався сам (ADR 0046).
+    state = await s.contracts.set_legal_name(tenant, lease_id, TENANT_NAME)  # type: ignore[arg-type]
     assert state.contract is not None
     _, pdf = await s.contracts.document(OWNER, state.contract.id)
     return lease_id, state.contract.id, pdf
@@ -221,6 +221,59 @@ async def test_regenerate_voids_previous(env: tuple[Services, FakeDb]) -> None:
     assert db.contract.contracts[first].status is ContractStatus.VOID
 
 
+async def test_contract_forms_itself(env: tuple[Services, FakeDb]) -> None:
+    """ADR 0046: другий ПІБ — договір готовий; нові умови погоджено — готовий новий."""
+    s, db = env
+    lease_id = await _agreed_lease(s, db)
+    state = await s.contracts.set_legal_name(OWNER, lease_id, OWNER_NAME)
+    assert state.contract is None
+    state = await s.contracts.set_legal_name(TENANT, lease_id, TENANT_NAME)
+    assert state.contract is not None and state.can_sign
+    first = state.contract.id
+    # Те саме ПІБ ще раз — той самий договір.
+    state = await s.contracts.set_legal_name(TENANT, lease_id, TENANT_NAME)
+    assert state.contract is not None and state.contract.id == first
+    # Виправив помилку в ПІБ — новий PDF, старий недійсний.
+    state = await s.contracts.set_legal_name(TENANT, lease_id, "Петренко Андрій Ілліч")
+    assert state.contract is not None and state.contract.version == 2
+    assert db.contract.contracts[first].status is ContractStatus.VOID
+    assert "Петренко Андрій Ілліч" in (db.pdf.last_html or "")
+
+
+async def test_name_fixed_while_forming(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Власник виправив ПІБ, поки робився PDF: живий договір один і вже з новим ПІБ."""
+    s, db = env
+    lease_id = await _agreed_lease(s, db)
+    await s.contracts.set_legal_name(OWNER, lease_id, OWNER_NAME)
+    render, fixed = db.pdf.render, "Шевченко Тарас Іванович"
+
+    async def slow(html: str) -> bytes:
+        monkeypatch.setattr(db.pdf, "render", render)
+        await s.contracts.set_legal_name(OWNER, lease_id, fixed)
+        return await render(html)
+
+    monkeypatch.setattr(db.pdf, "render", slow)
+    state = await s.contracts.set_legal_name(TENANT, lease_id, TENANT_NAME)
+    assert state.contract is not None and state.can_sign
+    contracts = list(db.contract.contracts.values())
+    assert len(contracts) == 1 and fixed in str(contracts[0].data_snapshot)
+    assert len([k for k in db.storage.files if k.startswith("contracts/")]) == 1
+
+
+async def test_pdf_failure_leaves_manual_button(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    lease_id = await _agreed_lease(s, db)
+    await s.contracts.set_legal_name(OWNER, lease_id, OWNER_NAME)
+    db.pdf.fail = True
+    state = await s.contracts.set_legal_name(TENANT, lease_id, TENANT_NAME)
+    assert state.contract is None and not state.needs_names
+    db.pdf.fail = False
+    assert (await s.contracts.state(OWNER, lease_id)).can_generate
+    assert (await s.contracts.generate(OWNER, lease_id)).contract is not None
+
+
 async def test_pdf_failure_is_service_unavailable(env: tuple[Services, FakeDb]) -> None:
     s, db = env
     lease_id = await _agreed_lease(s, db)
@@ -251,8 +304,13 @@ async def test_conditions_change_makes_contract_stale(env: tuple[Services, FakeD
     assert state.stale and not state.can_generate  # спершу орендар погоджує нові умови
     with pytest.raises(Conflict):
         await s.contracts.upload_signature(TENANT, contract_id, "a.p7s", cades(pdf, TENANT_NAME))
-    await s.leases.accept_terms(TENANT, lease_id)
-    assert (await s.contracts.state(OWNER, lease_id)).can_generate
+    # Орендар бачить, що було до змін власника.
+    changed = await s.leases.get(TENANT, lease_id)
+    assert changed.before is not None and changed.before.rent_amount == 18000
+    agreed = await s.leases.accept_terms(TENANT, lease_id)
+    assert agreed.before is None
+    state = await s.contracts.state(OWNER, lease_id)
+    assert state.contract is not None and state.contract.id != contract_id and not state.stale
 
 
 # ---------------------------------------------------------------- підписи
@@ -647,7 +705,7 @@ async def test_profile_names_go_to_contract_without_asking(env: tuple[Services, 
     state = await s.contracts.state(OWNER, lease_id)
     assert not state.needs_names
     assert {p.legal_name for p in state.parties} == {OWNER_NAME, TENANT_NAME}
-    await s.contracts.generate(OWNER, lease_id)
+    assert state.contract is not None  # обидва ПІБ були в профілі — питати нічого
     # Профіль змінили після формування — у договорі лишається те, що в PDF.
     await s.users.update_personal(TENANT, PersonalIn(legal_name="Інший Іван Іванович"))
     state = await s.contracts.state(OWNER, lease_id)

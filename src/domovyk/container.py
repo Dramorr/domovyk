@@ -110,8 +110,9 @@ def contracts_config(settings: Settings) -> ContractsConfig:
 
 
 def wire_contracts(leases: LeasesService, contracts: ContractsService) -> None:
-    """Повне видалення скасованої оренди прибирає й файли договорів (FR-LSE-9)."""
+    """Видалення оренди прибирає файли договорів (FR-LSE-9); погоджені умови — формують договір."""
     leases.set_purge_hook(contracts.delete_files_for_lease)
+    leases.set_agreed_hook(contracts.form_if_ready)
 
 
 def wire_guards(users: UsersService, properties: PropertiesService, leases: LeasesService) -> None:
