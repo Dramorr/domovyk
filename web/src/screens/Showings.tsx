@@ -69,17 +69,13 @@ function useBoard(propertyId: string): LiveBoard {
   return useLiveData<ShowingsBoard>(useCallback(() => api.showingsBoard(propertyId), [propertyId]));
 }
 
-/** Рядок «Години оглядів» на екрані заявок: календар розгортається тут же. */
-export function ShowingsRow(props: LandlordProps) {
-  const board = useBoard(props.propertyId);
-  const b = board.data;
-  if (!b?.can_add) return null;
-  const next = b.slots.filter((s) => s.booked.length > 0).map((s) => s.starts_at).sort()[0];
+/** Рядок «Огляди» на сторінці квартири: календар розгортається тут же. Найближче каже згорнутий рядок. */
+export function ShowingsRow({ next, proposals, ...props }: LandlordProps & { next?: string | null; proposals: number }) {
   const line: Line | null =
-    b.proposals.length > 0 ? { text: t("row_app_proposal"), tone: "action" } : next ? { text: k("row_app_showing", { when: formatSlot(next) }) } : null;
+    proposals > 0 ? { text: t("row_app_proposal"), tone: "action" } : next ? { text: k("row_app_showing", { when: formatSlot(next) }) } : null;
   return (
-    <FoldRow icon="clock" label={t("sh_hours")} line={line}>
-      <LandlordCalendar {...props} board={board} />
+    <FoldRow icon="calendar" label={t("sh_section")} line={line}>
+      <OwnCalendar {...props} />
     </FoldRow>
   );
 }

@@ -5739,6 +5739,15 @@ p.field + .pq-options,
   padding-bottom: 16px;
 }
 
+/* Лінія під розділом уже є своя. */
+.sec-fold-body > .switch-row:last-child {
+  border-bottom: 0;
+}
+
+.sec-fold-body:has(> .switch-row:last-child) {
+  padding-bottom: 0;
+}
+
 .cal-booked {
   display: flex;
   align-items: center;
@@ -7209,11 +7218,25 @@ div.sec-row:active {
 }
 
 /* Стопка нових заявок (ApplicationStack.tsx). */
-.heap-head {
+/* Вигляд заявок: аркушами чи списком. */
+.cells.views {
+  margin-top: 4px;
+}
+
+.cells.views button {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cells.views button.on {
+  background: var(--brand-50);
+  color: var(--brand-ink);
+}
+
+.cells.views + .path-desk.heap {
+  margin-top: 16px;
 }
 
 .path-desk.heap {

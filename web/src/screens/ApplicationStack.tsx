@@ -1,7 +1,7 @@
 // Стопка нових заявок (FR-APP-2, ADR 0044, 0045): власник гортає аркуші й відповідає просто на заявці.
-// Свайп лише гортає, рішення — тільки рядком дій. Багато заявок — спершу списком.
+// Свайп лише гортає, рішення — тільки рядком дій. Погодив останню — далі її умови (ADR 0047).
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api, type Application, type ApplicationCard, type DeclineReason } from "../api/client";
 import { t, type TextKey } from "../i18n";
@@ -14,8 +14,6 @@ import { applicationHead, applicationKind, ApplicationPage, applicationSides } f
 import { INK_MS, PaperHead } from "./Paper";
 
 const REASONS: DeclineReason[] = ["rented", "terms", "other"];
-/** Стільки аркушів уже не гортають: починаємо зі списку. */
-const LIST_FROM = 20;
 const FLY_MS = 380;
 
 const pause = (ms: number) => new Promise((done) => window.setTimeout(done, ms));
@@ -54,26 +52,35 @@ export function DeclineSheet({ onPick, onClose }: { onPick: (reason: DeclineReas
   );
 }
 
+/** Нові заявки: першими ті, на які раніше спливає час відповісти. */
+export function freshApplications(items: Application[], held?: string): Application[] {
+  return items
+    .filter((x) => x.status === "pending" || x.id === held)
+    .sort((a, b) => a.expires_at.localeCompare(b.expires_at) || a.id.localeCompare(b.id));
+}
+
 export function ApplicationStack({
   items,
-  row,
   onCard,
   onSeen,
+  onApproved,
+  onEmpty,
 }: {
   /** Усі заявки квартири: нові відбираємо самі. */
   items: Application[];
-  row: (item: Application, onOpen: () => void) => ReactNode;
-  /** Відповіли — заявка переходить у список. */
+  /** Відповіли — заявка вже не нова. */
   onCard: (card: ApplicationCard) => void;
   onSeen: (id: string) => void;
+  /** Погодили, і нових більше немає: далі — умови з цією людиною. */
+  onApproved: (id: string) => void;
+  /** Аркушів не лишилось. */
+  onEmpty: () => void;
 }) {
   // Заявка, на яку саме відповідають: лишається в стопці, доки аркуш не відлетить.
   const [held, setHeld] = useState<Application | null>(null);
-  // Першими — ті, на які раніше спливає час відповісти.
-  const people = items
-    .filter((x) => x.status === "pending" || x.id === held?.id)
-    .sort((a, b) => a.expires_at.localeCompare(b.expires_at) || a.id.localeCompare(b.id));
-  const [list, setList] = useState(people.length >= LIST_FROM);
+  const people = freshApplications(items, held?.id);
+  const latest = useRef(people);
+  latest.current = people;
   const [cur, setCur] = useState<string | null>(null);
   const [fly, setFly] = useState<{ dir: 1 | -1; to: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,6 +95,13 @@ export function ApplicationStack({
     };
   }, []);
 
+  const empty = people.length === 0;
+  const emptied = useRef(onEmpty);
+  emptied.current = onEmpty;
+  useEffect(() => {
+    if (empty) emptied.current();
+  }, [empty]);
+
   const at = Math.max(0, people.findIndex((x) => x.id === cur));
   const item = people[at];
   const locked = busy || !!fly;
@@ -98,7 +112,7 @@ export function ApplicationStack({
   const { shift, handlers } = useSwipe({ next: !locked && at < people.length - 1, prev: !locked && at > 0 }, turn);
 
   // Аркуш побачили — орендареві «Переглянув».
-  const unseen = !list && item && !item.viewed ? item.id : null;
+  const unseen = item && !item.viewed ? item.id : null;
   const seen = useRef(onSeen);
   seen.current = onSeen;
   useEffect(() => {
@@ -121,16 +135,16 @@ export function ApplicationStack({
 
   // Аркуш, що зверху (або вже відкривається під тим, що відлітає): уперше — пишеться на очах.
   const front = fly ? fly.to : item?.id;
-  const stack = useStackHeight(list ? "" : (front ?? ""));
+  const stack = useStackHeight(front ?? "");
   const written = useRef(new Set<string>());
   useLayoutEffect(() => {
-    if (list || !front || written.current.has(front)) return;
+    if (!front || written.current.has(front)) return;
     // Перший аркуш стопки вже лежить написаний.
     const first = written.current.size === 0;
     written.current.add(front);
     const sheet = stack.current?.querySelector<HTMLElement>(`[data-id="${front}"]`);
     if (!first && sheet) writeSheet(sheet);
-  }, [front, list, stack]);
+  }, [front, stack]);
 
   if (!item) return null;
 
@@ -151,7 +165,9 @@ export function ApplicationStack({
       const card = await action();
       setHeld({ ...item, status });
       await pause(INK_MS);
-      if (alive.current) await leave(1, (people[at + 1] ?? people[at - 1])?.id ?? null);
+      if (!alive.current) return;
+      if (status === "approved" && latest.current.every((x) => x.id === item.id)) return onApproved(item.id);
+      await leave(1, (people[at + 1] ?? people[at - 1])?.id ?? null);
       onCard(card);
     } catch (e) {
       setError(errorText(e));
@@ -159,22 +175,6 @@ export function ApplicationStack({
     setHeld(null);
     setBusy(false);
   }
-
-  const title = `${t("ap_fresh")}${people.length > 1 ? ` · ${people.length}` : ""}`;
-  if (list)
-    return (
-      <>
-        <h2 className="section-title">{title}</h2>
-        <div className="sec-rows">
-          {people.map((x) =>
-            row(x, () => {
-              setCur(x.id);
-              setList(false);
-            }),
-          )}
-        </div>
-      </>
-    );
 
   // Під верхнім — той, до якого гортають: написаний, якщо його вже бачили, інакше чистий аркуш.
   const under = fly ? people.find((x) => x.id === fly.to) : people[shift > 0 ? at - 1 : at + 1];
@@ -209,14 +209,6 @@ export function ApplicationStack({
 
   return (
     <>
-      <div className="heap-head">
-        <h2 className="section-title">{title}</h2>
-        {people.length > 1 && (
-          <button type="button" className="link" disabled={locked} onClick={() => setList(true)}>
-            {t("ap_as_list")}
-          </button>
-        )}
-      </div>
       <section className="path-desk heap">
         <div ref={stack} className="path-stack" {...handlers}>
           {people.length > 2 && <span className="path-sheet far" aria-hidden />}

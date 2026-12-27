@@ -13,7 +13,7 @@ import { confirm, type WebApp } from "../telegram";
 import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
 import type { Line, Tone } from "../sections";
-import { ApplicationStack, DeclineSheet } from "./ApplicationStack";
+import { ApplicationStack, DeclineSheet, freshApplications } from "./ApplicationStack";
 import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, applicationSides, dealSides, DealPath, payText, type PathPage } from "./DealPath";
 import { INK_MS, Sides, type Cell } from "./Paper";
 import { canSend, TermsPage, toDraft, type Draft } from "./PaperTerms";
@@ -216,39 +216,62 @@ export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen:
   );
 }
 
-/** Заявки на оголошення квартири (екран «Заявки й огляди»): нові — стопкою, решта — списком. */
-export function IncomingApplications({
-  propertyId,
-  version,
-  onOpen,
-}: {
-  propertyId: string;
-  /** Змінилось — перечитати список (відповіли на пропозицію часу в календарі). */
-  version: number;
-  onOpen: (id: string) => void;
-}) {
-  const { data: items, error, set, reload } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
-  const [liveOnly, setLiveOnly] = useState(true);
-  useEffect(() => {
-    if (version > 0) void reload();
-  }, [version, reload]);
+type View = "sheets" | "list";
+/** Обраний вигляд живе, доки відкритий застосунок: повернувся з заявки — він той самий. */
+let chosen: View = "sheets";
+
+/** Заявки на оголошення квартири (екран «Заявки», ADR 0047): нові аркушами або всі списком. */
+export function IncomingApplications({ propertyId, onOpen }: { propertyId: string; onOpen: (id: string) => void }) {
+  const { data: items, error, set } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
   if (!items && error) return <p className="error">{error}</p>;
   if (!items) return <div className="skeleton" />;
   if (items.length === 0) return <p className="hint">{t("ap_incoming_empty")}</p>;
-  const rest = items.filter((x) => x.status !== "pending");
-  const live = rest.filter((x) => LIVE_APPLICATIONS.has(x.status));
-  const shown = liveOnly ? live : rest;
   const patch = (id: string, next: Partial<Application>) => set((now) => now?.map((x) => (x.id === id ? { ...x, ...next } : x)) ?? null);
+  return <Incoming items={items} patch={patch} onOpen={onOpen} />;
+}
+
+function Incoming({ items, patch, onOpen }: { items: Application[]; patch: (id: string, next: Partial<Application>) => void; onOpen: (id: string) => void }) {
+  const fresh = freshApplications(items);
+  // Гортати нічого — список. Прийшла нова, поки він відкритий, — з-під пальця його не забираємо.
+  const [view, setView] = useState<View>(fresh.length > 0 ? chosen : "list");
+  const pick = (next: View) => {
+    chosen = next;
+    setView(next);
+  };
   return (
     <>
-      <ApplicationStack
-        items={items}
-        row={(x, open) => <ApplicationRow key={x.id} item={x} onOpen={open} />}
-        onCard={(card) => patch(card.id, card)}
-        onSeen={(id) => patch(id, { viewed: true })}
-      />
-      {rest.length > 0 && <h2 className="section-title">{t("ap_incoming_title")}</h2>}
-      {live.length < rest.length && (
+      {(fresh.length > 0 || view === "sheets") && (
+        <div className="cells views" role="group" aria-label={t("ap_view")}>
+          {(["sheets", "list"] as const).map((v) => (
+            <button key={v} type="button" className={view === v ? "on" : undefined} aria-pressed={view === v} onClick={() => pick(v)}>
+              <Icon name={v === "sheets" ? "doc" : "list"} size={18} />
+              {t(v === "sheets" ? "ap_as_sheets" : "ap_as_list")}
+            </button>
+          ))}
+        </div>
+      )}
+      {view === "sheets" ? (
+        <ApplicationStack
+          items={items}
+          onCard={(card) => patch(card.id, card)}
+          onSeen={(id) => patch(id, { viewed: true })}
+          onApproved={onOpen}
+          onEmpty={() => setView("list")}
+        />
+      ) : (
+        <ApplicationList items={[...fresh, ...items.filter((x) => x.status !== "pending")]} onOpen={onOpen} />
+      )}
+    </>
+  );
+}
+
+function ApplicationList({ items, onOpen }: { items: Application[]; onOpen: (id: string) => void }) {
+  const [liveOnly, setLiveOnly] = useState(true);
+  const live = items.filter((x) => LIVE_APPLICATIONS.has(x.status));
+  const shown = liveOnly ? live : items;
+  return (
+    <>
+      {live.length < items.length && (
         <label className="switch-row">
           <span>{t("ap_live_only")}</span>
           <input type="checkbox" checked={liveOnly} onChange={(e) => setLiveOnly(e.target.checked)} />
@@ -260,7 +283,7 @@ export function IncomingApplications({
           <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
         ))}
       </div>
-      {shown.length === 0 && rest.length === items.length && <p className="hint">{t("ap_incoming_empty")}</p>}
+      {shown.length === 0 && <p className="hint">{t("ap_incoming_empty")}</p>}
     </>
   );
 }
