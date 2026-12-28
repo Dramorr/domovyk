@@ -1391,6 +1391,10 @@ p {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 .input:focus {
   outline: none;
   border-color: var(--brand-500);
@@ -3113,17 +3117,6 @@ label.file-button {
   min-height: 130px;
 }
 
-/* «Перейти в Дію» в тексті про довідку: коротка, бо належить до речення, а не до кроку. */
-.button.diia.inline {
-  display: inline-flex;
-  align-self: flex-start;
-  width: auto;
-  min-height: 40px;
-  margin: 2px 0 8px;
-  padding: 8px 18px;
-  font-size: 15px;
-}
-
 /* Перша сторінка доданого PDF: видно верх, дотик розгортає всю. */
 .pdf-preview {
   display: block;
@@ -3146,7 +3139,6 @@ label.file-button {
   width: 100%;
 }
 
-/* «Перейти в Дію»: чорна пігулка, як кнопки самої Дії. Логотипа Дії тут немає — він чужий. */
 .pair.three {
   grid-template-columns: repeat(3, 1fr);
 }
@@ -3164,10 +3156,17 @@ label.file-button {
   cursor: pointer;
 }
 
+/* «Перейти в Дію»: чорна, кругла, звичайним накресленням — як кнопки самої Дії. Логотипа Дії тут немає — він чужий. */
 .button.diia {
+  min-height: 56px;
   border-radius: 999px;
   background: #000;
   color: #fff;
+  font-weight: 400;
+}
+
+.button.diia:active {
+  background: #333;
 }
 
 /* Пошук адреси: лупа всередині поля, результати — випадним списком під ним. */
