@@ -10,7 +10,8 @@ import { Icon } from "../icons";
 import { Facade } from "../facade";
 import { dayMonth, money } from "../sections";
 import { useStackHeight } from "../stackHeight";
-import { useSwipe } from "../swipe";
+import { pulled, useSwipe } from "../swipe";
+import { moveDots } from "../sheetMotion";
 import { tintChrome } from "../telegram";
 import { Avatar, formatAddress, MeContext, roomsText, ScatterText } from "../ui";
 import { writeSheet } from "../writing";
@@ -90,15 +91,21 @@ export function DealPath({
     return () => window.clearTimeout(timer);
   }, [id, at, now]);
   // Вперед за поточний етап і назад за перший гортати нікуди.
-  const { shift, handlers } = useSwipe({ next: !locked && view < now, prev: !locked && view > 0 }, (dir) => setView(view + dir));
+  // Вперед тягнемо верхній аркуш, назад — попередній: він лежить збоку (.past).
+  const { dir, handlers } = useSwipe(
+    { next: !locked && view < now, prev: !locked && view > 0 },
+    (desk, to) => (to === 1 ? { el: desk.children[view], at: pulled } : { el: desk.children[view - 1], at: (x) => `translateX(calc(-100% - 13px + ${x}px)) rotate(-2deg)` }),
+    (to) => setView(view + to),
+  );
 
   const place = (i: number) => (i < view ? " past" : i === view ? "" : i === view + 1 ? " next" : " far");
-  const dragged = (i: number) => {
-    if (!shift) return undefined;
-    if (shift < 0 && i === view) return { transform: `translateX(${shift}px) rotate(${shift / 70}deg)`, transition: "none" };
-    if (shift > 0 && i === view - 1) return { transform: `translateX(calc(-100% - 13px + ${shift}px)) rotate(-2deg)`, transition: "none" };
-    return undefined;
-  };
+
+  const dots = useRef<HTMLOListElement>(null);
+  const marked = useRef(view);
+  useLayoutEffect(() => {
+    if (dots.current && marked.current !== view) moveDots(dots.current, marked.current, view);
+    marked.current = view;
+  }, [view]);
 
   useDeskTint();
   return (
@@ -108,8 +115,8 @@ export function DealPath({
           {pages.map((p, i) => (
             <article
               key={p.title}
-              className={`path-sheet${place(i)}${shift < 0 && i === view + 1 && i <= now ? " peek" : ""}`}
-              style={{ zIndex: pages.length - i, ...dragged(i) }}
+              className={`path-sheet${place(i)}${dir === 1 && i === view + 1 && i <= now ? " seen-under" : ""}`}
+              style={{ zIndex: pages.length - i }}
               aria-hidden={i !== view}
               ref={(el) => {
                 if (el) el.inert = i !== view;
@@ -124,7 +131,7 @@ export function DealPath({
             </article>
           ))}
         </div>
-        <ol className="path-dots">
+        <ol ref={dots} className="path-dots">
           {pages.map((p, i) => (
             <li key={p.title}>
               <button

@@ -6493,7 +6493,13 @@ div.sec-row:active {
   box-shadow:
     0 1px 2px rgb(23 33 28 / 12%),
     0 6px 16px rgb(23 33 28 / 12%);
+  transform-origin: 50% 250px; /* PIVOT у sheetMotion.ts */
   transition: transform 0.55s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+/* Кожен аркуш — готовий шар: палець рухає його без перемальовування. */
+.path-desk .path-stack > .path-sheet {
+  will-change: transform;
 }
 
 /* Висоту столу задає лише верхній аркуш: решта лежить під ним і за край не виходить.
@@ -6540,7 +6546,7 @@ div.sec-row:active {
 }
 
 /* Верхній відтягують пальцем — під ним видно те, що вже читали. */
-.path-sheet.next.peek > * {
+.path-sheet.next.seen-under > * {
   visibility: visible;
   transition: none;
 }
@@ -6579,7 +6585,7 @@ div.sec-row:active {
   border-radius: 4px;
   background: var(--brand-100);
   box-shadow: inset 0 0 0 1px rgb(23 33 28 / 8%);
-  transition: width 0.3s;
+  transform-origin: left;
 }
 
 .path-dots button.done::before {
@@ -6587,6 +6593,7 @@ div.sec-row:active {
   box-shadow: none;
 }
 
+/* Перехід між крапками — moveDots (sheetMotion.ts). */
 .path-dots button.here::before {
   width: 22px;
 }
@@ -6613,8 +6620,7 @@ div.sec-row:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .path-sheet,
-  .path-dots button::before {
+  .path-sheet {
     transition: none;
   }
 
@@ -6971,10 +6977,6 @@ div.sec-row:active {
   transform-origin: top;
 }
 
-.path-stack:has([data-unfold]) .path-sheet::after {
-  transform-origin: bottom;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .deal-fold .icon {
     transition: none;
@@ -7282,10 +7284,11 @@ div.sec-row:active {
   height: 56px;
   background: color-mix(in srgb, var(--brand) 78%, #fff);
   opacity: 0;
+  transform-origin: bottom;
   transition: opacity 0.2s;
 }
 
-.path-stack:has(.path-sheet:not(.past, .next, .far, .off) .deal-acts .main:enabled) .path-sheet:is(.next, .far):not(.peek)::after {
+.path-stack:has(.path-sheet:not(.past, .next, .far, .off) .deal-acts .main:enabled) .path-sheet:is(.next, .far):not(.seen-under)::after {
   opacity: 1;
 }
 
