@@ -13,8 +13,8 @@ import { Icon, type IconName } from "../icons";
 import { useLiveData } from "../live";
 import { holdVerticalSwipes, type WebApp } from "../telegram";
 import { errorText, Screen } from "../ui";
-import { ApplicationRow } from "./Applications";
-import { applicationState, LIVE_APPLICATIONS } from "./applicationState";
+import { ApplicationBubbles, ApplicationRow } from "./Applications";
+import { groupApplications } from "./applicationState";
 import type { Camera } from "./CityMap";
 import { PhotoImage } from "./Photos";
 import { addressText, Answers, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, placeText, rentText, ResultCard, SaveSearch } from "./Search";
@@ -161,7 +161,8 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
 
   const c = counts(filter, options?.completeness_min ?? 40);
   const items = data?.items ?? [];
-  const live = (apps ?? []).filter((a) => LIVE_APPLICATIONS.has(a.status)).sort((a, b) => Number(applicationState(b).tone === "action") - Number(applicationState(a).tone === "action"));
+  const mine = groupApplications(apps ?? []);
+  const first = [...mine.action, ...mine.good, ...mine.wait][0];
   const found = c.total > 0 && data ? t("src_found", { n: String(data.page.total) }) : t("ts_fresh");
   const title = <h2>{found}</h2>;
   const nothing = data && items.length === 0 && <p className="hint left">{t(c.total > 0 ? "src_nothing" : "src_nothing_all")}</p>;
@@ -174,9 +175,10 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
       {c.total > 0 && <span className="count">{c.total}</span>}
     </button>
   );
-  const chip = (icon: IconName, label: string, onClick: () => void) => (
+  const chip = (icon: IconName, label: string, onClick: () => void, bubbles?: ReactNode) => (
     <button type="button" className="chip" onClick={onClick}>
       <Icon name={icon} size={16} /> {label}
+      {bubbles}
     </button>
   );
 
@@ -188,14 +190,13 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
         <Strip items={picked} onOpen={nav.onListing} />
       ) : (
         <>
-          {live.length > 0 && (
+          {first && (
             <>
               <button type="button" className="peek-title" onClick={nav.onApplications}>
                 <h2>{t("ap_my_title")}</h2>
-                {live.length > 1 && <span className="count">{live.length}</span>}
               </button>
               <div className="sec-rows">
-                <ApplicationRow item={live[0]} onOpen={() => nav.onApplication(live[0].id)} />
+                <ApplicationRow item={first} onOpen={() => nav.onApplication(first.id)} />
               </div>
             </>
           )}
@@ -215,7 +216,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
       <div className="chips quick-links">
         {filterButton("chip")}
         {chip("heart", t("fav_title"), nav.onFavorites)}
-        {chip("send", t("ap_my_title"), nav.onApplications)}
+        {chip("send", t("ap_my_title"), nav.onApplications, <ApplicationBubbles items={apps ?? []} />)}
         {chip("bell", t("src_saved_title"), nav.onSaved)}
         {nav.onPast && chip("key", t("ls_other_title"), nav.onPast)}
       </div>
@@ -259,7 +260,17 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
             />
           </Suspense>
         )}
-        {!expanded && filterButton("map-filter")}
+        {!expanded && (
+          <div className="map-tools">
+            <button type="button" className="map-tool" onClick={nav.onApplications}>
+              <span className="map-tool-icon" role="img" aria-label={t("ap_my_title")}>
+                <Icon name="send" size={20} />
+              </span>
+              <ApplicationBubbles items={apps ?? []} />
+            </button>
+            {filterButton("map-tool")}
+          </div>
+        )}
         {filtering && <FilterSheet onClose={applyFilter} />}
         <BottomSheet open={expanded} fixed={mapFailed} onOpen={setOpen} onDismiss={picked.length ? clear : undefined} onPeek={setPeek} small={small} full={full} />
       </div>

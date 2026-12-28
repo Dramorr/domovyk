@@ -12,8 +12,9 @@ import { useLiveData, useOnline } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
+import { FoldRow } from "../sections";
 import { AllApplications, takeNear, useActiveApplications } from "./AllApplications";
-import { applicationState, LIVE_APPLICATIONS } from "./applicationState";
+import { type ApplicationGroup, applicationState, GROUP_TITLE, groupApplications, LIVE_APPLICATIONS } from "./applicationState";
 import { ApplicationStack, DeclineSheet, freshApplications } from "./ApplicationStack";
 import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, ApplicationPeople, applicationSides, dealSides, DealPath, payText, type PathPage } from "./DealPath";
 import { INK_MS, Sides, type Cell } from "./Paper";
@@ -158,19 +159,51 @@ export function ApplicationRow({ item, onOpen }: { item: Application; onOpen: ()
   );
 }
 
-/** APP-MY: заявки орендаря. */
+const LIVE_GROUPS: ApplicationGroup[] = ["action", "good", "wait"];
+
+/** Бульбашки «Моїх заявок»: скільки заявок у кожному стані, колір — стан. */
+export function ApplicationBubbles({ items }: { items: Application[] }) {
+  const groups = groupApplications(items);
+  return (
+    <>
+      {LIVE_GROUPS.filter((g) => groups[g].length > 0).map((g) => (
+        <span key={g} className={`ap-bubble ${g}`} role="img" aria-label={`${t(GROUP_TITLE[g])}: ${groups[g].length}`}>
+          {groups[g].length}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** APP-MY: заявки орендаря розділами за станом. */
 export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
   const { data: items, error } = useLiveData<Application[]>(api.myApplications);
+  const groups = groupApplications(items ?? []);
+  const live = LIVE_GROUPS.filter((g) => groups[g].length > 0);
+  const rows = (xs: Application[]) => (
+    <div className="sec-rows">
+      {xs.map((x) => (
+        <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
+      ))}
+    </div>
+  );
   return (
     <Screen onBack={onBack} title={t("ap_my_title")}>
       {error && <p className="error">{error}</p>}
       {items && items.length === 0 && <EmptyState pose="search">{t("ap_my_empty")}</EmptyState>}
-      {items && items.length > 0 && (
-        <div className="sec-rows">
-          {items.map((x) => (
-            <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
-          ))}
-        </div>
+      {live.map((g) => (
+        <section key={g} className="ap-group">
+          <h2 className="section-title">
+            {t(GROUP_TITLE[g])}
+            <span className={`ap-bubble ${g}`}>{groups[g].length}</span>
+          </h2>
+          {rows(groups[g])}
+        </section>
+      ))}
+      {groups.closed.length > 0 && (
+        <FoldRow icon="clock" label={t(GROUP_TITLE.closed)} startOpen={live.length === 0}>
+          {rows(groups.closed)}
+        </FoldRow>
       )}
       {!items && !error && <div className="skeleton" />}
     </Screen>
