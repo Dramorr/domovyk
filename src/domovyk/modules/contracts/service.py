@@ -118,7 +118,11 @@ class ContractsConfig:
 
 
 class _Outdated(Exception):
-    """Поки робився PDF, змінилось ПІБ або з'явилась новіша версія договору."""
+    """Поки робився PDF, змінилось ПІБ або чинний договір (новіша версія, підпис)."""
+
+
+def _identity(contract: ContractRecord | None) -> tuple[uuid.UUID, ContractStatus] | None:
+    return (contract.id, contract.status) if contract else None
 
 
 class ContractsService:
@@ -274,8 +278,12 @@ class ContractsService:
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
             await repo.lock_lease(lease_id)
+            # Договір і версію читали окремими запитами й без замка: між ними інша сторона могла
+            # сформувати свій. Тому звіряємо і сам договір, а не лише номер версії.
+            live = await repo.current_for_lease(lease_id)
             if (
-                await repo.latest_version(lease_id) + 1 != version
+                _identity(live) != _identity(current)
+                or await repo.latest_version(lease_id) + 1 != version
                 or await repo.party_names(lease_id) != stored
             ):
                 await self._storage.delete(key)
@@ -661,6 +669,7 @@ class ContractsService:
         await self._storage.put(key, data)
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
+            await repo.lock_lease(lease_id)  # договір може саме формуватись
             current = await repo.current_for_lease(lease_id)
             if current is not None and current.status is ContractStatus.SIGNED:
                 raise Conflict("Договір уже підписано", field="status")
