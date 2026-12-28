@@ -19,7 +19,7 @@ import { Icon, type IconName } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
 import { useLiveData } from "../live";
 import { Field, errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
-import { OneOf } from "../choice";
+import { Cells } from "../choice";
 import { leaseAddress } from "./Leases";
 
 const k = (key: string) => t(key as TextKey);
@@ -281,21 +281,25 @@ function MeterSheet({
             </button>
           </div>
           <section className="card">
-            <div className="field">
-              {t("mt_form_kind")}
-              <OneOf<MeterKind> name={t("mt_form_kind")} value={kind} options={KINDS} label={(v) => k(`mt_kind_${v}`)} onChange={setKind} />
-            </div>
-            <div className="field">
-              {t("mt_form_provider")}
-              <OneOf<number>
-name={t("mt_form_provider")}
-                value={providerId ?? 0}
-                options={[...forKind.map((p) => p.id), 0]}
-                label={(id) => (id === 0 ? t("mt_form_no_provider") : (providers.find((p) => p.id === id)?.name ?? ""))}
-                onChange={(id) => setProviderId(id === 0 ? null : id)}
-              />
-              {providerId === null && <span className="hint small">{t("mt_form_no_provider_hint")}</span>}
-            </div>
+            <Field label={t("mt_form_kind")} keep>
+              <select className="input" value={kind} onChange={(e) => setKind(e.target.value as MeterKind)}>
+                {KINDS.map((v) => (
+                  <option key={v} value={v}>
+                    {k(`mt_kind_${v}`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t("mt_form_provider")} keep hint={providerId === null ? t("mt_form_no_provider_hint") : undefined}>
+              <select className="input" value={providerId ?? 0} onChange={(e) => setProviderId(Number(e.target.value) || null)}>
+                {forKind.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+                <option value={0}>{t("mt_form_no_provider")}</option>
+              </select>
+            </Field>
             <Field label={t("mt_form_account")}>
               <input className="input" maxLength={40} value={account} onChange={(e) => setAccount(e.target.value)} />
             </Field>
@@ -304,22 +308,24 @@ name={t("mt_form_provider")}
             </Field>
             <div className="field">
               {t("mt_form_submits")}
-              <OneOf<MeterIn["submits"] & string>
-name={t("mt_form_submits")}
-                value={submits ?? "tenant"}
+              <Cells<MeterIn["submits"] & string>
+                kind="one"
+                name={t("mt_form_submits")}
+                picked={[submits ?? "tenant"]}
                 options={["tenant", "landlord"]}
                 label={(v) => k(`mt_role_${v}`)}
-                onChange={setSubmits}
+                onPick={setSubmits}
               />
             </div>
             <div className="field">
               {t("mt_form_pays")}
-              <OneOf<MeterIn["pays"] & string>
-name={t("mt_form_pays")}
-                value={pays ?? "tenant"}
+              <Cells<MeterIn["pays"] & string>
+                kind="one"
+                name={t("mt_form_pays")}
+                picked={[pays ?? "tenant"]}
                 options={["tenant", "landlord"]}
                 label={(v) => k(`mt_role_${v}`)}
-                onChange={setPays}
+                onPick={setPays}
               />
             </div>
             <Field label={t("mt_form_tariff")} hint={t("mt_form_tariff_hint")}>

@@ -1,14 +1,12 @@
 // Поля вибору в анкетах і формах — один вигляд на весь застосунок (ADR 0036):
 // у шторках і покрокових питаннях — рядки на всю ширину: іконка, назва, позначка з галочкою
 // (кругла — відповідь одна, квадратна — кілька); короткий вибір просто у формі — суцільний ряд
-// клітинок, як у фільтрах пошуку (ADR 0041). Пігулки (OneOf) — старий вигляд, у нові форми не ставимо;
-// чипи (.chip) — швидким підстановкам.
+// клітинок, як у фільтрах пошуку (ADR 0041); довгий чи змінний перелік у формі — поле-список
+// (<Field keep><select>). Чипи (.chip) — швидким підстановкам.
 
 import type { ReactNode } from "react";
 
 import { Icon } from "./icons";
-
-type Value = string | number | boolean;
 
 /** Один варіант рядком. */
 export function Option({
@@ -64,6 +62,7 @@ export function Cells<T extends string | number>({
     <div className="cells" role={one ? "radiogroup" : "group"} aria-label={name}>
       {options.map((o) => {
         const on = picked.includes(o);
+        const text = label(o);
         return (
           <button
             key={o}
@@ -71,45 +70,13 @@ export function Cells<T extends string | number>({
             role={one ? "radio" : undefined}
             aria-checked={one ? on : undefined}
             aria-pressed={one ? undefined : on}
-            className={on ? "on" : undefined}
+            className={`${on ? "on" : ""}${text.length > 3 ? " long" : ""}`.trim() || undefined}
             onClick={() => onPick(o)}
           >
-            {label(o)}
+            {text}
           </button>
         );
       })}
-    </div>
-  );
-}
-
-/** Короткий вибір пігулками — старий вигляд; у нових формах — Cells. */
-export function OneOf<T extends Value>({
-  name,
-  value,
-  options,
-  label,
-  onChange,
-}: {
-  name: string;
-  value: T;
-  options: readonly T[];
-  label: (v: T) => string;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="pq-options" role="radiogroup" aria-label={name}>
-      {options.map((o) => (
-        <button
-          key={String(o)}
-          type="button"
-          role="radio"
-          aria-checked={value === o}
-          className={`pq-option${value === o ? " on" : ""}`}
-          onClick={() => onChange(o)}
-        >
-          <span className="pq-option-text">{label(o)}</span>
-        </button>
-      ))}
     </div>
   );
 }

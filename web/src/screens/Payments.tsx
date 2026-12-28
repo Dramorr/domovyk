@@ -1,7 +1,6 @@
 // Оплати в картці оренди (M5, BOT_FLOWS §10). Домовик гроші не проводить:
 // показуємо, скільки й куди платити, а людина платить у своєму банку й позначає оплату.
 
-import { OneOf } from "../choice";
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiFailure, type Charge, type PayInfo, type PaymentsOverview, type PaymentItem } from "../api/client";
@@ -87,10 +86,15 @@ function UtilitySheet({
           </div>
           <section className="card">
             <p className="hint small">{t("pay_util_hint")}</p>
-            <div className="field">
-              {t("pay_util_month")}
-              <OneOf<string> name={t("pay_util_month")} value={period} options={months} label={monthLabel} onChange={setPeriod} />
-            </div>
+            <Field label={t("pay_util_month")} keep>
+              <select className="input" value={period} onChange={(e) => setPeriod(e.target.value)}>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label={t("pay_util_amount")}>
               <MoneyInput decimals value={amount} onChange={setAmount} />
             </Field>
