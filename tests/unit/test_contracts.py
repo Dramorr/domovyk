@@ -46,6 +46,7 @@ from domovyk.modules.moderation.schemas import BanIdentifiers
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from domovyk.modules.users.schemas import PersonalIn
 from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, TEST_HMAC, FakeDb, make_fake_services
+from tests.fakes_contracts import FakeContractsRepository
 from tests.fakes_properties import FakePropertiesRepository
 from tests.signing_fixtures import FAKE_TAX_ID, asice, cades, with_unparseable_signed_attr
 
@@ -260,6 +261,47 @@ async def test_name_fixed_while_forming(
     contracts = list(db.contract.contracts.values())
     assert len(contracts) == 1 and fixed in str(contracts[0].data_snapshot)
     assert len([k for k in db.storage.files if k.startswith("contracts/")]) == 1
+
+
+async def test_other_side_forms_between_reads(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Інша сторона сформувала договір між читанням чинного договору і його версії."""
+    s, db = env
+    lease_id = await _agreed_lease(s, db)
+    await s.contracts.set_legal_name(OWNER, lease_id, OWNER_NAME)
+    latest = FakeContractsRepository.latest_version
+
+    async def after_other(repo: FakeContractsRepository, lid: uuid.UUID) -> int:
+        monkeypatch.setattr(FakeContractsRepository, "latest_version", latest)
+        await s.contracts.form_if_ready(lid)
+        return await latest(repo, lid)
+
+    monkeypatch.setattr(FakeContractsRepository, "latest_version", after_other)
+    state = await s.contracts.set_legal_name(TENANT, lease_id, TENANT_NAME)
+    assert state.contract is not None and state.can_sign
+    # Договір іншої сторони вже з тими самими ПІБ — другого не робимо, зайвого файлу немає.
+    assert [c.version for c in db.contract.contracts.values()] == [1]
+    assert len([k for k in db.storage.files if k.startswith("contracts/")]) == 1
+
+
+async def test_signed_while_regenerating(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Поки робився новий PDF, договір підписали — підписаний лишається чинним."""
+    s, db = env
+    lease_id, contract_id, _ = await _generated(s, db)
+    render = db.pdf.render
+
+    async def signed_meanwhile(html: str) -> bytes:
+        contract = db.contract.contracts[contract_id]
+        db.contract.contracts[contract_id] = replace(contract, status=ContractStatus.SIGNED)
+        return await render(html)
+
+    monkeypatch.setattr(db.pdf, "render", signed_meanwhile)
+    await s.contracts.generate(OWNER, lease_id)
+    assert list(db.contract.contracts) == [contract_id]
+    assert db.contract.contracts[contract_id].status is ContractStatus.SIGNED
 
 
 async def test_pdf_failure_leaves_manual_button(env: tuple[Services, FakeDb]) -> None:
