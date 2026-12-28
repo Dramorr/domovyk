@@ -1519,6 +1519,18 @@ select.input {
   gap: 12px;
 }
 
+/* Форма: рядки з однаковим відступом, хоч би що в них лежало. */
+.form-rows {
+  display: grid;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.screen .form-rows > *,
+.form-rows .fl {
+  margin: 0;
+}
+
 /* чипи вибору */
 .chips,
 .choices {
@@ -7588,6 +7600,16 @@ div.sec-row:active {
 .cells button.on {
   background: var(--brand);
   color: var(--on-brand);
+}
+
+/* Підписи варіантів у словнику з малої — у клітинці починаємо з великої. */
+.cells button::first-letter {
+  text-transform: uppercase;
+}
+
+/* Клітинки під підписом поля у формі. */
+.field > .cells {
+  margin-top: 8px;
 }
 
 /* Перелік із галочками: рядки на лініях. */

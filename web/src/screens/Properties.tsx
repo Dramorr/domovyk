@@ -1,6 +1,6 @@
 // Власник: новий об'єкт і власність (BOT_FLOWS §3: PRP-NEW, PRP-OWN). Список — LandlordHome, картка — PropertyCard.
 
-import { OneOf } from "../choice";
+import { Cells } from "../choice";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import {
@@ -285,28 +285,32 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
       key: "address",
       title: t("prp_step_address_title"),
       content: (
-        <>
-          <OneOf<Draft["kind"]>
+        <div className="form-rows">
+          <Cells<Draft["kind"]>
+            kind="one"
             name={t("prp_kind_question")}
-            value={draft.kind}
+            picked={[draft.kind]}
             options={["apartment", "house"]}
             label={(kind) => t(kind === "apartment" ? "prp_kind_apartment_plain" : "prp_kind_house_plain")}
-            onChange={(kind) => set({ kind })}
+            onPick={(kind) => set({ kind })}
           />
           {cities.length > 1 && city && (
-            <div className="field">
-              {t("prp_city")}
-              <OneOf<string>
-                name={t("prp_city")}
+            <Field label={t("prp_city")} keep>
+              <select
+                className="input"
                 value={city}
-                options={cities.map((c) => c.code)}
-                label={(code) => cities.find((c) => c.code === code)?.name ?? code}
-                onChange={(code) => {
-                  setCity(code);
+                onChange={(e) => {
+                  setCity(e.target.value);
                   set({ street: "", address: null });
                 }}
-              />
-            </div>
+              >
+                {cities.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
           )}
           <StreetInput value={draft.street} city={city} onChange={(street) => set({ street, address: null })} />
           <div className={draft.kind === "apartment" ? "pair" : undefined}>
@@ -325,14 +329,17 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
               </Field>
             )}
           </div>
-          <p className="field">{t("prp_rooms")}</p>
-          <OneOf<number>
-            name={t("prp_rooms")}
-            value={draft.rooms}
-            options={[0, 1, 2, 3, 4, 5]}
-            label={(n) => (n === 0 ? t("rooms_studio") : n === 5 ? "5+" : String(n))}
-            onChange={(rooms) => set({ rooms })}
-          />
+          <div className="field">
+            {t("prp_rooms")}
+            <Cells<number>
+              kind="one"
+              name={t("prp_rooms")}
+              picked={[draft.rooms]}
+              options={[0, 1, 2, 3, 4, 5]}
+              label={(n) => (n === 0 ? t("rooms_studio") : n === 5 ? "5+" : String(n))}
+              onPick={(rooms) => set({ rooms })}
+            />
+          </div>
           <p className="hint small">{t("prp_more_optional")}</p>
           <div className="pair three">
             <Field label={t("prp_entrance")}>
@@ -345,7 +352,7 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
               <input className="input" inputMode="decimal" value={draft.area} maxLength={7} onChange={(e) => set({ area: e.target.value })} />
             </Field>
           </div>
-        </>
+        </div>
       ),
       action: {
         label: busy ? t("saving") : t("next"),
