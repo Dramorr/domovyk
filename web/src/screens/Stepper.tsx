@@ -1,6 +1,6 @@
 // Покрокові дії (створення об'єкта й подібне) — той самий слайдер, що на вході (Onboarding):
 // крапки прогресу, анімований перехід, свайп назад. На кожному кроці Домовик визирає
-// з-за кнопки щоразу з іншого місця — збоку від крапок, щоб не закривати форму.
+// з-за кнопки щоразу з іншого місця — збоку від крапок, щоб не закривати форму. Є помилка — ховається.
 
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 
@@ -126,7 +126,7 @@ export function Stepper({
           </div>
           {error && <p className="error">{error}</p>}
           <div className="stepper-action">
-            <MascotArt key={at} className={`peek ${PEEK[at % PEEK.length]}`} appear={false} />
+            {!error && <MascotArt key={at} className={`peek ${PEEK[at % PEEK.length]}`} appear={false} />}
             {action && (
               <div className="buttons">
                 {action.side && (

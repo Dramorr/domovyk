@@ -86,6 +86,21 @@ const EMPTY: Draft = {
   area: "",
 };
 
+/** Поле кроку «Адреса», яке не прийме сервер: ті самі межі, що в domain/properties.py. */
+function badField(d: Draft): string | null {
+  const bare = (raw: string, prefix: RegExp) => raw.trim().toLowerCase().replace(prefix, "").replace(/\s/g, "");
+  const house = bare(d.house, /^(буд(инок)?\.?|№)\s*/).replace(/-(?=[а-яіїєґa-z])/g, "");
+  if (!/^\d{1,4}[а-яіїєґa-z]?(\/\d{1,4}[а-яіїєґa-z]?)?$/.test(house)) return "house_number";
+  if (d.kind === "apartment" && !/^[0-9а-яіїєґa-z/-]{1,10}$/.test(bare(d.apartment, /^(кв(артира)?\.?|№)\s*/))) return "apartment";
+  const outside = (raw: string, min: number, max: number) => {
+    const n = numberOrNull(raw);
+    return raw.trim() !== "" && (n === null || n < min || n > max);
+  };
+  if (outside(d.floor, -3, 100) || !Number.isInteger(numberOrNull(d.floor) ?? 0)) return "floor";
+  if (outside(d.area, 5, 1000)) return "area";
+  return null;
+}
+
 const DOC_MAX_MB = 10; // як OWNERSHIP_MAX_DOCUMENT_MB на бекенді
 
 type Doc = { blob: Blob; name: string };
@@ -172,6 +187,7 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
   const [doc, setDoc] = useState<Doc | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bad, setBad] = useState<string | null>(null);
   const [created, setCreated] = useState<Property | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // ADR 0008: місто з довідника. Вибір показуємо, лише коли активних міст більше одного.
@@ -193,14 +209,24 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
     window.scrollTo(0, 0);
   }, [at]);
 
-  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<Draft>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    setBad(null);
+    setError(null);
+  };
   const go = (i: number) => {
     setError(null);
     setAt(i);
   };
 
+  const addressReady = draft.street.trim().length >= 2 && !!draft.house.trim() && (draft.kind === "house" || !!draft.apartment.trim());
+
   /** «Далі»: шукаємо будинок заради району й точки на карті. Не знайшовся — не біда, адреса є. */
   async function locate() {
+    if (busy || !addressReady) return;
+    const wrong = badField(draft);
+    setBad(wrong);
+    if (wrong) return setError(t("prp_bad_field", { field: fieldName(wrong) }));
     setBusy(true);
     setError(null);
     try {
@@ -260,6 +286,11 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
       prop ??= await api.createProperty(body());
       setCreated(prop);
     } catch (e) {
+      // Сервер не прийняв адресу чи поле — виправляють їх на першому кроці, а не біля довідки.
+      if (["invalid_input", "duplicate_address", "property_already_yours"].includes(errorCode(e) ?? "")) {
+        setBad(errorField(e) ?? null);
+        setAt(0);
+      }
       setError(propertyError(e));
       setBusy(false);
       return;
@@ -277,8 +308,6 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
     }
     onCreated(prop);
   }
-
-  const addressReady = draft.street.trim().length >= 2 && !!draft.house.trim();
 
   const steps: Step[] = [
     {
@@ -317,6 +346,7 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
             <Field label={t("prp_house")}>
               <input
                 className="input"
+                aria-invalid={bad === "house_number"}
                 value={draft.house}
                 maxLength={20}
                 placeholder="12"
@@ -325,7 +355,7 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
             </Field>
             {draft.kind === "apartment" && (
               <Field label={t("prp_apartment")}>
-                <input className="input" value={draft.apartment} maxLength={10} onChange={(e) => set({ apartment: e.target.value })} />
+                <input className="input" aria-invalid={bad === "apartment"} value={draft.apartment} maxLength={10} onChange={(e) => set({ apartment: e.target.value })} />
               </Field>
             )}
           </div>
@@ -346,17 +376,17 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
               <input className="input" value={draft.entrance} maxLength={10} onChange={(e) => set({ entrance: e.target.value })} />
             </Field>
             <Field label={t("prp_floor")}>
-              <input className="input" inputMode="numeric" value={draft.floor} maxLength={3} onChange={(e) => set({ floor: e.target.value })} />
+              <input className="input" inputMode="numeric" aria-invalid={bad === "floor"} value={draft.floor} maxLength={3} onChange={(e) => set({ floor: e.target.value })} />
             </Field>
             <Field label={t("prp_area")}>
-              <input className="input" inputMode="decimal" value={draft.area} maxLength={7} onChange={(e) => set({ area: e.target.value })} />
+              <input className="input" inputMode="decimal" aria-invalid={bad === "area"} value={draft.area} maxLength={7} onChange={(e) => set({ area: e.target.value })} />
             </Field>
           </div>
         </div>
       ),
       action: {
         label: busy ? t("saving") : t("next"),
-        disabled: busy || !addressReady || (draft.kind === "apartment" && !draft.apartment.trim()),
+        disabled: busy || !addressReady,
         onClick: () => void locate(),
       },
     },
@@ -369,7 +399,8 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
           {doc ? (
             <FileRow name={doc.name} file={doc.blob} busy={busy} onRemove={() => setDoc(null)} />
           ) : (
-            <UploadField limitMb={DOC_MAX_MB} busy={busy} onClick={() => fileInput.current?.click()} />
+            // Файл піде лише з кнопкою внизу, тож «Завантажую…» тут не кажемо.
+            <UploadField limitMb={DOC_MAX_MB} busy={false} onClick={() => !busy && fileInput.current?.click()} />
           )}
           <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={onFile} />
         </>
@@ -379,7 +410,7 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
         : {
             label: busy ? t("saving") : t(doc ? "prp_create" : "prp_create_no_doc"),
             final: true,
-            icon: "check",
+            icon: doc ? "check" : undefined,
             secondary: !doc,
             disabled: busy,
             onClick: () => void create(),
@@ -387,7 +418,8 @@ export function NewProperty({ onBack, onCreated }: { onBack: () => void; onCreat
     },
   ];
 
-  return <Stepper steps={steps} at={at} onGo={go} onExit={onBack} error={error} />;
+  // Уперед крапкою чи свайпом — теж через перевірку полів.
+  return <Stepper steps={steps} at={at} onGo={(i) => (i > at ? void locate() : go(i))} onExit={onBack} error={error} />;
 }
 
 // ------------------------------------------------------------------- PRP-OWN
@@ -400,13 +432,17 @@ function OwnershipWhy() {
       <p>
         {t("own_why")}{" "}
         {nav?.links.privacy && (
-          <button type="button" className="inline-link" onClick={() => nav.openLink(nav.links.privacy)}>
-            {t("own_privacy")}
-          </button>
+          <>
+            {t("own_more")}{" "}
+            <button type="button" className="inline-link" onClick={() => nav.openLink(nav.links.privacy)}>
+              {t("own_privacy")}
+            </button>
+            .
+          </>
         )}
       </p>
       <p>{t("own_what")}</p>
-      <button type="button" className="button diia inline" onClick={() => nav?.openLink(DIIA_URL)}>
+      <button type="button" className="button diia" onClick={() => nav?.openLink(DIIA_URL)}>
         {t("own_open_diia")}
       </button>
     </>
