@@ -21,7 +21,7 @@ import { Icon } from "../icons";
 import { Stepper, type Step } from "./Stepper";
 import { confirm, openTelegramLink, type WebApp } from "../telegram";
 import { errorCode, errorField, errorText, Field, formatAddress, formatDate, Screen, toast } from "../ui";
-import { OneOf } from "../choice";
+import { Cells } from "../choice";
 import {
   blankForm,
   type Form,
@@ -343,8 +343,10 @@ export function LeaseForm({
                       {t("ls_start_today")}
                     </button>
                   </div>
-                  <p className="field">{t("ls_months")}</p>
-                  <OneOf<number> name={t("ls_months")} value={f.months} options={MONTHS} label={String} onChange={(n) => set({ months: n })} />
+                  <div className="field">
+                    {t("ls_months")}
+                    <Cells<number> kind="one" name={t("ls_months")} picked={[f.months]} options={MONTHS} label={String} onPick={(n) => set({ months: n })} />
+                  </div>
                   {!MONTHS.includes(f.months) && <p className="hint small">{t("ls_months_custom", { n: String(f.months) })}</p>}
                   <Field label={t("ls_months_other")}>
                     <input className="input" inputMode="numeric" value={String(f.months)} onChange={(e) => set({ months: monthsInput(e.target.value) ?? 1 })} />
@@ -747,6 +749,19 @@ export function TerminationBlock({
 
 // --------------------------------------------------------- сповіщення
 
+function YesNo({ name, value, onChange }: { name: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Cells<"yes" | "no">
+      kind="one"
+      name={name}
+      picked={[value ? "yes" : "no"]}
+      options={["yes", "no"]}
+      label={(v) => t(`pf_${v}`)}
+      onPick={(v) => onChange(v === "yes")}
+    />
+  );
+}
+
 export function LeaseNotifications({ id, onBack }: { id: string; onBack: () => void }) {
   const [p, setP] = useState<NotifyPrefs | null>(null);
   const [saved, setSaved] = useState(false);
@@ -771,15 +786,15 @@ export function LeaseNotifications({ id, onBack }: { id: string; onBack: () => v
       <section className="card">
         <div className="field">
           {t("nt_chat")}
-          <OneOf<boolean> name={t("nt_chat")} value={p.chat_message ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ chat_message: b })} />
+          <YesNo name={t("nt_chat")} value={p.chat_message ?? true} onChange={(b) => patch({ chat_message: b })} />
         </div>
         <div className="field">
           {t("nt_lease")}
-          <OneOf<boolean> name={t("nt_lease")} value={p.lease_update ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ lease_update: b })} />
+          <YesNo name={t("nt_lease")} value={p.lease_update ?? true} onChange={(b) => patch({ lease_update: b })} />
         </div>
         <div className="field">
           {t("nt_meters")}
-          <OneOf<boolean> name={t("nt_meters")} value={p.meter_reminder ?? true} options={[true, false]} label={(b) => (b ? t("pf_yes") : t("pf_no"))} onChange={(b) => patch({ meter_reminder: b })} />
+          <YesNo name={t("nt_meters")} value={p.meter_reminder ?? true} onChange={(b) => patch({ meter_reminder: b })} />
         </div>
         <div className="field">
           {t("nt_quiet")}

@@ -7,7 +7,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions } from "../api/client";
-import { Option } from "../choice";
+import { Cells, Option } from "../choice";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
@@ -154,10 +154,10 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
           {low !== null && high !== null && low < high && <PriceSlider low={low} high={high} filter={filter} onChange={patch} />}
 
           <h3 className="filter-title">{t("src_rooms")}</h3>
-          <Cells name={t("src_rooms")} options={ROOMS} picked={filter.rooms ?? []} label={roomsLabel} onToggle={(r) => patch({ rooms: toggle(filter.rooms ?? [], r) })} />
+          <Cells kind="many" name={t("src_rooms")} options={ROOMS} picked={filter.rooms ?? []} label={roomsLabel} onPick={(r) => patch({ rooms: toggle(filter.rooms ?? [], r) })} />
 
           <h3 className="filter-title">{t("src_kind")}</h3>
-          <Cells name={t("src_kind")} options={KINDS} picked={filter.kinds ?? []} label={(x) => k(`src_kind_${x}`)} onToggle={(x) => patch({ kinds: toggle(filter.kinds ?? [], x) })} />
+          <Cells kind="many" name={t("src_kind")} options={KINDS} picked={filter.kinds ?? []} label={(x) => k(`src_kind_${x}`)} onPick={(x) => patch({ kinds: toggle(filter.kinds ?? [], x) })} />
 
           <h3 className="filter-title">{t("src_area_min")}</h3>
           <input className="input" aria-label={t("src_area_min")} inputMode="decimal" maxLength={6} value={filter.area_min ?? ""} onChange={(e) => patch({ area_min: numOrNull(e.target.value) })} />
@@ -240,19 +240,6 @@ function PriceSlider({ low, high, filter, onChange }: { low: number; high: numbe
         })
       }
     />
-  );
-}
-
-/** Короткі варіанти суцільним рядом клітинок; можна кілька. */
-function Cells<T extends string | number>({ name, options, picked, label, onToggle }: { name: string; options: readonly T[]; picked: readonly T[]; label: (v: T) => string; onToggle: (v: T) => void }) {
-  return (
-    <div className="cells" role="group" aria-label={name}>
-      {options.map((o) => (
-        <button key={o} type="button" className={picked.includes(o) ? "on" : undefined} aria-pressed={picked.includes(o)} onClick={() => onToggle(o)}>
-          {label(o)}
-        </button>
-      ))}
-    </div>
   );
 }
 

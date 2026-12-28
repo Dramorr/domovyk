@@ -1,13 +1,12 @@
 // Поля вибору в анкетах і формах — один вигляд на весь застосунок (ADR 0036):
 // у шторках і покрокових питаннях — рядки на всю ширину: іконка, назва, позначка з галочкою
-// (кругла — відповідь одна, квадратна — кілька); короткий вибір просто у формі — пігулки.
-// У фільтрах пошуку — рядки з галочками й ряд клітинок (ADR 0041); чипи (.chip) — швидким підстановкам.
+// (кругла — відповідь одна, квадратна — кілька); короткий вибір просто у формі — суцільний ряд
+// клітинок, як у фільтрах пошуку (ADR 0041); довгий чи змінний перелік у формі — поле-список
+// (<Field keep><select>). Чипи (.chip) — швидким підстановкам.
 
 import type { ReactNode } from "react";
 
 import { Icon } from "./icons";
-
-type Value = string | number | boolean;
 
 /** Один варіант рядком. */
 export function Option({
@@ -42,34 +41,42 @@ export function Option({
   );
 }
 
-/** Короткий вибір просто у формі — пігулки, обрана залита кольором режиму. */
-export function OneOf<T extends Value>({
+/** Короткі варіанти суцільним рядом клітинок; `many` — можна кілька. */
+export function Cells<T extends string | number>({
+  kind,
   name,
-  value,
   options,
+  picked,
   label,
-  onChange,
+  onPick,
 }: {
+  kind: "one" | "many";
   name: string;
-  value: T;
   options: readonly T[];
+  picked: readonly T[];
   label: (v: T) => string;
-  onChange: (v: T) => void;
+  onPick: (v: T) => void;
 }) {
+  const one = kind === "one";
   return (
-    <div className="pq-options" role="radiogroup" aria-label={name}>
-      {options.map((o) => (
-        <button
-          key={String(o)}
-          type="button"
-          role="radio"
-          aria-checked={value === o}
-          className={`pq-option${value === o ? " on" : ""}`}
-          onClick={() => onChange(o)}
-        >
-          <span className="pq-option-text">{label(o)}</span>
-        </button>
-      ))}
+    <div className="cells" role={one ? "radiogroup" : "group"} aria-label={name}>
+      {options.map((o) => {
+        const on = picked.includes(o);
+        const text = label(o);
+        return (
+          <button
+            key={o}
+            type="button"
+            role={one ? "radio" : undefined}
+            aria-checked={one ? on : undefined}
+            aria-pressed={one ? undefined : on}
+            className={`${on ? "on" : ""}${text.length > 3 ? " long" : ""}`.trim() || undefined}
+            onClick={() => onPick(o)}
+          >
+            {text}
+          </button>
+        );
+      })}
     </div>
   );
 }
