@@ -6920,36 +6920,63 @@ div.sec-row:active {
   transform: rotate(-90deg);
 }
 
-/* Аркуш розгортається вниз: росте його висота (useUnfold), а рядки проступають услід за нижнім
-   краєм — край маски м'який, у розгорнутого він уже за межами. */
+/* Аркуш розгортається вниз (unfold.ts). Доки він рухається ([data-unfold]), вміст має повну висоту
+   і стоїть на місці, а вікно над ним їде разом з нижнім краєм аркуша. */
 .deal-more {
-  flex: none;
+  position: relative;
   height: 0;
   overflow: hidden;
   visibility: hidden;
-  -webkit-mask: linear-gradient(#000 calc(100% - 96px), transparent) top / 100% 100% no-repeat;
-  mask: linear-gradient(#000 calc(100% - 96px), transparent) top / 100% 100% no-repeat;
-  transition:
-    -webkit-mask-size 0.2s ease-out,
-    mask-size 0.2s ease-out,
-    visibility 0s 0.45s;
 }
 
 /* Не visible: коли аркуш лягає під інший, вміст ховає стіс. */
-.deal-more.open {
+.deal-more.open,
+[data-unfold] .deal-more {
   height: auto;
   visibility: inherit;
-  -webkit-mask-size: 100% calc(100% + 96px);
-  mask-size: 100% calc(100% + 96px);
-  transition:
-    -webkit-mask-size 0.45s ease-in,
-    mask-size 0.45s ease-in;
+}
+
+[data-unfold] .deal-window {
+  overflow: hidden;
+}
+
+/* М'який край: рядки проступають, а не вискакують. */
+[data-unfold] .deal-more::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 96px;
+  background: linear-gradient(transparent, var(--surface));
+  pointer-events: none;
+}
+
+/* Папір окремо від написаного: розтягується лише він. */
+.path-sheet[data-unfold] {
+  background: none;
+  box-shadow: none;
+}
+
+.path-sheet[data-unfold]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px rgb(23 33 28 / 12%),
+    0 6px 16px rgb(23 33 28 / 12%);
+  transform-origin: top;
+}
+
+.path-stack:has([data-unfold]) .path-sheet::after {
+  transform-origin: bottom;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deal-fold .icon,
-  .deal-more,
-  .deal-more.open {
+  .deal-fold .icon {
     transition: none;
   }
 }

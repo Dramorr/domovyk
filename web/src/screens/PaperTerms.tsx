@@ -8,8 +8,8 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { formatMoneyInput, MoneyInput } from "../money";
 import { isFresh, markSeen, money } from "../sections";
-import { useUnfold } from "../stackHeight";
 import { formatDate } from "../ui";
+import { useUnfold } from "../unfold";
 import { Big, Row, Sides, Value, type Cell, type Side } from "./Paper";
 
 const k = (key: string) => t(key as TextKey);
@@ -292,9 +292,8 @@ export function TermsPage({
           <Icon name="chevron" size={18} />
         </button>
       )}
-      {/* Згорнуте лишається на аркуші, лише без висоти: так він плавно росте вниз і так само складається.
-          Зовнішній div ховає стіс, коли аркуш лягає під інший (.path-sheet > *). */}
-      <div>
+      {/* Згорнуте лишається на аркуші, лише без висоти. Зовнішній div — вікно, що їде вниз (unfold.ts). */}
+      <div className="deal-window">
         <div ref={more} className={`deal-more${unfolded ? " open" : ""}`}>
           <h3>{t("tm_home")}</h3>
           {term(TERMS.utilities)}
