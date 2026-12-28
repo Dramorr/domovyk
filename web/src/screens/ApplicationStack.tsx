@@ -8,7 +8,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useOnline } from "../live";
 import { useStackHeight } from "../stackHeight";
-import { useSwipe } from "../swipe";
+import { pulled, useSwipe } from "../swipe";
 import { errorText, Sheet, SheetHead } from "../ui";
 import { writeSheet } from "../writing";
 import { AllApplications } from "./AllApplications";
@@ -112,7 +112,7 @@ export function ApplicationStack({
     const to = people[at + dir];
     if (to && !locked) void leave(dir, to.id);
   };
-  const { shift, handlers } = useSwipe({ next: !locked && at < people.length - 1, prev: !locked && at > 0 }, turn);
+  const { dir, handlers } = useSwipe({ next: !locked && at < people.length - 1, prev: !locked && at > 0 }, () => ({ el: top.current, at: pulled }), turn);
 
   // Аркуш побачили — орендареві «Переглянув».
   const unseen = item && !item.viewed ? item.id : null;
@@ -138,7 +138,7 @@ export function ApplicationStack({
 
   // Аркуш, що зверху (або вже відкривається під тим, що відлітає): уперше — пишеться на очах.
   const front = fly ? fly.to : item?.id;
-  const stack = useStackHeight(front ?? "");
+  const stack = useStackHeight(front ?? "", FLY_MS);
   const written = useRef(new Set<string>());
   useLayoutEffect(() => {
     if (!front || written.current.has(front)) return;
@@ -184,11 +184,10 @@ export function ApplicationStack({
   }
 
   // Під верхнім — той, до якого гортають: написаний, якщо його вже бачили, інакше чистий аркуш.
-  const under = fly ? people.find((x) => x.id === fly.to) : people[shift > 0 ? at - 1 : at + 1];
+  const under = fly ? people.find((x) => x.id === fly.to) : people[dir === -1 ? at - 1 : at + 1];
   const sheet = (x: Application, onTop: boolean) => {
-    const place = onTop ? (fly ? " off" : "") : fly ? "" : ` next${shift && written.current.has(x.id) ? " peek" : ""}`;
+    const place = onTop ? (fly ? " off" : "") : fly ? "" : ` next${dir && written.current.has(x.id) ? " seen-under" : ""}`;
     const away = onTop && fly ? `translateX(calc(${-fly.dir * 100}% - ${fly.dir * 13}px)) rotate(${-fly.dir * 2}deg)` : undefined;
-    const drag = onTop && shift ? { transform: `translateX(${shift}px) rotate(${shift / 70}deg)`, transition: "none" } : undefined;
     const shown = held?.id === x.id ? held : x;
     return (
       <article
@@ -199,7 +198,7 @@ export function ApplicationStack({
           if (el) el.inert = !onTop;
         }}
         className={`path-sheet heap${place}`}
-        style={{ zIndex: onTop ? 2 : 1, transform: away, ...drag }}
+        style={{ zIndex: onTop ? 2 : 1, transform: away }}
       >
         <PaperHead {...applicationHead(x, () => undefined)} kind={applicationKind(x)} />
         <ApplicationPage

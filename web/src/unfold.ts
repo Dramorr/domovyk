@@ -1,24 +1,12 @@
 // Згин аркуша «Усі умови»: аркуш плавно росте вниз і так само складається.
-// Висоту щокадру не міняємо — телефон перераховував би й перемальовував усю сторінку. Розкладка
-// міняється один раз, а рухаються готові шари, самим transform: низ аркуша, папір і все, що під ним.
+// Рухаються готові шари, самим transform (sheetMotion.ts): низ аркуша, папір і все, що під ним.
 
 import { useLayoutEffect, useRef } from "react";
 
+import { below, EASE, scrollJump, stretch } from "./sheetMotion";
 import { calm } from "./writing";
 
 const MS = 450;
-const EASE = "cubic-bezier(0.3, 0.7, 0.2, 1)";
-const STEPS = 16;
-
-/** Усе видиме, що в потоці сторінки лежить нижче за `from`, до меж `root`. Порожнє не рухаємо:
-    через нього браузер веде рух на головному потоці, а не на відеокарті. */
-function below(from: Element, root: Element): Element[] {
-  const out: Element[] = [];
-  for (let el: Element | null = from; el && el !== root; el = el.parentElement)
-    for (let next = el.nextElementSibling; next; next = next.nextElementSibling)
-      if (next.getBoundingClientRect().height && !["absolute", "fixed"].includes(getComputedStyle(next).position)) out.push(next);
-  return out;
-}
 
 /** Рух від згорнутого до розгорнутого (`open`) чи назад. Розкладка вже розгорнута. */
 function play(fold: HTMLElement, open: boolean): Animation[] {
@@ -49,28 +37,15 @@ function play(fold: HTMLElement, open: boolean): Animation[] {
   for (const el of below(fold.parentElement!, sheet)) run(el, up, still);
   for (const el of below(stack, page)) run(el, up, still);
 
-  // Сусідні аркуші повернуті довкола своєї середини, а вона теж зсувається.
+  // Сусідні аркуші під ним — такі самі заввишки.
   for (const el of stack.querySelectorAll<HTMLElement>(":scope > .path-sheet")) {
-    const from = Math.min(el.offsetHeight, low) / el.offsetHeight;
-    if (el === sheet || from === 1) continue;
-    const place = getComputedStyle(el).transform;
-    const at = place === "none" ? "" : place;
-    run(
-      el,
-      { transform: `translateY(${(-el.offsetHeight * (1 - from)) / 2}px) ${at} scaleY(${from})` },
-      { transform: `translateY(0px) ${at} scaleY(1)` },
-    );
-    // Кольоровий край дії на них не сплющується разом з папером.
-    const frames = Array.from({ length: STEPS + 1 }, (_, i) => ({ transform: `scaleY(${1 / (from + (1 - from) * (i / STEPS))})` }));
-    all.push(el.animate(open ? frames : frames.reverse(), { duration: MS, easing: EASE, fill: "both", pseudoElement: "::after" }));
+    const k = Math.min(el.offsetHeight, low) / el.offsetHeight;
+    if (el !== sheet && k !== 1) all.push(...stretch(el, open ? k : 1, open ? 1 : k, { duration: MS, easing: EASE, fill: "both" }));
   }
 
-  // Згорнута сторінка коротша, і прокрутка сама стане вище: доводимо до того місця рухом.
-  const view = document.scrollingElement;
-  if (!open && view) {
-    const jump = view.scrollTop - Math.max(0, view.scrollHeight - view.clientHeight - grow);
-    if (jump > 0) run(page, { transform: `translateY(${jump}px)` }, still);
-  }
+  // Згорнута сторінка коротша: доводимо до того місця, куди стане прокрутка.
+  const jump = open ? 0 : scrollJump(grow);
+  if (jump) run(page, { transform: `translateY(${jump}px)` }, still);
   return all;
 }
 
