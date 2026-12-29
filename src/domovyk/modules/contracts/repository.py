@@ -235,7 +235,8 @@ class SqlContractsRepository:
         return row.id
 
     async def get(self, contract_id: uuid.UUID) -> ContractRecord | None:
-        row = await self._s.get(ContractRow, contract_id)
+        # Завжди з бази, а не з пам'яті сесії: після замка стан міг змінитись.
+        row = await self._s.get(ContractRow, contract_id, populate_existing=True)
         return _contract(row) if row else None
 
     async def current_for_lease(self, lease_id: uuid.UUID) -> ContractRecord | None:

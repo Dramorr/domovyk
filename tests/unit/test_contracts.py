@@ -502,6 +502,74 @@ async def test_external_contract(env: tuple[Services, FakeDb]) -> None:
     assert (await s.leases.get(OWNER, lease_id)).status is LeaseStatus.ACTIVE
 
 
+# -------------------------------------- договір змінився, поки його підписували
+
+
+async def test_name_fixed_while_signing(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Поки читали файл підпису, виправили ПІБ: старий договір не оживає, чинний — новий."""
+    s, db = env
+    lease_id, contract_id, pdf = await _generated(s, db)
+    load = db.storage.get
+
+    async def renamed_meanwhile(key: str) -> bytes:
+        monkeypatch.setattr(db.storage, "get", load)
+        await s.contracts.set_legal_name(TENANT, lease_id, "Петренко Андрій Ілліч")
+        return await load(key)
+
+    monkeypatch.setattr(db.storage, "get", renamed_meanwhile)
+    with pytest.raises(Conflict):
+        await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, OWNER_NAME))
+    assert db.contract.contracts[contract_id].status is ContractStatus.VOID
+    state = await s.contracts.state(OWNER, lease_id)
+    assert state.contract is not None and state.contract.version == 2 and state.can_sign
+    assert not [k for k in db.storage.files if "/sig-" in k]
+
+
+async def test_replaced_while_confirming(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Власник замінив файл, поки орендар підтверджував: старий файл чинним не стає."""
+    s, db = env
+    lease_id = await _agreed_lease(s, db)
+    state = await s.contracts.upload_external(OWNER, lease_id, "a.pdf", b"%PDF-1.4 a")
+    assert state.contract is not None
+    contract_id = state.contract.id
+    load = s.leases.for_contract
+
+    async def replaced_meanwhile(telegram_uid: int, lid: uuid.UUID) -> Any:
+        info = await load(telegram_uid, lid)
+        monkeypatch.setattr(s.leases, "for_contract", load)
+        await s.contracts.upload_external(OWNER, lid, "b.pdf", b"%PDF-1.4 b")
+        return info
+
+    monkeypatch.setattr(s.leases, "for_contract", replaced_meanwhile)
+    with pytest.raises(Conflict):
+        await s.contracts.decide_external(TENANT, contract_id, True)
+    assert db.contract.contracts[contract_id].status is ContractStatus.VOID
+    assert (await s.leases.get(OWNER, lease_id)).status is LeaseStatus.AWAITING_SIGNATURES
+
+
+async def test_voided_while_reviewing(
+    env: tuple[Services, FakeDb], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Модератор чекав на замок, а договір тим часом анулювали: підпис уже не приймаємо."""
+    s, db = env
+    _, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, "Сидоренко Олег"))
+    [case] = await s.contracts.review_queue(ADMIN_TG)
+
+    async def voided_first(repo: FakeContractsRepository, lid: uuid.UUID) -> None:
+        contract = db.contract.contracts[contract_id]
+        db.contract.contracts[contract_id] = replace(contract, status=ContractStatus.VOID)
+
+    monkeypatch.setattr(FakeContractsRepository, "lock_lease", voided_first)
+    with pytest.raises(Conflict):
+        await s.contracts.review_signature(ADMIN_TG, case.signature_id, True, None)
+    assert db.contract.contracts[contract_id].status is ContractStatus.VOID
+
+
 # ------------------------------------------------------------ нагадування
 
 
