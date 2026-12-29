@@ -446,6 +446,11 @@ class ContractsService:
         activated = False
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
+            try:
+                contract = await self._lock_live(repo, contract)
+            except Conflict:
+                await self._delete_file(key)
+                raise
             await repo.upsert_signature(
                 NewSignature(
                     contract_id=contract.id,
@@ -572,8 +577,9 @@ class ContractsService:
             repo = self._repo(tx)
             sig = await self._signature(repo, signature_id)
             contract = await repo.get(sig.contract_id)
-            if contract is None or contract.status not in LIVE_STATUSES:
+            if contract is None:
                 raise Conflict("Договір уже не чекає підписів", field="status")
+            contract = await self._lock_live(repo, contract)
             info = await self._leases.for_contract_by_id(tx, contract.lease_id)
             parties = {info.landlord_user_id, info.responsible_user_id}
             if staff.id in parties and not self._config.allow_self_review:
@@ -722,6 +728,7 @@ class ContractsService:
         activated = False
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
+            contract = await self._lock_live(repo, contract)
             if accept:
                 await repo.update(
                     contract.id,
@@ -1055,6 +1062,15 @@ class ContractsService:
             raise Conflict(
                 "Умови змінилися — потрібен новий договір", field="status", reason="stale"
             )
+
+    @staticmethod
+    async def _lock_live(repo: ContractsRepository, contract: ContractRecord) -> ContractRecord:
+        """Замок оренди й свіжий стан договору: поки ми готувались, його могли анулювати."""
+        await repo.lock_lease(contract.lease_id)
+        fresh = await repo.get(contract.id)
+        if fresh is None or fresh.status not in LIVE_STATUSES:
+            raise Conflict("Договір уже не чекає підписів", field="status", reason="not_live")
+        return fresh
 
     def _check_signable(self, contract: ContractRecord, info: LeaseForContract) -> None:
         if contract.source is not ContractSource.GENERATED:
