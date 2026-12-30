@@ -64,7 +64,7 @@ type MenuItem = { key: string; icon: IconName; label: string; count?: number | n
 function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
   const me = useContext(MeContext);
   const [about, setAbout] = useState(false);
-  // Тап по режиму одразу підсвічує половину, а сам перехід — коли шторка сховалась.
+  // Тап по режиму пересуває повзунок; тоді ховається шторка, і лише потім — сам перехід.
   const [mode, setMode] = useState(nav.mode);
   const tenant = nav.mode === "tenant";
   // Спершу шторка плавно ховається, потім перехід — новий екран не обриває анімацію.
@@ -106,9 +106,9 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
     <button
       aria-pressed={mode === value}
       onClick={() => {
-        if (nav.mode === value) return;
+        if (mode === value || mode !== nav.mode) return;
         setMode(value);
-        pick(nav.switchMode)();
+        window.setTimeout(pick(nav.switchMode), SEG_MS);
       }}
     >
       <Icon name={icon} size={18} />
@@ -147,7 +147,7 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
                 <Icon name="settings" size={24} />
               </button>
             </div>
-            <div className="mode-seg" role="group" aria-label={t("mode_label")}>
+            <div className={`mode-seg ${mode}`} role="group" aria-label={t("mode_label")}>
               {half("tenant", "search", t("mode_tenant_short"))}
               {half("landlord", "building", t("mode_landlord_short"))}
             </div>
@@ -176,6 +176,8 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
 // ------------------------------------------------------------- шторка
 
 const SHEET_OUT_MS = 220;
+/** Скільки їде повзунок режиму (styles.css, .mode-seg). */
+const SEG_MS = 220;
 const SWIPE_CLOSE_PX = 90;
 
 /**
