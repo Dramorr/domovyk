@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from domovyk.domain.ownership import OwnershipFlag
 from domovyk.domain.properties import (
     OwnershipStatus,
     PropertyKind,
@@ -294,6 +295,36 @@ class VerificationCase(BaseModel):
     property: PropertyOut
     owner: OwnerSummary
     rival_claims: int = 0
+
+
+class ReadOwner(BaseModel):
+    """Власник, як у довідці. Без РНОКПП і паспорта (правило 7)."""
+
+    name: str
+    share: str | None
+    is_account: bool  # ПІБ збігається з ПІБ в акаунті
+
+
+class DocumentReading(BaseModel):
+    """Що прочитано в одному файлі. Довіреність, згода чи скан — recognized=False."""
+
+    document_id: uuid.UUID
+    filename: str
+    recognized: bool
+    number: str | None = None
+    formed_at: datetime | None = None
+    address: str | None = None
+    address_match: bool | None = None
+    owners: list[ReadOwner]
+    flags: list[OwnershipFlag]
+
+
+class OwnershipReading(BaseModel):
+    """Підказка модератору (ADR 0055): рахується на льоту й ніде не зберігається."""
+
+    documents: list[DocumentReading]
+    # ПІБ для поля «з довідки»: лише коли адреса та, а власник однозначний.
+    owner_name: str | None = None
 
 
 class PhotoOut(BaseModel):

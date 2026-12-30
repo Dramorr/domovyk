@@ -494,7 +494,7 @@ class UsersService:
         )
 
     async def legal_name(self, user_id: uuid.UUID) -> str | None:
-        """ПІБ для договору (ADR 0037). Викликає лише модуль договорів: він вирішує, кому видно."""
+        """ПІБ для договору (ADR 0037) і звірки з довідкою (ADR 0055): назовні йде лише збіг."""
         async with self._tx.begin() as tx:
             return _full_name(await self._repo(tx).get_personal(user_id))
 

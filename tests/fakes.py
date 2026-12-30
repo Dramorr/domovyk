@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 from domovyk.adapters.geocoder.base import Geocoder
 from domovyk.adapters.geocoder.manual import ManualGeocoder
 from domovyk.adapters.images.pillow import PillowImageProcessor
+from domovyk.adapters.ownership.drrp import DrrpExtractReader
 from domovyk.adapters.receipts.pdf import PdfReceiptReader
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
 from domovyk.adapters.streets.bundled import BundledStreets
@@ -408,6 +409,7 @@ def make_fake_services(
         notifier=db.notifier,
         images=PillowImageProcessor(),
         streets=BundledStreets(),
+        ownership_reader=DrrpExtractReader(),
     )
     users.set_city_check(properties.has_city)
     chat = ChatService(lambda _: FakeChatRepository(db.lease))
