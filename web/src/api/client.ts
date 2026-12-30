@@ -35,6 +35,8 @@ export type Message = S["MessageOut"];
 export type MessagesPage = S["MessagesPage"];
 export type NotifyPrefs = S["LeaseNotificationPrefs"];
 export type VerificationCase = S["VerificationCase"];
+export type OwnershipReading = S["OwnershipReading"];
+export type OwnershipFlag = S["OwnershipFlag"];
 export type ContractState = S["ContractState"];
 export type ContractParty = S["PartyOut"];
 export type SignatureCase = S["SignatureCase"];
@@ -499,6 +501,7 @@ export const api = {
   moderationSummary: () => request<S["ModerationSummaryOut"]>("GET", "/api/v1/moderation/summary"),
   ownershipQueue: () => request<QueueItem[]>("GET", "/api/v1/moderation/ownership"),
   ownershipCase: (vid: string) => request<VerificationCase>("GET", v(vid)),
+  ownershipReading: (vid: string) => request<OwnershipReading>("GET", `${v(vid)}/reading`),
   sendDocuments: (vid: string) => request<S["SentOut"]>("POST", `${v(vid)}/send-documents`),
   approveOwnership: (vid: string, owner_name: string) =>
     request<VerificationCase>("POST", `${v(vid)}/approve`, { owner_name }),

@@ -17,7 +17,8 @@ from pathlib import PurePath
 from domovyk.adapters.geocoder.base import GeocodedAddress, Geocoder, GeocoderError
 from domovyk.adapters.images.base import ImageProcessor, ImageRejected
 from domovyk.adapters.notifier.base import Notifier, NotifierError, try_delete_message
-from domovyk.adapters.storage.base import FileStorage
+from domovyk.adapters.ownership.base import OwnershipReader, RegistryExtract, RegistryObject
+from domovyk.adapters.storage.base import FileNotFoundInStorage, FileStorage
 from domovyk.adapters.streets.base import StreetDirectory
 from domovyk.core.clock import Clock
 from domovyk.core.errors import (
@@ -35,6 +36,8 @@ from domovyk.core.errors import (
     TooManyDocuments,
 )
 from domovyk.core.tx import Tx, TxManager
+from domovyk.domain.contracts import names_match
+from domovyk.domain.ownership import OwnershipFlag, address_matches, is_co_owned
 from domovyk.domain.properties import (
     OWNERSHIP,
     VERIFICATION,
@@ -75,7 +78,9 @@ from domovyk.modules.properties.schemas import (
     CityOut,
     CompletenessOut,
     DistrictOut,
+    DocumentReading,
     OwnershipOut,
+    OwnershipReading,
     OwnerSummary,
     PhotoOut,
     PropertyCreate,
@@ -84,6 +89,7 @@ from domovyk.modules.properties.schemas import (
     PropertyRules,
     PropertyUpdate,
     QueueItem,
+    ReadOwner,
     RoomIn,
     VerificationCase,
     VerificationOut,
@@ -95,6 +101,7 @@ __all__ = [
     "CityOut",
     "DistrictOut",
     "OwnershipOut",
+    "OwnershipReading",
     "PhotoOut",
     "PropertiesConfig",
     "PropertiesService",
@@ -157,6 +164,7 @@ class PropertiesService:
         notifier: Notifier | None = None,
         images: ImageProcessor | None = None,
         streets: StreetDirectory | None = None,
+        ownership_reader: OwnershipReader | None = None,
     ) -> None:
         self._tx = tx
         self._repo = repo
@@ -171,6 +179,7 @@ class PropertiesService:
         self._notifier = notifier
         self._images = images
         self._streets = streets
+        self._ownership_reader = ownership_reader
         self._release: Callable[[PropertyOut], Awaitable[bool]] | None = None
         self._listing_guard: Callable[[PropertyOut], Awaitable[None]] | None = None
 
@@ -779,6 +788,32 @@ class PropertiesService:
                 owner=await self._owner_summary(tx, repo, v.user_id),
             )
 
+    async def read_ownership_documents(
+        self, telegram_uid: int, verification_id: uuid.UUID
+    ) -> OwnershipReading:
+        """MOD-OWN: що написано в довідці й чи збігається з об'єктом (ADR 0055).
+
+        Лише підказка: нічого не зберігає й не вирішує. Файли стерто — читати нічого.
+        """
+        await self._users.require_staff(telegram_uid)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            v = await self._verification(repo, verification_id)
+            prop = await self._must_get(repo, v.property_id)
+            docs = [d for d in await repo.list_documents(v.id) if d.deleted_at is None]
+        if self._ownership_reader is None or v.status is not VerificationStatus.PENDING:
+            return OwnershipReading(documents=[])
+        account = await self._users.legal_name(v.user_id)
+        readings: list[DocumentReading] = []
+        for doc in docs:
+            try:
+                data = await self._storage.get(doc.storage_key)
+            except FileNotFoundInStorage:
+                continue  # щойно вирішили — файл уже стерто
+            extract = await self._ownership_reader.read(data)
+            readings.append(_reading(doc, extract, prop, account))
+        return OwnershipReading(documents=readings, owner_name=_owner_name(readings))
+
     async def send_documents_to_chat(self, telegram_uid: int, verification_id: uuid.UUID) -> int:
         """Модератор отримує файли в чат із ботом: PDF у Mini App на телефонах не відкрити."""
         await self._users.require_staff(telegram_uid)
@@ -1228,6 +1263,97 @@ class PropertiesService:
             log.exception("Не вдалося видалити файл зі сховища")
             return False
         return True
+
+
+def _reading(
+    doc: StoredDocument, extract: RegistryExtract | None, prop: PropertyOut, account: str | None
+) -> DocumentReading:
+    out = DocumentReading(
+        document_id=doc.id,
+        filename=doc.filename,
+        recognized=extract is not None,
+        owners=[],
+        flags=[],
+    )
+    if extract is None:
+        return out
+    out.number, out.formed_at = extract.number, extract.formed_at
+    flags = out.flags
+    if extract.by_person:
+        flags.append(OwnershipFlag.BY_PERSON)
+    found, out.address_match = _find_object(extract, prop)
+    if found is None:
+        # Чуже майно з довідки за особою модератору не показуємо — лише що цієї адреси там немає.
+        if extract.objects:
+            unsure = out.address_match is None
+            flags.append(OwnershipFlag.ADDRESS_UNSURE if unsure else OwnershipFlag.ADDRESS_MISMATCH)
+        elif extract.complete:
+            flags.append(OwnershipFlag.NOTHING_FOUND)
+    else:
+        out.address = found.address
+        if out.address_match is None:
+            flags.append(OwnershipFlag.ADDRESS_UNSURE)
+        elif not out.address_match:
+            flags.append(OwnershipFlag.ADDRESS_MISMATCH)
+        out.owners = [
+            ReadOwner(name=o.name, share=o.share, is_account=names_match(o.name, account))
+            for o in found.owners
+        ]
+        if not out.owners or account is None:
+            flags.append(OwnershipFlag.OWNER_UNSURE)
+        elif not any(o.is_account for o in out.owners):
+            flags.append(OwnershipFlag.OWNER_MISMATCH)
+        if is_co_owned(
+            [o.name for o in out.owners], [o.share for o in out.owners], common=found.common
+        ):
+            flags.append(OwnershipFlag.CO_OWNED)
+    if extract.encumbered:
+        flags.append(OwnershipFlag.ENCUMBERED)
+    if extract.mortgaged:
+        flags.append(OwnershipFlag.MORTGAGED)
+    if not extract.complete or extract.encumbered is None or extract.mortgaged is None:
+        flags.append(OwnershipFlag.INCOMPLETE)
+    return out
+
+
+def _find_object(
+    extract: RegistryExtract, prop: PropertyOut
+) -> tuple[RegistryObject | None, bool | None]:
+    """Об'єкт із довідки на адресу картки. Новий реєстр іде першим і важливіший за старий."""
+    rated = [
+        (
+            o,
+            address_matches(
+                o.address,
+                city=prop.city,
+                street=prop.street,
+                house_number=prop.house_number,
+                apartment=prop.apartment,
+            ),
+        )
+        for o in extract.objects
+    ]
+    for wanted in (True, None):
+        for obj, match in rated:
+            if match is wanted and (wanted or not extract.by_person):
+                return obj, match
+    if rated and not extract.by_person:
+        return rated[0]
+    unsure = not rated or any(match is None for _, match in rated)
+    return None, None if unsure else False
+
+
+def _owner_name(readings: list[DocumentReading]) -> str | None:
+    """Одне ім'я: з ним звіряємо підпис договору. Неоднозначно, чиє саме, — порожньо."""
+    names: dict[str, str] = {}
+    for r in readings:
+        if r.address_match is not True:
+            continue
+        for o in r.owners:
+            if o.is_account:
+                return o.name
+            names.setdefault(o.name.casefold(), o.name)
+    return next(iter(names.values())) if len(names) == 1 else None
 
 
 def _rules_of(prop: PropertyOut) -> dict[str, object]:

@@ -1860,6 +1860,92 @@
         "title": "DocumentOut",
         "type": "object"
       },
+      "DocumentReading": {
+        "description": "Що прочитано в одному файлі. Довіреність, згода чи скан — recognized=False.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "address_match": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Match"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/OwnershipFlag"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "formed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formed At"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/ReadOwner"
+            },
+            "title": "Owners",
+            "type": "array"
+          },
+          "recognized": {
+            "title": "Recognized",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "document_id",
+          "filename",
+          "recognized",
+          "owners",
+          "flags"
+        ],
+        "title": "DocumentReading",
+        "type": "object"
+      },
       "DownloadLinkOut": {
         "description": "Шлях відносно адреси API (без авторизації, живе кілька хвилин) та ім'я файлу.",
         "properties": {
@@ -4532,6 +4618,23 @@
         "title": "OwnerSummary",
         "type": "object"
       },
+      "OwnershipFlag": {
+        "description": "На що модератору глянути самому.",
+        "enum": [
+          "address_mismatch",
+          "address_unsure",
+          "owner_mismatch",
+          "owner_unsure",
+          "co_owned",
+          "encumbered",
+          "mortgaged",
+          "by_person",
+          "nothing_found",
+          "incomplete"
+        ],
+        "title": "OwnershipFlag",
+        "type": "string"
+      },
       "OwnershipOut": {
         "description": "PRP-OWN: стан підтвердження власності для власника.",
         "properties": {
@@ -4587,6 +4690,34 @@
           "max_document_mb"
         ],
         "title": "OwnershipOut",
+        "type": "object"
+      },
+      "OwnershipReading": {
+        "description": "Підказка модератору (ADR 0055): рахується на льоту й ніде не зберігається.",
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentReading"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "OwnershipReading",
         "type": "object"
       },
       "OwnershipStatus": {
@@ -6734,6 +6865,37 @@
           "message_id"
         ],
         "title": "ReadIn",
+        "type": "object"
+      },
+      "ReadOwner": {
+        "description": "Власник, як у довідці. Без РНОКПП і паспорта (правило 7).",
+        "properties": {
+          "is_account": {
+            "title": "Is Account",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          }
+        },
+        "required": [
+          "name",
+          "share",
+          "is_account"
+        ],
+        "title": "ReadOwner",
         "type": "object"
       },
       "ReadingOut": {
@@ -14863,6 +15025,62 @@
           }
         },
         "summary": "Approve Ownership"
+      }
+    },
+    "/api/v1/moderation/ownership/{verification_id}/reading": {
+      "get": {
+        "operationId": "read_ownership_api_v1_moderation_ownership__verification_id__reading_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "verification_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Verification Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnershipReading"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Ownership"
       }
     },
     "/api/v1/moderation/ownership/{verification_id}/reject": {

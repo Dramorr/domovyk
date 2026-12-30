@@ -11,6 +11,7 @@ from domovyk.adapters.geocoder.manual import ManualGeocoder
 from domovyk.adapters.geocoder.nominatim import NominatimGeocoder
 from domovyk.adapters.images.pillow import PillowImageProcessor
 from domovyk.adapters.notifier.telegram import TelegramNotifier
+from domovyk.adapters.ownership.drrp import DrrpExtractReader
 from domovyk.adapters.pdf.weasy import WeasyPrintRenderer
 from domovyk.adapters.receipts.pdf import PdfReceiptReader
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
@@ -220,6 +221,7 @@ class Container:
             notifier=self.notifier,
             images=images,
             streets=BundledStreets(),
+            ownership_reader=DrrpExtractReader(),
         )
         users.set_city_check(properties.has_city)
         chat = ChatService(SqlChatRepository)

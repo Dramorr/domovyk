@@ -1583,6 +1583,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moderation/ownership/{verification_id}/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Ownership */
+        get: operations["read_ownership_api_v1_moderation_ownership__verification_id__reading_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moderation/ownership/{verification_id}/reject": {
         parameters: {
             query?: never;
@@ -3098,6 +3115,33 @@ export interface components {
             uploaded_at: string;
         };
         /**
+         * DocumentReading
+         * @description Що прочитано в одному файлі. Довіреність, згода чи скан — recognized=False.
+         */
+        DocumentReading: {
+            /** Address */
+            address?: string | null;
+            /** Address Match */
+            address_match?: boolean | null;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            /** Flags */
+            flags: components["schemas"]["OwnershipFlag"][];
+            /** Formed At */
+            formed_at?: string | null;
+            /** Number */
+            number?: string | null;
+            /** Owners */
+            owners: components["schemas"]["ReadOwner"][];
+            /** Recognized */
+            recognized: boolean;
+        };
+        /**
          * DownloadLinkOut
          * @description Шлях відносно адреси API (без авторизації, живе кілька хвилин) та ім'я файлу.
          */
@@ -4058,6 +4102,12 @@ export interface components {
             user_id: string;
         };
         /**
+         * OwnershipFlag
+         * @description На що модератору глянути самому.
+         * @enum {string}
+         */
+        OwnershipFlag: "address_mismatch" | "address_unsure" | "owner_mismatch" | "owner_unsure" | "co_owned" | "encumbered" | "mortgaged" | "by_person" | "nothing_found" | "incomplete";
+        /**
          * OwnershipOut
          * @description PRP-OWN: стан підтвердження власності для власника.
          */
@@ -4077,6 +4127,16 @@ export interface components {
              */
             property_id: string;
             verification: components["schemas"]["VerificationOut"] | null;
+        };
+        /**
+         * OwnershipReading
+         * @description Підказка модератору (ADR 0055): рахується на льоту й ніде не зберігається.
+         */
+        OwnershipReading: {
+            /** Documents */
+            documents: components["schemas"]["DocumentReading"][];
+            /** Owner Name */
+            owner_name?: string | null;
         };
         /**
          * OwnershipStatus
@@ -4668,6 +4728,18 @@ export interface components {
         ReadIn: {
             /** Message Id */
             message_id: number;
+        };
+        /**
+         * ReadOwner
+         * @description Власник, як у довідці. Без РНОКПП і паспорта (правило 7).
+         */
+        ReadOwner: {
+            /** Is Account */
+            is_account: boolean;
+            /** Name */
+            name: string;
+            /** Share */
+            share: string | null;
         };
         /** ReadingOut */
         ReadingOut: {
@@ -9061,6 +9133,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VerificationCase"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_ownership_api_v1_moderation_ownership__verification_id__reading_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                verification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnershipReading"];
                 };
             };
             /** @description Validation Error */

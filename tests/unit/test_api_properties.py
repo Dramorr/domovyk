@@ -99,6 +99,12 @@ async def test_ownership_flow_with_moderation(client: httpx.AsyncClient, db: Fak
     vid = queue[0]["verification_id"]
     assert queue[0]["owner"]["display_name"] == "Тарас"
 
+    # Розбір довідки — лише модератору; заглушка PDF довідкою не є (ADR 0055).
+    r = await client.get(f"/api/v1/moderation/ownership/{vid}/reading", headers=h)
+    assert (r.status_code, r.json()["error"]) == (403, "not_staff")
+    r = await client.get(f"/api/v1/moderation/ownership/{vid}/reading", headers=admin)
+    assert [d["recognized"] for d in r.json()["documents"]] == [False]
+
     r = await client.post(f"/api/v1/moderation/ownership/{vid}/send-documents", headers=admin)
     assert r.json() == {"sent": 1}
 

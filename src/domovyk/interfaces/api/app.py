@@ -115,6 +115,7 @@ from domovyk.modules.properties.service import (
     AddressCandidate,
     CityOut,
     OwnershipOut,
+    OwnershipReading,
     PhotoOut,
     PropertyCreate,
     PropertyDetails,
@@ -957,6 +958,10 @@ def create_app(
     @app.get("/api/v1/moderation/ownership/{verification_id}")
     async def ownership_case(uid: Auth, verification_id: uuid.UUID) -> VerificationCase:
         return await svc.properties.verification_case(uid, verification_id)
+
+    @app.get("/api/v1/moderation/ownership/{verification_id}/reading")
+    async def read_ownership(uid: Auth, verification_id: uuid.UUID) -> OwnershipReading:
+        return await svc.properties.read_ownership_documents(uid, verification_id)
 
     @app.post("/api/v1/moderation/ownership/{verification_id}/send-documents")
     async def send_ownership_documents(uid: Auth, verification_id: uuid.UUID) -> SentOut:

@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-import { api, type BlockedListing, type QueueItem, type SignatureCase, type VerificationCase } from "../api/client";
+import { api, type BlockedListing, type OwnershipFlag, type OwnershipReading, type QueueItem, type SignatureCase, type VerificationCase } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { SectionRow, StateLine, type Line } from "../sections";
+import { SectionRow, StateLine, type Line, type Tone } from "../sections";
 import { Field,
   areaText,
   errorCode,
@@ -78,10 +78,44 @@ export function ModerationQueue({
   );
 }
 
+/** Без цього власність не підтвердити або є ризик — червоним; решта — «глянь сам». */
+const BAD_FLAGS: OwnershipFlag[] = ["address_mismatch", "nothing_found", "encumbered"];
+const flagTone = (flag: OwnershipFlag): Tone => (BAD_FLAGS.includes(flag) ? "bad" : "action");
+
+/** Що Домовик прочитав у довідці (ADR 0055). Лише підказка: вирішує модератор. */
+function Reading({ reading }: { reading: OwnershipReading }) {
+  return reading.documents.map((d) => (
+    <section className="card" key={d.document_id}>
+      <h2>{d.recognized ? t("mod_read_title") : d.filename}</h2>
+      {!d.recognized && <p className="hint small">{t("mod_read_unknown")}</p>}
+      {d.formed_at && (
+        <p className="hint small">{t("mod_read_formed", { number: d.number ?? "—", date: formatDate(d.formed_at) })}</p>
+      )}
+      {d.address && (
+        <p>
+          {d.address} {d.address_match != null && <Match ok={d.address_match} />}
+        </p>
+      )}
+      {d.owners.map((o, i) => (
+        <div className="unit" key={i}>
+          <span>
+            {o.name} {o.is_account && <Match ok />}
+          </span>
+          {o.share && <span className="hint small">{t("mod_read_share", { share: o.share })}</span>}
+        </div>
+      ))}
+      {d.flags.map((flag) => (
+        <StateLine key={flag} text={t(`mod_flag_${flag}` as TextKey)} tone={flagTone(flag)} />
+      ))}
+    </section>
+  ));
+}
+
 const REASONS: TextKey[] = ["mod_reason_address", "mod_reason_unreadable", "mod_reason_wrong_doc"];
 
 export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => void }) {
   const [item, setItem] = useState<VerificationCase | null>(null);
+  const [reading, setReading] = useState<OwnershipReading | null>(null);
   const [ownerName, setOwnerName] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [otherReason, setOtherReason] = useState("");
@@ -91,6 +125,14 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
 
   useEffect(() => {
     api.ownershipCase(vid).then(setItem).catch((e: unknown) => setError(errorText(e)));
+    // Підказка необов'язкова: не прочиталося — модератор перевіряє файл сам, як і раніше.
+    api
+      .ownershipReading(vid)
+      .then((r) => {
+        setReading(r);
+        if (r.owner_name) setOwnerName((typed) => typed || (r.owner_name ?? ""));
+      })
+      .catch(() => setReading(null));
   }, [vid]);
 
   async function run(action: () => Promise<void>) {
@@ -174,6 +216,8 @@ export function ModerationCase({ vid, onBack }: { vid: string; onBack: () => voi
           </button>
         )}
       </section>
+
+      {open && reading && <Reading reading={reading} />}
 
       {!open && (
         <StateLine text={t(`own_status_${v.status === "verified" ? "verified" : "rejected"}` as TextKey)} tone={v.status === "verified" ? "good" : "bad"}>
