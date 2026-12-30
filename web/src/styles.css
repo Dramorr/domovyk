@@ -4008,6 +4008,7 @@ button.info-row {
 
 /* Режим: дві половини на всю ширину, обрана — кольору режиму. */
 .mode-seg {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
@@ -4017,7 +4018,23 @@ button.info-row {
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
+/* Повзунок під обраною половиною. */
+.mode-seg::before {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 6px);
+  border-radius: 12px;
+  background: var(--brand);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  content: "";
+}
+
+.mode-seg.landlord::before {
+  transform: translateX(calc(100% + 4px));
+}
+
 .mode-seg button {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4028,12 +4045,16 @@ button.info-row {
   background: none;
   color: var(--text-2);
   font: 700 15px Manrope, sans-serif;
+  transition: color 220ms;
   cursor: pointer;
 }
 
 .mode-seg button[aria-pressed="true"] {
-  background: var(--brand);
   color: var(--on-brand);
+}
+
+.mode-seg button[aria-pressed="true"] .mode-dot {
+  opacity: 0;
 }
 
 .menu-foot {
@@ -4076,6 +4097,7 @@ button.info-row {
 
 .mode-seg .mode-dot {
   position: static;
+  transition: opacity 220ms;
   width: 8px;
   height: 8px;
   border: 0;
@@ -7571,6 +7593,15 @@ div.sec-row:active {
   color: var(--on-brand);
 }
 
+/* Те, що ховається (inert), тане, а не зникає вмить. */
+.fading {
+  transition: opacity 200ms ease-out;
+}
+
+.fading[inert] {
+  opacity: 0;
+}
+
 .map-tools {
   position: absolute;
   top: 12px;
@@ -7847,6 +7878,25 @@ div.sec-row:active {
   content: "";
 }
 
+.sheet-closed {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.sheet-opened {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  animation: dim-content 200ms ease-out;
+}
+
+@keyframes dim-content {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Вкладки списку, праворуч — фільтри й назад на карту. */
 .sheet-tabs {
   flex: none;
@@ -8050,7 +8100,13 @@ div.sec-row:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .explore-sheet {
+  .explore-sheet,
+  .fading,
+  .mode-seg::before {
     transition: none;
+  }
+
+  .sheet-opened {
+    animation: none;
   }
 }

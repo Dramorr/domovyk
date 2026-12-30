@@ -25,6 +25,8 @@ const STRIP_MAX = 10;
 const PICK_MAX = 20;
 const DRAG_START = 6;
 const DRAG_SNAP = 56;
+/** Скільки їде шторка (styles.css, .explore-sheet): стільки ж її старий вміст ще видно. */
+const SLIDE_MS = 280;
 
 export type ExploreNav = {
   onListing: (id: string) => void;
@@ -226,7 +228,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
             <h2>{heading}</h2>
           </button>
           {!data && !error && <div className="skeleton" />}
-          {nothing ? <p className="hint left">{nothing}</p> : <Strip items={items.slice(0, STRIP_MAX)} onOpen={nav.onListing} />}
+          {nothing ? <p className="hint left">{nothing}</p> : <Strip key={key} items={items.slice(0, STRIP_MAX)} onOpen={nav.onListing} />}
         </>
       )}
       {error && <p className="error">{error}</p>}
@@ -242,12 +244,11 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
           </button>
         ))}
       </div>
-      {tab !== "fav" && (
-        <button type="button" className="icon-button" aria-label={t("src_filters")} onClick={() => setFiltering(true)}>
-          <Icon name="filter" size={24} />
-          {c.total > 0 && <span className="count">{c.total}</span>}
-        </button>
-      )}
+      {/* В «Обраному» фільтри не діють: іконка тане, місце лишається — сусідня не стрибає. */}
+      <button type="button" className="icon-button fading" {...inert(tab === "fav")} aria-label={t("src_filters")} onClick={() => setFiltering(true)}>
+        <Icon name="filter" size={24} />
+        {c.total > 0 && <span className="count">{c.total}</span>}
+      </button>
       {!mapFailed && (
         <button type="button" className="icon-button" aria-label={t("src_to_map")} onClick={() => setOpen(false)}>
           <Icon name="map" size={24} />
@@ -297,8 +298,8 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
             />
           </Suspense>
         )}
-        {!expanded && (
-          <div className="map-tools">
+        {!mapFailed && (
+          <div className="map-tools fading" {...inert(expanded)}>
             <button type="button" className="map-tool" onClick={nav.onApplications}>
               <span className="map-tool-icon" role="img" aria-label={t("ap_my_title")}>
                 <Icon name="send" size={20} />
@@ -375,6 +376,23 @@ function favorites(items: ListingSummary[]): [SearchPage, MapPin[]] {
   return [{ items, total: items.length, offset: 0, page_size: items.length }, pins];
 }
 
+/** Сховане ні натиснути, ні прочитати вголос. React 18 булевого inert не знає — лише рядок. */
+const inert = (on: boolean): Record<string, string> => (on ? { inert: "" } : {});
+
+/** Ще `ms` після того, як вимкнули: щоб елемент встиг розтанути, а не зник одразу. */
+function useLinger(on: boolean, ms: number): boolean {
+  const [held, setHeld] = useState(on);
+  useEffect(() => {
+    if (on) {
+      setHeld(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setHeld(false), ms);
+    return () => window.clearTimeout(timer);
+  }, [on, ms]);
+  return on || held;
+}
+
 /** Шторка над картою: згорнуту тягнуть угору або тапають по ручці; з розгорнутої на карту веде
  *  іконка в рядку вкладок. Висоту згорнутої міряємо за вмістом. */
 function BottomSheet({
@@ -400,20 +418,21 @@ function BottomSheet({
   full: ReactNode;
 }) {
   const sheet = useRef<HTMLElement>(null);
+  const closed = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // Відпустити вікно: під час перетягування рухи ловить воно, бо миша легко вибігає за ручку.
   const release = useRef<(() => void) | null>(null);
   const dragged = useRef(false);
 
   useLayoutEffect(() => {
-    const el = body.current;
-    if (open || !el) return;
-    const measure = () => onPeek(el.offsetTop + el.offsetHeight);
+    const el = closed.current;
+    if (!el) return;
+    const measure = () => onPeek(el.offsetHeight);
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [open, onPeek]);
+  }, [onPeek]);
 
   // Повернулись з оголошення — список там, де його лишили.
   useLayoutEffect(() => {
@@ -421,6 +440,8 @@ function BottomSheet({
   }, [open]);
 
   useEffect(() => () => release.current?.(), []);
+
+  const showFull = useLinger(open, SLIDE_MS);
 
   function down(e: ReactPointer) {
     dragged.current = false;
@@ -440,8 +461,7 @@ function BottomSheet({
     };
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      // Не одразу: спершу мають прийти touchend і click. Прибрати елемент з-під пальця раніше —
-      // і браузер телефона губить наступний тап.
+      // Не одразу: спершу мають прийти touchend і click, інакше телефон губить наступний тап.
       window.setTimeout(() => {
         release.current?.();
         if (!dragged.current) return;
@@ -474,10 +494,19 @@ function BottomSheet({
         if (dragged.current) e.stopPropagation();
       }}
     >
-      {open ? head : <button type="button" className="peek-grip" aria-expanded={false} aria-label={t("ts_fresh")} onClick={onOpen} />}
-      <div key={open ? `full:${tab}` : "small"} ref={body} className={open ? "sheet-full" : "sheet-small"} onScroll={(e) => open && (lastScroll = e.currentTarget.scrollTop)}>
-        {open ? full : small}
+      {/* Обидва вмісти лежать один на одному й перетікають, поки шторка їде. */}
+      <div ref={closed} className="sheet-closed fading" {...inert(open)}>
+        <button type="button" className="peek-grip" aria-expanded={false} aria-label={t("ts_fresh")} onClick={onOpen} />
+        <div className="sheet-small">{small}</div>
       </div>
+      {showFull && (
+        <div className="sheet-opened fading" {...inert(!open)}>
+          {head}
+          <div key={tab} ref={body} className="sheet-full" onScroll={(e) => open && (lastScroll = e.currentTarget.scrollTop)}>
+            {full}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
