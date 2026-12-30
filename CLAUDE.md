@@ -27,7 +27,7 @@
 
 1. **Домовик не проводить гроші.** Жодного еквайрингу для оренди, депозитів чи комуналки. `payments` — лише облік фактів оплати (квитанції, підтвердження готівки). Причина: прийом платежів на користь інших — ліцензована платіжна послуга (НБУ).
 2. **Бот і API — тонкі.** Хендлери в `interfaces/` викликають лише сервіси модулів. Ніякого SQL, ORM чи сесій у хендлерах.
-3. **Модулі не лізуть один в одного.** Інший модуль використовується лише через його `service.py` (публічні функції/класи). Імпортувати чужі `repository.py` чи `models.py` заборонено.
+3. **Модулі не лізуть один в одного.** Інший модуль використовується лише через його `service.py` (публічні функції/класи). Імпортувати чужі `repository.py` чи `models.py` заборонено. Це перевіряє `import-linter` у CI ([ADR 0049](docs/decisions/0049-import-linter.md)); новий модуль — додай його рядок у контракт у `pyproject.toml`.
 4. **Усе зовнішнє — за `Protocol`** у `src/domovyk/adapters/<щось>/base.py`, реалізації поруч. Вибір реалізації — в `config.py` / контейнері залежностей. Бізнес-логіка не знає, чи файли лежать у папці чи в S3, чи підпис прийшов з порталу Дії чи з API.
 5. **Верифікація власності обов'язкова** перед публікацією оголошення й створенням оренди. Обхід — лише `DEV_SKIP_OWNERSHIP_CHECK=true` при `APP_ENV=dev`. Якщо прапорець увімкнено в іншому середовищі, застосунок має впасти на старті (тест на це обов'язковий).
 6. **Строк оренди обов'язковий і ≤ 35 місяців** (інакше потрібен нотаріус). Перевіряється і в домені, і в БД.
@@ -88,7 +88,7 @@ uv run python -m domovyk.interfaces.api        # API для Mini App (http://127
 uv run python -m domovyk.dev                   # dev одним процесом: API + тунель ngrok + бот (docs/TUNNEL.md)
 uv run arq domovyk.workers.WorkerSettings      # воркер
 uv run pytest                          # тести
-uv run ruff check . && uv run ruff format --check . && uv run mypy src
+uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports
 pnpm -C web install && pnpm -C web dev         # Mini App локально (для Telegram — через HTTPS-тунель)
 pnpm -C web build && pnpm -C web lint          # збірка й лінт Mini App
 uv run python -m domovyk.interfaces.api.export_openapi > web/openapi.json && pnpm -C web gen:api   # змінив API — онови типи

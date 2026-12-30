@@ -36,6 +36,7 @@ dev = [
     "psycopg[binary]>=3.2",
     "ruff>=0.8",
     "mypy>=1.13",
+    "import-linter>=2.18",
 ]
 
 [build-system]
@@ -74,6 +75,35 @@ strict = true
 [[tool.mypy.overrides]]
 module = ["arq.*", "weasyprint.*", "asn1crypto.*", "imagehash.*", "pdfplumber.*"]
 ignore_missing_imports = true
+
+[tool.importlinter]
+root_package = "domovyk"
+
+[[tool.importlinter.contracts]]
+name = "Чужі repository.py і models.py не імпортуємо"
+type = "protected"
+protected_modules = ["domovyk.modules.*.repository", "domovyk.modules.*.models"]
+allowed_importers = ["domovyk.container"]
+# Усередині свого модуля — можна. Новий модуль без рядка тут не пройде перевірку.
+ignored_imports = [
+    "domovyk.modules.analytics.* -> domovyk.modules.analytics.*",
+    "domovyk.modules.applications.* -> domovyk.modules.applications.*",
+    "domovyk.modules.chat.* -> domovyk.modules.chat.*",
+    "domovyk.modules.contracts.* -> domovyk.modules.contracts.*",
+    "domovyk.modules.leases.* -> domovyk.modules.leases.*",
+    "domovyk.modules.listings.* -> domovyk.modules.listings.*",
+    "domovyk.modules.moderation.* -> domovyk.modules.moderation.*",
+    "domovyk.modules.notifications.* -> domovyk.modules.notifications.*",
+    "domovyk.modules.payments.* -> domovyk.modules.payments.*",
+    "domovyk.modules.properties.* -> domovyk.modules.properties.*",
+    "domovyk.modules.search.* -> domovyk.modules.search.*",
+    "domovyk.modules.showings.* -> domovyk.modules.showings.*",
+    "domovyk.modules.users.* -> domovyk.modules.users.*",
+    "domovyk.modules.utilities.* -> domovyk.modules.utilities.*",
+]
+broken_contract_guidance = """
+Інший модуль — лише через його service.py (правило 3 у CLAUDE.md).
+Новий модуль — додай його рядок в ignored_imports у pyproject.toml."""
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
