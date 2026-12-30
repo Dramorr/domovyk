@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from pydantic import SecretStr
@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from domovyk.container import Services
+from domovyk.core.clock import FixedClock
 from domovyk.core.errors import BadCredentials, TooManyAttempts
 from domovyk.domain.users import AppMode
 from domovyk.modules.auth.schemas import LoginIn, NewPasswordIn, RegistrationIn
@@ -32,7 +33,7 @@ async def _count(engine: AsyncEngine, table: str) -> int:
         return (await conn.scalar(text(f"SELECT count(*) FROM {table}"))) or 0  # noqa: S608
 
 
-async def test_auth_cycle_db(services: Services, engine: AsyncEngine) -> None:
+async def test_auth_cycle_db(services: Services, engine: AsyncEngine, it_clock: FixedClock) -> None:
     s = services
     await s.auth.share_phone(ME, "+380670000009")
     await s.auth.share_phone(ME, PHONE)  # передумав — лишається останній номер
@@ -69,11 +70,12 @@ async def test_auth_cycle_db(services: Services, engine: AsyncEngine) -> None:
     assert await s.auth.authenticate(first.token) is None
     assert await s.auth.authenticate(new.token) == ME
 
-    async with engine.begin() as conn:
-        await conn.execute(text("UPDATE user_sessions SET expires_at = now() - interval '1 day'"))
-        await conn.execute(text("UPDATE login_attempts SET at = now() - interval '1 day'"))
+    assert await _count(engine, "user_sessions") == 1
+    assert await _count(engine, "login_attempts") > 0
+    it_clock.advance(timedelta(days=100))  # і сесія, і вікно спроб давно минули
+    assert await s.auth.authenticate(new.token) is None
     assert await s.auth.purge() >= 2
-    assert await _count(engine, "login_attempts") == 0
+    assert await _count(engine, "user_sessions") == await _count(engine, "login_attempts") == 0
 
     await s.auth.reset_password(ME, NewPasswordIn(password=SecretStr("липа за вікном")))
     await s.users.delete_account(ME)
