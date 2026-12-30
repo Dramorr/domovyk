@@ -6,7 +6,7 @@ import { api, type LeaseSummary } from "../api/client";
 import { t } from "../i18n";
 import { useLive } from "../live";
 import type { WebApp } from "../telegram";
-import { errorText, HomeTown, Screen } from "../ui";
+import { EmptyState, errorText, HomeTown, Screen } from "../ui";
 import { LeaseView, type LeaseNav } from "./LeaseCard";
 import { isOpenLease, LeaseRows } from "./Leases";
 import { Explore, type ExploreNav } from "./Explore";
@@ -89,6 +89,7 @@ export function PastLeases({ webApp, onBack, onOpen }: { webApp: WebApp; onBack:
   return (
     <Screen onBack={onBack} title={t("ls_other_title")}>
       {error && <p className="error">{error}</p>}
+      {items?.length === 0 && <EmptyState pose="sleep">{t("ls_past_empty")}</EmptyState>}
       <LeaseRows items={items ?? []} webApp={webApp} onOpen={onOpen} onHidden={(id) => setItems((xs) => xs?.filter((x) => x.id !== id) ?? null)} />
     </Screen>
   );

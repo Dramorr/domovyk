@@ -57,7 +57,7 @@ export function ModerationQueue({
       {error && <p className="error">{error}</p>}
       {!items && !error && <div className="skeleton" />}
       {items && items.length === 0 && (
-        <EmptyState pose="celebrate">
+        <EmptyState pose="celebrate" inline>
           <p>{t("mod_queue_empty")}</p>
         </EmptyState>
       )}

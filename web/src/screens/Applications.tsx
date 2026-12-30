@@ -187,7 +187,7 @@ function TenantRows({ items, onOpen }: { items: Application[]; onOpen: (id: stri
 /** Обрана вкладка живе, доки відкритий застосунок: повернувся з заявки — вона та сама. */
 let chosenGroup: ApplicationGroup | null = null;
 
-/** APP-MY: живі заявки орендаря вкладками за станом; завершені — за іконкою в шапці. */
+/** APP-MY: живі заявки орендаря вкладками за станом; завершені — за іконкою біля назви. */
 export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => void; onOpen: (id: string) => void; onHistory: () => void }) {
   const { data: items, error } = useLiveData<Application[]>(api.myApplications);
   const [picked, setPicked] = useState(chosenGroup);
@@ -207,23 +207,22 @@ export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => vo
       }
     >
       {error && <p className="error">{error}</p>}
-      {items && !current && <EmptyState pose="search">{t("ap_my_empty")}</EmptyState>}
+      {items && !current && <EmptyState pose={items.length ? "tea" : "search"}>{t(items.length ? "ap_live_empty" : "ap_my_empty")}</EmptyState>}
       {current && (
         <>
           <div className="ap-tabs" role="group" aria-label={t("ap_my_title")}>
-            {LIVE_GROUPS.map((g) => (
+            {LIVE_GROUPS.filter((g) => groups[g].length > 0).map((g) => (
               <button
                 key={g}
                 type="button"
                 aria-pressed={g === current}
-                disabled={groups[g].length === 0}
                 onClick={() => {
                   chosenGroup = g;
                   setPicked(g);
                 }}
               >
                 {t(GROUP_TITLE[g])}
-                {groups[g].length > 0 && <span className={`ap-bubble ${g}`}>{groups[g].length}</span>}
+                <span className={`ap-bubble ${g}`}>{groups[g].length}</span>
               </button>
             ))}
           </div>
@@ -238,10 +237,11 @@ export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => vo
 /** Завершені заявки орендаря: відмови, відкликані, без відповіді, підписані. */
 export function PastApplications({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
   const { data: items, error } = useLiveData<Application[]>(api.myApplications);
+  const closed = groupApplications(items ?? []).closed;
   return (
     <Screen onBack={onBack} title={t("ap_group_closed")}>
       {error && <p className="error">{error}</p>}
-      {items && <TenantRows items={groupApplications(items).closed} onOpen={onOpen} />}
+      {items && (closed.length ? <TenantRows items={closed} onOpen={onOpen} /> : <EmptyState pose="sleep">{t("ap_closed_empty")}</EmptyState>)}
       {!items && !error && <div className="skeleton" />}
     </Screen>
   );
@@ -251,7 +251,7 @@ type View = "sheets" | "list";
 /** Обраний вигляд живе, доки відкритий застосунок: повернувся з заявки — він той самий. */
 let chosen: View = "sheets";
 
-/** Екран «Заявки» квартири (ADR 0047): нові аркушами або всі списком; вигляд міняє іконка в шапці. */
+/** Екран «Заявки» квартири (ADR 0047): нові аркушами або всі списком; вигляд міняє іконка біля назви. */
 export function IncomingApplications({ propertyId, subtitle, onBack, onOpen }: { propertyId: string; subtitle?: string; onBack: () => void; onOpen: (id: string) => void }) {
   const { data: items, error, set } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
   const [picked, setPicked] = useState<View | null>(null);
@@ -293,7 +293,7 @@ export function IncomingApplications({ propertyId, subtitle, onBack, onOpen }: {
           <div className="skeleton" />
         )
       ) : items.length === 0 ? (
-        <p className="hint">{t("ap_incoming_empty")}</p>
+        <EmptyState pose="tea">{t("ap_incoming_empty")}</EmptyState>
       ) : view === "sheets" ? (
         <ApplicationStack
           items={items}
@@ -327,7 +327,7 @@ function ApplicationList({ items, onOpen }: { items: Application[]; onOpen: (id:
           <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
         ))}
       </div>
-      {shown.length === 0 && <p className="hint">{t("ap_incoming_empty")}</p>}
+      {shown.length === 0 && <EmptyState pose="tea">{t("ap_live_empty")}</EmptyState>}
     </>
   );
 }

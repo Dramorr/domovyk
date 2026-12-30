@@ -32,7 +32,7 @@ import {
 } from "../sections";
 import { useLive } from "../live";
 import { confirm, type WebApp } from "../telegram";
-import { areaText, Avatar, errorCode, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { areaText, Avatar, EmptyState, errorCode, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseNav, onPath } from "./LeaseCard";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
@@ -522,6 +522,7 @@ export function PropertySectionScreen({
   return (
     <Screen onBack={onBack} title={t("prp_history_title")} subtitle={subtitle}>
       {error && <p className="error">{error}</p>}
+      {past?.length === 0 && <EmptyState pose="sleep">{t("ls_past_empty")}</EmptyState>}
       {past ? (
         <LeaseRows items={past} webApp={webApp} showAddress={false} onOpen={onOpenLease} onHidden={(x) => setPast((xs) => xs?.filter((l) => l.id !== x) ?? null)} />
       ) : (

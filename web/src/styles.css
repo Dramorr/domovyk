@@ -264,6 +264,17 @@ p {
   padding: 10px;
 }
 
+/* Порожня сторінка: маскот посередині вільного місця під назвою. */
+:is(.screen, .sheet-full):has(> .empty-state.page) {
+  display: flex;
+  flex-direction: column;
+}
+
+.empty-state.page {
+  flex: 1;
+  justify-content: center;
+}
+
 /* Порожній стан: маскот у позі й текст по центру. */
 .empty-state {
   display: flex;
@@ -1801,30 +1812,6 @@ ul.plain li {
 }
 
 /* ---- Режим орендар / власник (ADR 0006) ---- */
-
-.mode-chip {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 34px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.mode-chip.tenant {
-  background: var(--brand-100);
-  color: var(--brand-ink);
-}
-
-.mode-chip.landlord {
-  background: var(--brand-100);
-  color: var(--brand-ink);
-}
 
 .mode-cards {
   display: flex;
@@ -3454,23 +3441,10 @@ label.file-button {
   right: 0;
 }
 
-.menu-sheet .mode-card {
-  margin: 4px 0 12px;
-}
-
-.menu-sheet .mode-card > .icon {
-  margin-left: auto;
-  color: var(--on-brand);
-}
-
 .menu-list {
   display: flex;
   flex-direction: column;
   padding: 4px 0;
-}
-
-.menu-list.secondary {
-  border-top: 1px solid var(--line);
 }
 
 .menu-row {
@@ -3507,12 +3481,6 @@ label.file-button {
 
 .menu-label {
   flex: 1;
-}
-
-.menu-list.secondary .menu-row {
-  min-height: 44px;
-  font-weight: 500;
-  font-size: 15px;
 }
 
 /* ---- Плавність: шторки, поява екранів, зміна кольору режиму ---- */
@@ -3691,11 +3659,11 @@ label.file-button {
   --on-amber: #1e1640; /* темний текст на суцільному бузку: 4,8:1 (білий дав би 3,5:1) */
 }
 
-/* Кнопка меню — більша ціль для пальця. */
+/* Кнопка меню — мій аватар; поле навколо — ціль для пальця. */
 .menu-button {
-  width: 46px;
-  height: 46px;
-  margin-right: -8px;
+  width: 44px;
+  height: 44px;
+  margin-right: -4px;
 }
 
 /* ---- Профіль: шапка, групи з підписами, перемикачі ---- */
@@ -4000,28 +3968,96 @@ button.info-row {
   color: var(--danger);
 }
 
-/* Меню: ім'я й чип режиму на одній лінії. */
-.menu-head {
+/* Меню: я (тап — профіль) і шестерня налаштувань. */
+.menu-profile {
+  display: flex;
+  flex: 1;
   align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
-.menu-head h2 {
-  margin: 0;
+.menu-profile > span:last-child {
+  display: grid;
   min-width: 0;
+}
+
+.menu-profile b {
   overflow: hidden;
+  font: 600 18px/1.3 var(--font-head);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.menu-head .mode-chip {
-  flex: none;
+.menu-profile small {
+  color: var(--text-2);
+  font-size: 14px;
 }
 
-/* Крапка «в іншому режимі щось чекає» (ADR 0023): бурштинова, без числа — лише привід глянути. */
-.mode-chip {
-  position: relative;
+.sheet-head.menu-about .icon-button {
+  margin-left: -8px;
 }
 
+/* Режим: дві половини на всю ширину, обрана — кольору режиму. */
+.mode-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 4px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.mode-seg button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text-2);
+  font: 700 15px Manrope, sans-serif;
+  cursor: pointer;
+}
+
+.mode-seg button[aria-pressed="true"] {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.menu-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.menu-foot button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 500 15px Manrope, sans-serif;
+  cursor: pointer;
+}
+
+/* Крапка «в іншому режимі щось чекає» (ADR 0023): без числа — лише привід глянути. */
 .mode-dot {
   position: absolute;
   top: -2px;
@@ -4034,8 +4070,15 @@ button.info-row {
 }
 
 .menu-button .mode-dot {
-  top: 6px;
-  right: 4px;
+  top: 2px;
+  right: 2px;
+}
+
+.mode-seg .mode-dot {
+  position: static;
+  width: 8px;
+  height: 8px;
+  border: 0;
 }
 
 /* ---- ONB-4 «Що тебе привело?»: картки ділять вільний простір, у кожній — жива сценка ---- */
@@ -5576,7 +5619,23 @@ p.about.open {
 
 /* Назва сторінки з адресою під нею: від вмісту відділена, щоб адреса не зливалась із підказкою. */
 .page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   margin-bottom: 14px;
+}
+
+.page-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Дія сторінки — на рівні назви, іконкою врівень з правим краєм. */
+.page-head > .icon-button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 5px -10px 0 0;
 }
 
 /* Адреса довша за назву розділу: дрібніше, щоб уміщалась в один рядок. */
@@ -7571,13 +7630,18 @@ div.sec-row:active {
   color: var(--brand-ink);
 }
 
-/* «Мої заявки»: вкладки за станом; порожня — бліда. */
+/* «Мої заявки»: вкладки за станом; порожніх немає. */
 .ap-tabs {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 22px;
   margin: 14px 0 0;
   border-bottom: 1px solid var(--line);
+}
+
+/* Усі три — на всю ширину: з більшим відступом не влазять. */
+.ap-tabs:has(> :nth-child(3)) {
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .ap-tabs button {
@@ -7601,17 +7665,12 @@ div.sec-row:active {
   color: var(--text);
 }
 
-.ap-tabs button:disabled {
-  color: var(--text-3);
-  cursor: default;
-}
-
 .ap-tabs + .sec-rows {
   margin-top: 0;
 }
 
 @media (max-width: 379px) {
-  .ap-tabs {
+  .ap-tabs:has(> :nth-child(3)) {
     gap: 6px;
   }
 

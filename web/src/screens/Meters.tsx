@@ -18,7 +18,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { confirm, openLink, type WebApp } from "../telegram";
 import { useLiveData } from "../live";
-import { Field, errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
+import { EmptyState, Field, errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
 import { Cells } from "../choice";
 import { leaseAddress } from "./Leases";
 
@@ -569,7 +569,7 @@ export function MetersScreen({
   return (
     <Screen onBack={onBack} title={t("mt_title")} subtitle={place}>
       {o.meters.length === 0 && (
-        <p className="hint">{o.can_manage ? t("mt_empty_landlord") : t("mt_empty_tenant")}</p>
+        <EmptyState pose="lantern">{o.can_manage ? t("mt_empty_landlord") : t("mt_empty_tenant")}</EmptyState>
       )}
       {[...active, ...off].map((m) => (
         <MeterCard

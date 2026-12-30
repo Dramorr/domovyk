@@ -9,7 +9,7 @@ import { Icon } from "../icons";
 import { useLiveData } from "../live";
 import { confirm, openLink, type WebApp } from "../telegram";
 import { chargeTitle, Strip, type Tone } from "../sections";
-import { Field, errorText, formatDate, formatDateTime, Sheet } from "../ui";
+import { EmptyState, Field, errorText, formatDate, formatDateTime, Sheet } from "../ui";
 import { PdfViewer } from "./PdfViewer";
 import { MoneyInput } from "../money";
 
@@ -461,7 +461,7 @@ export function PaymentsBlock({
           )}
         </>
       )}
-      {!next && <p className="hint">{o.charges.length ? t("pay_all_clear") : t("pay_nothing_yet")}</p>}
+      {!next && (o.charges.length ? <p className="hint">{t("pay_all_clear")}</p> : <EmptyState pose="tea">{t("pay_nothing_yet")}</EmptyState>)}
 
       {landlord &&
         ([
