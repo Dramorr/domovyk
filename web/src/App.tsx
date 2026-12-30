@@ -7,11 +7,11 @@ import { Chat } from "./screens/Chat";
 import { PropertyList } from "./screens/LandlordHome";
 import { LeaseCard, type LeaseNav, LeaseSectionScreen } from "./screens/LeaseCard";
 import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep } from "./screens/Leases";
-import { Explore, type ExploreNav } from "./screens/Explore";
+import { Explore, showForMe, type ExploreNav } from "./screens/Explore";
 import { PastLeases, TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
-import { FavoritesScreen, ListingView } from "./screens/Search";
+import { ListingView } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { ApplicationScreen, MyApplications, PastApplications } from "./screens/Applications";
 import { MetersScreen } from "./screens/Meters";
@@ -55,7 +55,6 @@ type Route =
   | { name: "notifications" }
   | { name: "meters"; leaseId?: string; propertyId?: string }
   | { name: "listing-view"; id: string }
-  | { name: "favorites" }
   | { name: "map"; item: ListingSummary }
   | { name: "applications" }
   | { name: "past-applications" }
@@ -69,7 +68,10 @@ function routeFromStart(param: string | null, isStaff: boolean): Route[] {
   if (!param) return [];
   if (param === "mod" && isStaff) return [{ name: "moderation" }];
   if (param.startsWith("inv_")) return [{ name: "home" }, { name: "invite", token: param.slice(4) }];
-  if (param === "searches") return [{ name: "search" }];
+  if (param === "searches") {
+    showForMe();
+    return [{ name: "search" }];
+  }
   const app = param.startsWith("app_") ? param.slice(4) : "";
   if (UUID_RE.test(app)) return [{ name: "home" }, { name: "application", id: app }];
   const listing = param.startsWith("lst_") ? param.slice(4) : "";
@@ -112,6 +114,12 @@ export function App() {
 
   // Чи є в орендаря жива оренда; null — ще не знаємо.
   const [renting, setRenting] = useState<boolean | null>(null);
+  // Завершені оренди без живої: на головній карта, тож до них веде меню.
+  const [pastLeases, setPastLeases] = useState(false);
+  const onLeases = useCallback((live: boolean, past: boolean) => {
+    setRenting(live);
+    setPastLeases(!live && past);
+  }, []);
 
   const route = stack[stack.length - 1];
   const push = (r: Route) => setStack((s) => [...s, r]);
@@ -190,7 +198,7 @@ export function App() {
   const activeTab: Tab | null = (() => {
     if (stack.length === 1 && stack[0]?.name === "home") return "home";
     const section = stack[1]?.name ?? stack[0]?.name;
-    if (section === "search" || section === "moderation" || section === "profile" || section === "settings") return section;
+    if (section === "search" || section === "applications" || section === "past-leases" || section === "moderation" || section === "profile" || section === "settings") return section;
     return null;
   })();
 
@@ -219,6 +227,7 @@ export function App() {
       modCount,
       // Без оренди головна і є пошуком — другий пункт меню вів би туди ж.
       searchInMenu: renting !== false,
+      pastInMenu: pastLeases,
       unread,
       openNotifications: () => setStack((s) => [...s, { name: "notifications" }]),
       otherWaiting: attention ? (mode === "tenant" ? attention.landlord : attention.tenant) : 0,
@@ -235,7 +244,7 @@ export function App() {
         bot: botLink(),
       },
     }),
-    [activeTab, mode, isStaff, modCount, renting, unread, attention, switchMode, user?.display_name, webApp, state],
+    [activeTab, mode, isStaff, modCount, renting, pastLeases, unread, attention, switchMode, user?.display_name, webApp, state],
   );
 
   if (!webApp) {
@@ -324,8 +333,6 @@ export function App() {
     onListing: (id) => push({ name: "listing-view", id }),
     onMap: (item) => push({ name: "map", item }),
     onApplications: () => push({ name: "applications" }),
-    onFavorites: () => push({ name: "favorites" }),
-    onPast: () => push({ name: "past-leases" }),
   };
 
   let screen: JSX.Element;
@@ -353,11 +360,11 @@ export function App() {
       break;
     case "search":
       screen = (
-        <Explore webApp={webApp} nav={{ ...exploreNav, onPast: undefined }} onBack={stack.length > 1 ? back : undefined} />
+        <Explore webApp={webApp} nav={exploreNav} onBack={stack.length > 1 ? back : undefined} />
       );
       break;
     case "map":
-      screen = <Explore key={route.item.id} webApp={webApp} nav={{ ...exploreNav, onPast: undefined }} focus={route.item} onBack={back} />;
+      screen = <Explore key={route.item.id} webApp={webApp} nav={exploreNav} focus={route.item} onBack={back} />;
       break;
     case "past-leases":
       screen = <PastLeases webApp={webApp} onBack={back} onOpen={(id) => push({ name: "lease", id })} />;
@@ -398,9 +405,6 @@ export function App() {
       break;
     case "app-chat":
       screen = <Chat key={`app:${route.id}`} source={{ kind: "application", id: route.id }} onBack={back} />;
-      break;
-    case "favorites":
-      screen = <FavoritesScreen onBack={back} onOpen={(id) => push({ name: "listing-view", id })} onMap={exploreNav.onMap} />;
       break;
     case "new-property":
       screen = <NewProperty onBack={back} onCreated={(p) => replace({ name: "property", id: p.id })} />;
@@ -542,7 +546,7 @@ export function App() {
             nav={leaseNav}
             onOpen={(id) => push({ name: "lease", id })}
             explore={exploreNav}
-            onRenting={setRenting}
+            onLeases={onLeases}
           />
         );
       break;

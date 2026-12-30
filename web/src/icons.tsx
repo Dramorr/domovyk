@@ -35,6 +35,7 @@ type IconName =
   | "info"
   | "minus"
   | "meter"
+  | "map"
   | "filter"
   | "settings"
   | "heart"
@@ -68,6 +69,7 @@ const PATHS: Record<IconName, string> = {
   check: "m5 12.5 4.5 4.5L19 7.5",
   heart: "M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z",
   pin: "M12 21s-7-5.7-7-11a7 7 0 0 1 14 0c0 5.3-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  map: "M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20",
   filter: "M3.5 5h17l-6.7 7.8V18l-3.6 2v-7.2z",
   doc: "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h6",
   plus: "M12 5v14M5 12h14",

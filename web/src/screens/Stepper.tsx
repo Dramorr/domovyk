@@ -54,7 +54,7 @@ export function Stepper({
   onGo: (index: number) => void;
   onExit: () => void;
   title?: string;
-  /** Під назвою у верхній панелі — що саме редагуємо (адреса). Панель закріплена. */
+  /** Поруч із назвою, над кроками — що саме редагуємо (адреса). */
   subtitle?: string;
   error?: string | null;
   /** Усі кроки вже заповнені (зміна наявного): крапками й свайпом можна йти куди завгодно. */
@@ -85,8 +85,9 @@ export function Stepper({
   if (!step) return null;
   const action = step.action;
   return (
-    <Screen onBack={back} title={title} subtitle={subtitle}>
+    <Screen onBack={back}>
       <div className="intro stepper" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        {title && <p className="page-over">{[title, subtitle].filter(Boolean).join(" · ")}</p>}
         <div
           className="intro-viewport"
           // Запасний захист для старих WebView без overflow: clip: браузер прокручує
