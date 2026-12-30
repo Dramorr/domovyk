@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChatSource, type Message } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { errorText, Screen } from "../ui";
+import { EmptyState, errorText, Screen } from "../ui";
 
 const POLL_MS = 4000;
 
@@ -29,6 +29,7 @@ type People = { me: string | null; names: Map<string, string> };
 export function Chat({ source, onBack }: { source: ChatSource; onBack: () => void }) {
   const [people, setPeople] = useState<People>({ me: null, names: new Map() });
   const [messages, setMessages] = useState<Message[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +73,10 @@ export function Chat({ source, onBack }: { source: ChatSource; onBack: () => voi
     }
     api
       .messages(source)
-      .then((page) => append(page.messages))
+      .then((page) => {
+        append(page.messages);
+        setLoaded(true);
+      })
       .catch((e: unknown) => setError(errorText(e)));
     const timer = window.setInterval(() => {
       api
@@ -103,29 +107,32 @@ export function Chat({ source, onBack }: { source: ChatSource; onBack: () => voi
     }
   }
 
+  const intro = t(source.kind === "lease" ? "ch_empty" : "ch_empty_app");
   const userMessages = messages.filter((m) => !m.system_code);
 
   return (
     <Screen onBack={onBack} title={source.kind === "lease" ? t("ch_title") : t("ap_chat_title")}>
-      {userMessages.length === 0 && (
-        <p className="hint">{source.kind === "lease" ? t("ch_empty") : t("ch_empty_app")}</p>
+      {/* Ще ніхто не писав; системні записи вже є — тоді просто рядок над ними. */}
+      {loaded && messages.length === 0 && <EmptyState pose="wave">{intro}</EmptyState>}
+      {messages.length > 0 && userMessages.length === 0 && <p className="hint">{intro}</p>}
+      {messages.length > 0 && (
+        <div className="chat">
+          {messages.map((m) =>
+            m.system_code ? (
+              <p key={m.id} className="msg-system">
+                {systemText(m)}
+              </p>
+            ) : (
+              <div key={m.id} className={`msg${isMine(m.sender_id, me) ? " mine" : ""}`}>
+                {!isMine(m.sender_id, me) && <span className="msg-name">{names.get(m.sender_id ?? "") ?? ""}</span>}
+                <span className="msg-body">{m.body}</span>
+                <span className="msg-time">{time(m.created_at)}</span>
+              </div>
+            ),
+          )}
+          <div ref={bottom} />
+        </div>
       )}
-      <div className="chat">
-        {messages.map((m) =>
-          m.system_code ? (
-            <p key={m.id} className="msg-system">
-              {systemText(m)}
-            </p>
-          ) : (
-            <div key={m.id} className={`msg${isMine(m.sender_id, me) ? " mine" : ""}`}>
-              {!isMine(m.sender_id, me) && <span className="msg-name">{names.get(m.sender_id ?? "") ?? ""}</span>}
-              <span className="msg-body">{m.body}</span>
-              <span className="msg-time">{time(m.created_at)}</span>
-            </div>
-          ),
-        )}
-        <div ref={bottom} />
-      </div>
       {error && <p className="error">{error}</p>}
       <div className="composer">
         <textarea

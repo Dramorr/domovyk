@@ -211,7 +211,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
   const items = data?.items ?? [];
   const heading = tab === "fav" ? t("fav_title") : tab === "me" ? (data ? t("src_found", { n: String(data.page.total) }) : t("src_tab_me")) : t("ts_fresh");
   const empty = data && items.length === 0;
-  const nothing = empty && <p className="hint left">{t(tab === "fav" ? "fav_empty" : tab === "me" ? "src_nothing" : "src_nothing_all")}</p>;
+  const nothing = empty && t(tab === "fav" ? "fav_empty" : tab === "me" ? "src_nothing" : "src_nothing_all");
   const expanded = open || mapFailed;
 
   const small = (
@@ -226,7 +226,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
             <h2>{heading}</h2>
           </button>
           {!data && !error && <div className="skeleton" />}
-          {nothing || <Strip items={items.slice(0, STRIP_MAX)} onOpen={nav.onListing} />}
+          {nothing ? <p className="hint left">{nothing}</p> : <Strip items={items.slice(0, STRIP_MAX)} onOpen={nav.onListing} />}
         </>
       )}
       {error && <p className="error">{error}</p>}
@@ -259,7 +259,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
   const full = (
     <>
       {!data && !error && <div className="skeleton" />}
-      {tab === "fav" && empty ? <EmptyState pose="search">{t("fav_empty")}</EmptyState> : nothing}
+      {nothing && <EmptyState pose={tab === "fav" ? "point" : "search"}>{nothing}</EmptyState>}
       <div className="result-list">
         {items.map((x) => (
           <ResultCard key={x.id} item={x} onOpen={() => nav.onListing(x.id)} onMap={nav.onMap} onChange={change} />

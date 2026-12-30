@@ -60,8 +60,12 @@ export const MeContext = createContext<Person | null>(null);
 
 type MenuItem = { key: string; icon: IconName; label: string; count?: number | null; onClick: () => void; active?: boolean };
 
-/** Меню знизу (ADR 0015): режим, розділи, корисні посилання. Нижньої панелі немає. */
+/** Меню знизу (ADR 0015, 0053): я й шестерня, режим, розділи цього режиму, посилання. */
 function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
+  const me = useContext(MeContext);
+  const [about, setAbout] = useState(false);
+  // Тап по режиму одразу підсвічує половину, а сам перехід — коли шторка сховалась.
+  const [mode, setMode] = useState(nav.mode);
   const tenant = nav.mode === "tenant";
   // Спершу шторка плавно ховається, потім перехід — новий екран не обриває анімацію.
   const closeRef = useRef<() => void>(onClose);
@@ -69,71 +73,99 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
     closeRef.current();
     window.setTimeout(fn, SHEET_OUT_MS);
   };
+  const section = (tab: Tab, icon: IconName, label: string, count?: number | null): MenuItem => ({
+    key: tab,
+    icon,
+    label,
+    count,
+    onClick: pick(() => nav.go(tab)),
+    active: nav.active === tab,
+  });
   const main: MenuItem[] = [
-    { key: "home", icon: "home", label: t("nav_home"), onClick: pick(() => nav.go("home")), active: nav.active === "home" },
-    ...(tenant && nav.searchInMenu
-      ? [{ key: "search", icon: "search" as const, label: t("nav_search"), onClick: pick(() => nav.go("search")), active: nav.active === "search" }]
-      : []),
-    ...(tenant
-      ? [{ key: "applications", icon: "send" as const, label: t("ap_my_title"), onClick: pick(() => nav.go("applications")), active: nav.active === "applications" }]
-      : []),
-    ...(tenant && nav.pastInMenu
-      ? [{ key: "past-leases", icon: "key" as const, label: t("ls_other_title"), onClick: pick(() => nav.go("past-leases")), active: nav.active === "past-leases" }]
-      : []),
-    ...(nav.isStaff
-      ? [
-          {
-            key: "moderation",
-            icon: "shield" as const,
-            label: t("nav_moderation"),
-            count: nav.modCount,
-            onClick: pick(() => nav.go("moderation")),
-            active: nav.active === "moderation",
-          },
-        ]
-      : []),
-    { key: "profile", icon: "user", label: t("menu_profile"), onClick: pick(() => nav.go("profile")), active: nav.active === "profile" },
-    { key: "settings", icon: "settings", label: t("set_title"), onClick: pick(() => nav.go("settings")), active: nav.active === "settings" },
+    tenant ? section("home", "home", t("nav_home")) : section("home", "building", t("prp_list_title")),
+    ...(tenant && nav.searchInMenu ? [section("search", "search", t("nav_search"))] : []),
+    ...(tenant ? [section("applications", "send", t("ap_my_title"))] : []),
+    ...(tenant && nav.pastInMenu ? [section("past-leases", "key", t("ls_other_title"))] : []),
+    ...(nav.isStaff ? [section("moderation", "shield", t("nav_moderation"), nav.modCount)] : []),
   ];
-  const more: MenuItem[] = [
-    ...(nav.links.bot ? [{ key: "bot", icon: "chat" as const, label: t("menu_write_us"), onClick: pick(() => nav.openTelegram(nav.links.bot)) }] : []),
-    { key: "about", icon: "info", label: t("menu_about"), onClick: pick(() => nav.openLink(nav.links.about)) },
+  const aboutLinks: MenuItem[] = [
+    { key: "site", icon: "info", label: t("menu_site"), onClick: pick(() => nav.openLink(nav.links.about)) },
     ...(nav.links.terms ? [{ key: "terms", icon: "doc" as const, label: t("menu_terms"), onClick: pick(() => nav.openLink(nav.links.terms)) }] : []),
     ...(nav.links.privacy
       ? [{ key: "privacy", icon: "shield" as const, label: t("menu_privacy"), onClick: pick(() => nav.openLink(nav.links.privacy)) }]
       : []),
   ];
   const row = (x: MenuItem) => (
-    <button key={x.key} className={`menu-row${x.active ? " active" : ""}`} onClick={x.onClick}>
+    <button key={x.key} className={`menu-row${x.active ? " active" : ""}`} aria-current={x.active ? "page" : undefined} onClick={x.onClick}>
       <Icon name={x.icon} size={20} />
       <span className="menu-label">{x.label}</span>
       {!!x.count && <span className="count">{x.count}</span>}
     </button>
   );
+  const half = (value: Mode, icon: IconName, label: string) => (
+    <button
+      aria-pressed={mode === value}
+      onClick={() => {
+        if (nav.mode === value) return;
+        setMode(value);
+        pick(nav.switchMode)();
+      }}
+    >
+      <Icon name={icon} size={18} />
+      {label}
+      {nav.mode !== value && nav.otherWaiting > 0 && <span className="mode-dot" role="img" aria-label={t("mode_other_waiting")} />}
+    </button>
+  );
   return (
-    <Sheet label={t("menu_title")} onClose={onClose} className="menu-sheet">
+    <Sheet label={about ? t("menu_about") : t("menu_title")} onClose={onClose} className="menu-sheet">
       {(close) => {
         closeRef.current = close;
+        if (about)
+          return (
+            <>
+              <div className="sheet-head menu-about">
+                <button className="icon-button" onClick={() => setAbout(false)} aria-label={t("back")}>
+                  <Icon name="back" />
+                </button>
+                <h2>{t("menu_about")}</h2>
+              </div>
+              <div className="menu-list">{aboutLinks.map(row)}</div>
+            </>
+          );
         return (
           <>
-        {/* Ім'я й перемикач режиму в один рядок; хрестика немає — шторку ховає тап по тлу чи свайп. */}
-        <div className="sheet-head menu-head">
-          <h2>{nav.userName}</h2>
-          <button
-            className={`mode-chip ${nav.mode}`}
-            onClick={pick(nav.switchMode)}
-            aria-label={tenant ? t("mode_switch_to_landlord") : t("mode_switch_to_tenant")}
-          >
-            <Icon name={tenant ? "search" : "building"} size={16} />
-            {tenant ? t("mode_tenant_short") : t("mode_landlord_short")}
-            <Icon name="swap" size={14} />
-            {nav.otherWaiting > 0 && <span className="mode-dot" aria-label={t("mode_other_waiting")} />}
-          </button>
-        </div>
-        <nav className="menu-list" aria-label={t("nav_label")}>
-          {main.map(row)}
-        </nav>
-        <div className="menu-list secondary">{more.map(row)}</div>
+            {/* Хрестика немає — шторку ховає тап по тлу чи свайп. */}
+            <div className="sheet-head menu-head">
+              <button className="menu-profile" onClick={pick(() => nav.go("profile"))}>
+                {me && <Avatar userId={me.user_id} version={me.avatar_version} name={me.display_name} size={44} />}
+                <span>
+                  <b>{nav.userName}</b>
+                  <small>{t("menu_profile")}</small>
+                </span>
+              </button>
+              <button className="icon-button" onClick={pick(() => nav.go("settings"))} aria-label={t("set_title")}>
+                <Icon name="settings" size={24} />
+              </button>
+            </div>
+            <div className="mode-seg" role="group" aria-label={t("mode_label")}>
+              {half("tenant", "search", t("mode_tenant_short"))}
+              {half("landlord", "building", t("mode_landlord_short"))}
+            </div>
+            <nav className="menu-list" aria-label={t("nav_label")}>
+              {main.map(row)}
+            </nav>
+            <div className="menu-foot">
+              {nav.links.bot && (
+                <button onClick={pick(() => nav.openTelegram(nav.links.bot))}>
+                  <Icon name="chat" size={20} />
+                  {t("menu_write_us")}
+                </button>
+              )}
+              <button onClick={() => setAbout(true)}>
+                <Icon name="info" size={20} />
+                {t("menu_about")}
+              </button>
+            </div>
           </>
         );
       }}
@@ -177,7 +209,7 @@ export function Sheet({
     const target = e.target as HTMLElement;
     // Дотики шторки, відкритої з цієї, теж спливають сюди (портал React).
     if (!e.currentTarget.contains(target)) return;
-    if (!target.closest(".sheet-handle, .sheet-head") || target.closest("button")) return;
+    if (!target.closest(".sheet-handle, .sheet-head") || target.closest("button:not(.menu-profile)")) return;
     start.current = e.touches[0]?.clientY ?? null;
   }
   function onTouchMove(e: React.TouchEvent) {
@@ -242,9 +274,10 @@ function useNativeBack(onBack?: () => void): boolean {
   return !!button;
 }
 
-/** Шапка однакова всюди: логотип, «Домовик», дзвіночок, меню. Назва сторінки — на самій сторінці. */
-export function Header({ onBack, actions }: { onBack?: () => void; actions?: ReactNode }) {
+/** Шапка однакова всюди: логотип, «Домовик», дзвіночок, мій аватар — він відкриває меню. Назва сторінки і її дії — на самій сторінці. */
+export function Header({ onBack }: { onBack?: () => void }) {
   const nav = useContext(NavContext);
+  const me = useContext(MeContext);
   const [menu, setMenu] = useState(false);
   const art = useArt();
   const native = useNativeBack(onBack);
@@ -266,26 +299,22 @@ export function Header({ onBack, actions }: { onBack?: () => void; actions?: Rea
         logo
       )}
       <span className="brand">Домовик</span>
-      {/* Дії сторінки (дзвіночок сповіщень тощо) — праворуч, перед меню. */}
-      {(actions || nav) && (
+      {/* Дзвіночок — на кожній сторінці: стрічка всіх сповіщень, звідти — на потрібну сторінку. */}
+      {nav && (
         <span className="appbar-actions">
-          {actions}
-          {/* Дзвіночок — на кожній сторінці: стрічка всіх сповіщень, звідти — на потрібну сторінку. */}
-          {nav && (
-            <button className="icon-button bell-button" onClick={nav.openNotifications} aria-label={t("ntf_feed_title")}>
-              <Icon name="bell" size={24} />
-              {nav.unread > 0 && <span className="dot">{nav.unread > 99 ? "99+" : nav.unread}</span>}
-            </button>
-          )}
+          <button className="icon-button bell-button" onClick={nav.openNotifications} aria-label={t("ntf_feed_title")}>
+            <Icon name="bell" size={24} />
+            {nav.unread > 0 && <span className="dot">{nav.unread > 99 ? "99+" : nav.unread}</span>}
+          </button>
         </span>
       )}
       {nav ? (
         <button className="icon-button menu-button" onClick={() => setMenu(true)} aria-label={t("menu_title")} aria-haspopup="dialog">
-          <Icon name="menu" size={28} />
+          {me ? <Avatar userId={me.user_id} version={me.avatar_version} name={me.display_name} size={36} /> : <Icon name="menu" size={28} />}
           {!!nav.modCount && nav.isStaff ? (
             <span className="dot">{nav.modCount}</span>
           ) : (
-            nav.otherWaiting > 0 && <span className="mode-dot" aria-label={t("mode_other_waiting")} />
+            nav.otherWaiting > 0 && <span className="mode-dot" role="img" aria-label={t("mode_other_waiting")} />
           )}
         </button>
       ) : (
@@ -312,7 +341,7 @@ export function Screen({
   title?: string;
   /** Рядок під назвою (адреса, яку редагуємо). */
   subtitle?: string;
-  /** Іконки-дії сторінки в шапці. */
+  /** Іконка-дія сторінки: праворуч у рядку назви. */
   actions?: ReactNode;
   /** Фото на всю ширину замість шапки: «Назад» і «⋯» плавають поверх нього. */
   hero?: { body: ReactNode; onMenu?: () => void };
@@ -323,12 +352,15 @@ export function Screen({
 }) {
   return (
     <div className={`app${fill ? " fill" : ""}${hero ? " with-hero" : ""}`}>
-      {hero ? <Hero onBack={onBack} {...hero} /> : <Header onBack={onBack} actions={actions} />}
+      {hero ? <Hero onBack={onBack} {...hero} /> : <Header onBack={onBack} />}
       <main className={`screen${center ? " center" : ""}`}>
         {title && (
           <div className="page-head">
-            <h1 className="page-title">{title}</h1>
-            {subtitle && <p className="page-lead">{subtitle}</p>}
+            <div>
+              <h1 className="page-title">{title}</h1>
+              {subtitle && <p className="page-lead">{subtitle}</p>}
+            </div>
+            {actions}
           </div>
         )}
         {children}
@@ -422,12 +454,18 @@ export function Field({
 
 // Файли аватарів у пам'яті сторінки: ключ — користувач + версія (нове фото — нова версія).
 const avatarUrls = new Map<string, Promise<string>>();
+// Уже завантажені: аватар у шапці кожного нового екрана з'являється одразу фото, без літери.
+const avatarReady = new Map<string, string>();
 
 function avatarUrl(userId: string, version: string): Promise<string> {
   const key = `${userId}:${version}`;
   let url = avatarUrls.get(key);
   if (!url) {
-    url = api.avatarFile(userId, version).then(({ data }) => URL.createObjectURL(new Blob([data], { type: "image/jpeg" })));
+    url = api.avatarFile(userId, version).then(({ data }) => {
+      const ready = URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
+      avatarReady.set(key, ready);
+      return ready;
+    });
     url.catch(() => avatarUrls.delete(key));
     avatarUrls.set(key, url);
   }
@@ -446,11 +484,12 @@ export function Avatar({
   name: string;
   size?: number;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
+  const ready = (version && avatarReady.get(`${userId}:${version}`)) || null;
+  const [url, setUrl] = useState<string | null>(ready);
   useEffect(() => {
     let alive = true;
-    setUrl(null);
-    if (version) {
+    setUrl(ready);
+    if (version && !ready) {
       avatarUrl(userId, version)
         .then((u) => alive && setUrl(u))
         .catch(() => undefined);
@@ -458,6 +497,7 @@ export function Avatar({
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ready виходить із userId й version
   }, [userId, version]);
   return (
     <span className="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.43) }} aria-hidden="true">
@@ -478,11 +518,11 @@ export function Mascot({ pose = "wave", size = "lg" }: { pose?: Pose; size?: "lg
   );
 }
 
-/** Порожній стан: маскот у позі й короткий текст під ним, по центру. */
-export function EmptyState({ pose, children }: { pose: Pose; children: ReactNode }) {
+/** Порожня сторінка: маскот у позі й короткий текст посередині; `inline` — порожній лише розділ сторінки. */
+export function EmptyState({ pose, inline = false, children }: { pose: Pose; inline?: boolean; children: ReactNode }) {
   return (
-    <div className="empty-state">
-      <Mascot pose={pose} size="sm" />
+    <div className={`empty-state${inline ? "" : " page"}`}>
+      <Mascot pose={pose} size={inline ? "sm" : "md"} />
       <div className="empty-text">{children}</div>
     </div>
   );
