@@ -313,7 +313,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
           </div>
         )}
         {filtering && <FilterSheet onClose={applyFilter} />}
-        <BottomSheet open={expanded} fixed={mapFailed} onOpen={setOpen} onDismiss={picked.length ? clear : undefined} onPeek={setPeek} tab={tab} head={head} small={small} full={full} />
+        <BottomSheet open={expanded} onOpen={() => setOpen(true)} onDismiss={picked.length ? clear : undefined} onPeek={setPeek} tab={tab} head={head} small={small} full={full} />
       </div>
     </Screen>
   );
@@ -375,10 +375,10 @@ function favorites(items: ListingSummary[]): [SearchPage, MapPin[]] {
   return [{ items, total: items.length, offset: 0, page_size: items.length }, pins];
 }
 
-/** Шторка над картою: тягнеться пальцем, тап по ручці перемикає. Висоту згорнутої міряємо за вмістом. */
+/** Шторка над картою: згорнуту тягнуть угору або тапають по ручці; з розгорнутої на карту веде
+ *  іконка в рядку вкладок. Висоту згорнутої міряємо за вмістом. */
 function BottomSheet({
   open,
-  fixed,
   onOpen,
   onDismiss,
   onPeek,
@@ -388,9 +388,7 @@ function BottomSheet({
   full,
 }: {
   open: boolean;
-  /** Карти немає — згортати нема куди. */
-  fixed: boolean;
-  onOpen: (open: boolean) => void;
+  onOpen: () => void;
   /** Потягнули вниз згорнуту: прибрати обрану квартиру. */
   onDismiss?: () => void;
   onPeek: (height: number) => void;
@@ -427,9 +425,7 @@ function BottomSheet({
   function down(e: ReactPointer) {
     dragged.current = false;
     const el = sheet.current;
-    if (fixed || !el || release.current || (e.pointerType === "mouse" && e.button !== 0)) return;
-    // Розгорнуту тягнемо за ручку чи рядок вкладок: решта — прокрутка списку.
-    if (open && !(e.target as Element).closest(".peek-grip, .sheet-tabs")) return;
+    if (open || !el || release.current || (e.pointerType === "mouse" && e.button !== 0)) return;
     const { pointerId, clientY } = e;
     let dy = 0;
     const move = (ev: PointerEvent) => {
@@ -440,15 +436,20 @@ function BottomSheet({
         dragged.current = true;
         el.classList.add("dragging");
       }
-      el.style.setProperty("--drag", `${open ? Math.max(0, dy) : dy}px`);
+      el.style.setProperty("--drag", `${dy}px`);
     };
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      release.current?.();
-      if (!dragged.current || ev.type === "pointercancel") return;
-      if (open && dy > DRAG_SNAP) onOpen(false);
-      else if (!open && dy < -DRAG_SNAP) onOpen(true);
-      else if (!open && dy > DRAG_SNAP / 2) onDismiss?.();
+      // Не одразу: спершу мають прийти touchend і click. Прибрати елемент з-під пальця раніше —
+      // і браузер телефона губить наступний тап.
+      window.setTimeout(() => {
+        release.current?.();
+        if (!dragged.current) return;
+        dragged.current = false;
+        if (ev.type === "pointercancel") return;
+        if (dy < -DRAG_SNAP) onOpen();
+        else if (dy > DRAG_SNAP / 2) onDismiss?.();
+      });
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
@@ -471,11 +472,9 @@ function BottomSheet({
       // Після перетягування палець відпускають над карткою — це не тап по ній.
       onClickCapture={(e) => {
         if (dragged.current) e.stopPropagation();
-        dragged.current = false;
       }}
     >
-      {!fixed && <button type="button" className="peek-grip" aria-expanded={open} aria-label={t("ts_fresh")} onClick={() => onOpen(!open)} />}
-      {open && head}
+      {open ? head : <button type="button" className="peek-grip" aria-expanded={false} aria-label={t("ts_fresh")} onClick={onOpen} />}
       <div key={open ? `full:${tab}` : "small"} ref={body} className={open ? "sheet-full" : "sheet-small"} onScroll={(e) => open && (lastScroll = e.currentTarget.scrollTop)}>
         {open ? full : small}
       </div>

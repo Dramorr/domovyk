@@ -87,7 +87,7 @@ button {
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: saturate(1.4) blur(12px);
   -webkit-backdrop-filter: saturate(1.4) blur(12px);
-  border-bottom: 1px solid transparent;
+  box-shadow: 0 1px 12px rgb(20 40 30 / 16%);
 }
 
 .appbar-logo {
@@ -7815,10 +7815,7 @@ div.sec-row:active {
 
 /* Розгорнута — ціла сторінка під шапкою: без кутів і тіні. */
 .explore-sheet.open {
-  transform: translateY(var(--drag, 0px));
-}
-
-.explore-sheet.open:not(.dragging) {
+  transform: none;
   border-radius: 0;
   box-shadow: none;
 }
@@ -7858,7 +7855,6 @@ div.sec-row:active {
   gap: 4px;
   padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--line);
-  touch-action: none;
 }
 
 .sheet-tabs > div {
@@ -7924,10 +7920,6 @@ div.sec-row:active {
 
 .sheet-full > .result-list {
   margin-top: 0;
-}
-
-.explore-sheet > :first-child:not(.peek-grip) {
-  padding-top: 8px;
 }
 
 .explore-sheet h2 {

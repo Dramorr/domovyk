@@ -32,11 +32,12 @@ export const GROUP_TITLE: Record<ApplicationGroup, TextKey> = {
   closed: "ap_group_closed",
 };
 
-/** Непрочитане повідомлення — теж хід орендаря. Підписана оренда — вже не заявка. */
+/** Непрочитане повідомлення — теж хід орендаря. Запропонував зміни — чекає відповіді, хоч саму
+ *  заявку вже схвалено. Підписана оренда — вже не заявка. */
 function groupOf(item: Application): ApplicationGroup {
   if (!LIVE_APPLICATIONS.has(item.status) && !(item.status === "lease_created" && item.signing)) return "closed";
   if (item.unread > 0 || applicationState(item).tone === "action") return "action";
-  return item.status === "pending" ? "wait" : "good";
+  return item.status === "pending" || item.deal_turn === "landlord" ? "wait" : "good";
 }
 
 export function groupApplications(items: Application[]): Record<ApplicationGroup, Application[]> {
