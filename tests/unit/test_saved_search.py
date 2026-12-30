@@ -1,4 +1,4 @@
-"""Збережені пошуки й сповіщення new_match (M6, частина 3): FR-SRC-3. Лише вигадані дані."""
+"""«Сповіщати про нові» й сповіщення new_match: FR-SRC-3, ADR 0051. Лише вигадані дані."""
 
 from __future__ import annotations
 
@@ -9,13 +9,14 @@ import pytest
 
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
-from domovyk.core.errors import Conflict, InvalidInput, NotFound
+from domovyk.core.errors import InvalidInput
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.interfaces.telegram.notifications import make_renderer
 from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.notifications.service import PendingNotification
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate, PropertyRules
-from domovyk.modules.search.schemas import SavedSearchIn, SearchIn
+from domovyk.modules.search.repository import FilterRecord
+from domovyk.modules.search.schemas import SearchAlertIn, SearchIn
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_property_profile import FULL
 
@@ -66,34 +67,35 @@ def _matches(db: FakeDb, user_id: uuid.UUID) -> list[dict[str, object]]:
     ]
 
 
-def _saved(name: str, **criteria: object) -> SavedSearchIn:
-    return SavedSearchIn(name=name, criteria=SearchIn(**criteria))  # type: ignore[arg-type]
+def _alert(name: str, *, on: bool = True, **criteria: object) -> SearchAlertIn:
+    return SearchAlertIn(on=on, name=name, criteria=SearchIn(**criteria))  # type: ignore[arg-type]
 
 
-async def test_saved_search_crud(env: tuple[Services, FakeDb]) -> None:
-    s, _ = env
-    saved = await s.search.save_search(
-        TENANT, _saved("  2к  до 20 000 ", rooms=[2], price_max=20000)
-    )
-    assert saved.name == "2к до 20 000" and saved.notify and saved.criteria.city_code == "lviv"
-    assert [x.id for x in await s.search.saved(TENANT)] == [saved.id]
-    assert await s.search.saved(OTHER) == []
-    with pytest.raises(NotFound):
-        await s.search.set_notify(OTHER, saved.id, False)
-    off = await s.search.set_notify(TENANT, saved.id, False)
-    assert not off.notify
+async def test_alert_follows_one_filter(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    tenant = await s.users.find_by_telegram(TENANT)
+    assert tenant
+    assert not (await s.search.alert(TENANT)).on
+
+    def mine() -> list[FilterRecord]:
+        return [f for f in db.search.filters.values() if f.user_id == tenant.id]
+
+    assert (await s.search.set_alert(TENANT, _alert("  2к  до 20 000 ", rooms=[2]))).on
+    assert (await s.search.alert(TENANT)).on and not (await s.search.alert(OTHER)).on
+    (one,) = mine()
+    assert one.name == "2к до 20 000" and one.city_code == "lviv" and one.criteria["rooms"] == [2]
+
+    # Фільтр змінили — стежимо за новим, старого немає; подія лише за ввімкнення.
+    await s.search.set_alert(TENANT, _alert("3к", rooms=[3]))
+    assert [f.criteria["rooms"] for f in mine()] == [[3]]
+    assert [e[1] for e in db.events].count("filter_saved") == 1
+
     with pytest.raises(InvalidInput):  # фільтр перевіряємо так само, як пошук
-        await s.search.save_search(TENANT, _saved("x", price_min=30000, price_max=10000))
-    await s.search.delete_search(TENANT, saved.id)
-    assert await s.search.saved(TENANT) == []
+        await s.search.set_alert(TENANT, _alert("x", price_min=30000, price_max=10000))
+    assert len(mine()) == 1  # невдала зміна нічого не вимикає
 
-
-async def test_saved_search_limit(env: tuple[Services, FakeDb]) -> None:
-    s, _ = env
-    for i in range(10):
-        await s.search.save_search(TENANT, _saved(f"пошук {i}"))
-    with pytest.raises(Conflict):
-        await s.search.save_search(TENANT, _saved("одинадцятий"))
+    assert not (await s.search.set_alert(TENANT, _alert("3к", on=False))).on
+    assert mine() == [] and not (await s.search.alert(TENANT)).on
 
 
 async def test_new_listing_notifies_matching_searches_once(
@@ -104,10 +106,14 @@ async def test_new_listing_notifies_matching_searches_once(
     other = await s.users.find_by_telegram(OTHER)
     owner = await s.users.find_by_telegram(OWNER)
     assert tenant and other and owner
-    await s.search.save_search(TENANT, _saved("2к до 20 000", rooms=[2], price_max=20000))
-    await s.search.save_search(TENANT, _saved("будь-що"))  # теж підходить — але одне сповіщення
-    await s.search.save_search(OTHER, _saved("лише 3к", rooms=[3]))
-    await s.search.save_search(OWNER, _saved("моє"))  # своє оголошення собі не шлемо
+    await s.search.set_alert(TENANT, _alert("2к до 20 000", rooms=[2], price_max=20000))
+    # Старий збережений пошук теж підходить — але сповіщення одне.
+    old = uuid.uuid4()
+    db.search.filters[old] = FilterRecord(
+        old, tenant.id, "будь-що", "lviv", {}, True, datetime.now(UTC) + timedelta(days=1)
+    )
+    await s.search.set_alert(OTHER, _alert("лише 3к", rooms=[3]))
+    await s.search.set_alert(OWNER, _alert("моє"))  # своє оголошення собі не шлемо
 
     pid = await _publish(s, db, clock, house="1", price=15000)
     (payload,) = _matches(db, tenant.id)
@@ -128,7 +134,7 @@ async def test_quiet_hours_and_daily_digest(
     s, db = env
     tenant = await s.users.find_by_telegram(TENANT)
     assert tenant
-    await s.search.save_search(TENANT, _saved("усе"))
+    await s.search.set_alert(TENANT, _alert("усе"))
 
     clock.advance(timedelta(hours=11))  # 23:00 за Києвом — тихі години
     await _publish(s, db, clock, house="1", price=15000)

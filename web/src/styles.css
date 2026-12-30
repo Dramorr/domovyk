@@ -4123,6 +4123,7 @@ button.info-row {
 .result-list {
   display: flex;
   flex-direction: column;
+  gap: 20px;
   margin: 12px 0;
 }
 
@@ -4249,7 +4250,11 @@ a.button {
 
 /* Картка оголошення в результатах: фото на всю ширину, ціна й адреса поверх */
 .listing-card {
-  padding-bottom: 20px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .listing-card.stale {
@@ -4262,6 +4267,7 @@ a.button {
 
 .lc-media .photo-slider {
   margin: 0;
+  border-radius: 0;
   box-shadow: none;
 }
 
@@ -4280,7 +4286,6 @@ a.button {
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: var(--radius);
   background: var(--brand-50);
   cursor: pointer;
 }
@@ -4295,32 +4300,65 @@ a.button {
   font: 600 19px/1.3 var(--font-head);
 }
 
-/* Головне про житло в списку: один факт — один рядок. */
+/* Головне про житло в списку: по два в ряд, іконка в кружку, як на сторінці оголошення. */
 .lc-answers {
   display: grid;
-  gap: 7px;
-  margin-top: 9px;
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.35;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .lc-answers > span {
   display: flex;
   gap: 10px;
   align-items: center;
+  min-width: 0;
 }
 
 .lc-answers .pq-icon {
   flex: none;
+  box-sizing: content-box;
   width: 20px;
   height: 20px;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--brand-50);
   color: var(--brand-ink);
 }
 
-.lc-answers .no,
-.lc-answers .no .pq-icon {
+.lc-answers .no {
   color: var(--text-2);
+}
+
+.lc-answers .no .pq-icon {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+/* «Обговорюється» має вміститись у пів картки. */
+@media (max-width: 389px) {
+  .lc-answers {
+    font-size: 13px;
+  }
+
+  .lc-answers > span {
+    gap: 8px;
+  }
+
+  .lc-answers .pq-icon {
+    padding: 7px;
+  }
+}
+
+@media (max-width: 359px) {
+  .lc-answers {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    font-size: 14px;
+  }
 }
 
 /* Кнопки поверх фото: «на карті» й серце. */
@@ -4372,7 +4410,7 @@ a.button {
   gap: 6px;
   width: 100%;
   gap: 2px;
-  padding: 10px 0 0;
+  padding: 12px 14px 16px;
   border: 0;
   background: none;
   color: var(--text);
@@ -5517,6 +5555,11 @@ p.about.open {
   color: var(--on-brand);
 }
 
+.toast-check.failed {
+  background: var(--danger-50);
+  color: var(--danger);
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -5618,28 +5661,6 @@ p.about.open {
 
 .lines li:last-child {
   border-bottom: 0;
-}
-
-.saved-search {
-  border-bottom: 1px solid var(--line);
-}
-
-.saved-search .sec-row {
-  border-bottom: 0;
-}
-
-.saved-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 0 12px 36px;
-}
-
-.saved-actions .link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
 }
 
 .button + .link:not(.danger) {
@@ -7575,10 +7596,72 @@ div.sec-row:active {
   color: var(--brand-ink);
 }
 
-.ap-group .section-title {
+/* «Мої заявки»: вкладки за станом; порожня — бліда. */
+.ap-tabs {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ap-tabs button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-height: 48px;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--text-2);
+  font: 600 15px Manrope, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ap-tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--brand);
+  color: var(--text);
+}
+
+.ap-tabs button:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.ap-tabs + .sec-rows {
+  margin-top: 0;
+}
+
+@media (max-width: 379px) {
+  .ap-tabs {
+    gap: 6px;
+  }
+
+  .ap-tabs button {
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 339px) {
+  .appbar .brand {
+    font-size: 16px;
+  }
+
+  .ap-tabs button {
+    font-size: 12px;
+  }
+
+  .ap-tabs .ap-bubble {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 18px;
+  }
 }
 
 /* Фільтри: кнопки на місці, гортається все над ними. */
@@ -7662,8 +7745,15 @@ div.sec-row:active {
   background: var(--bg);
 }
 
-.filter-done .button {
+.filter-done .button,
+.filter-done .buttons {
   margin: 0;
+}
+
+.filter-done .switch-row {
+  min-height: 44px;
+  margin-bottom: 8px;
+  border-bottom: 0;
 }
 
 .filter-done .count {
@@ -7761,10 +7851,6 @@ div.sec-row:active {
   cursor: pointer;
 }
 
-.sheet-small .sec-rows {
-  margin: 0 0 10px;
-}
-
 /* Стрічка гортається вбік аж до краю екрана. */
 .flat-strip {
   /* Власна прокрутка перебиває touch-action шторки: рух угору лишаємо їй. */
@@ -7859,7 +7945,6 @@ div.sec-row:active {
 .flat-pick .lc-answers {
   width: 100%;
   margin: 0;
-  font-size: 15px;
 }
 
 .flat-pick .flat-words b {

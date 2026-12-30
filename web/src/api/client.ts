@@ -53,14 +53,13 @@ export type BlockedListing = S["BlockedListing"];
 export type ListingIn = S["ListingIn"];
 export type ListingState = S["ListingState"];
 export type ListingStatus = S["ListingStatus"];
-export type SearchIn = S["SearchIn-Input"];
+export type SearchIn = S["SearchIn"];
 export type SearchOptions = S["SearchOptions"];
 export type SearchPage = S["SearchPage"];
 export type ListingSummary = S["ListingSummary"];
 export type MapPin = S["MapPin"];
 export type ListingCard = S["ListingCard"];
 export type Amenity = S["Amenity"];
-export type SavedSearch = S["SavedSearchOut"];
 export type Application = S["ApplicationOut"];
 export type ApplicationCard = S["ApplicationCard"];
 export type ShowingsBoard = S["ShowingsBoard"];
@@ -226,12 +225,9 @@ export const api = {
   search: (body: SearchIn) => request<SearchPage>("POST", "/api/v1/search", body),
   /** Той самий пошук позначками на карту: усі збіги одразу. */
   searchMap: (body: SearchIn) => request<MapPin[]>("POST", "/api/v1/search/map", body),
-  savedSearches: () => request<SavedSearch[]>("GET", "/api/v1/search/saved"),
-  saveSearch: (name: string, criteria: SearchIn, notify = true) =>
-    request<SavedSearch>("POST", "/api/v1/search/saved", { name, criteria, notify }),
-  setSearchNotify: (id: string, notify: boolean) =>
-    request<SavedSearch>("PUT", `/api/v1/search/saved/${encodeURIComponent(id)}/notify`, { notify }),
-  deleteSavedSearch: (id: string) => request<void>("DELETE", `/api/v1/search/saved/${encodeURIComponent(id)}`),
+  /** «Сповіщати про нові»: один фільтр на людину (ADR 0051). */
+  searchAlert: () => request<S["SearchAlertOut"]>("GET", "/api/v1/search/alert"),
+  setSearchAlert: (body: S["SearchAlertIn"]) => request<S["SearchAlertOut"]>("PUT", "/api/v1/search/alert", body),
   listingCard: (id: string) => request<ListingCard>("GET", `/api/v1/listings/${encodeURIComponent(id)}`),
   favorites: () => request<ListingSummary[]>("GET", "/api/v1/favorites"),
   addFavorite: (id: string) => request<void>("PUT", `/api/v1/favorites/${encodeURIComponent(id)}`),

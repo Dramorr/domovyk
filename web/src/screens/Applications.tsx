@@ -12,7 +12,6 @@ import { useLiveData, useOnline } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
-import { FoldRow } from "../sections";
 import { AllApplications, takeNear, useActiveApplications } from "./AllApplications";
 import { type ApplicationGroup, applicationState, GROUP_TITLE, groupApplications, LIVE_APPLICATIONS } from "./applicationState";
 import { ApplicationStack, DeclineSheet, freshApplications } from "./ApplicationStack";
@@ -175,36 +174,75 @@ export function ApplicationBubbles({ items }: { items: Application[] }) {
   );
 }
 
-/** APP-MY: заявки орендаря розділами за станом. */
-export function MyApplications({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
-  const { data: items, error } = useLiveData<Application[]>(api.myApplications);
-  const groups = groupApplications(items ?? []);
-  const live = LIVE_GROUPS.filter((g) => groups[g].length > 0);
-  const rows = (xs: Application[]) => (
+function TenantRows({ items, onOpen }: { items: Application[]; onOpen: (id: string) => void }) {
+  return (
     <div className="sec-rows">
-      {xs.map((x) => (
+      {items.map((x) => (
         <ApplicationRow key={x.id} item={x} onOpen={() => onOpen(x.id)} />
       ))}
     </div>
   );
+}
+
+/** Обрана вкладка живе, доки відкритий застосунок: повернувся з заявки — вона та сама. */
+let chosenGroup: ApplicationGroup | null = null;
+
+/** APP-MY: живі заявки орендаря вкладками за станом; завершені — за іконкою в шапці. */
+export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => void; onOpen: (id: string) => void; onHistory: () => void }) {
+  const { data: items, error } = useLiveData<Application[]>(api.myApplications);
+  const [picked, setPicked] = useState(chosenGroup);
+  const groups = groupApplications(items ?? []);
+  // Обрана вкладка спорожніла (заявка перейшла в інший стан) — перша, де щось є.
+  const current = picked && groups[picked].length > 0 ? picked : LIVE_GROUPS.find((g) => groups[g].length > 0);
   return (
-    <Screen onBack={onBack} title={t("ap_my_title")}>
+    <Screen
+      onBack={onBack}
+      actions={
+        groups.closed.length > 0 && (
+          <button type="button" className="icon-button" aria-label={t("ap_group_closed")} onClick={onHistory}>
+            <Icon name="history" size={24} />
+          </button>
+        )
+      }
+    >
+      <h1 className="page-title">{t("ap_my_title")}</h1>
       {error && <p className="error">{error}</p>}
-      {items && items.length === 0 && <EmptyState pose="search">{t("ap_my_empty")}</EmptyState>}
-      {live.map((g) => (
-        <section key={g} className="ap-group">
-          <h2 className="section-title">
-            {t(GROUP_TITLE[g])}
-            <span className={`ap-bubble ${g}`}>{groups[g].length}</span>
-          </h2>
-          {rows(groups[g])}
-        </section>
-      ))}
-      {groups.closed.length > 0 && (
-        <FoldRow icon="clock" label={t(GROUP_TITLE.closed)} startOpen={live.length === 0}>
-          {rows(groups.closed)}
-        </FoldRow>
+      {items && !current && <EmptyState pose="search">{t("ap_my_empty")}</EmptyState>}
+      {current && (
+        <>
+          <div className="ap-tabs" role="group" aria-label={t("ap_my_title")}>
+            {LIVE_GROUPS.map((g) => (
+              <button
+                key={g}
+                type="button"
+                aria-pressed={g === current}
+                disabled={groups[g].length === 0}
+                onClick={() => {
+                  chosenGroup = g;
+                  setPicked(g);
+                }}
+              >
+                {t(GROUP_TITLE[g])}
+                {groups[g].length > 0 && <span className={`ap-bubble ${g}`}>{groups[g].length}</span>}
+              </button>
+            ))}
+          </div>
+          <TenantRows items={groups[current]} onOpen={onOpen} />
+        </>
       )}
+      {!items && !error && <div className="skeleton" />}
+    </Screen>
+  );
+}
+
+/** Завершені заявки орендаря: відмови, відкликані, без відповіді, підписані. */
+export function PastApplications({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
+  const { data: items, error } = useLiveData<Application[]>(api.myApplications);
+  return (
+    <Screen onBack={onBack}>
+      <h1 className="page-title">{t("ap_group_closed")}</h1>
+      {error && <p className="error">{error}</p>}
+      {items && <TenantRows items={groupApplications(items).closed} onOpen={onOpen} />}
       {!items && !error && <div className="skeleton" />}
     </Screen>
   );

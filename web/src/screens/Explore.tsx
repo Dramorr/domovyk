@@ -1,6 +1,6 @@
 // Пошук орендаря (ADR 0038): карта на весь екран і шторка знизу. Це і головна, поки оренди
 // немає, і розділ «Пошук» у меню, коли вона є.
-// Згорнута шторка показує лише щось одне: обрану квартиру → живу заявку → нові квартири.
+// Згорнута шторка показує лише щось одне: обрану квартиру або нові квартири.
 // Розгорнута — той самий пошук списком.
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer, type ReactNode } from "react";
@@ -13,11 +13,10 @@ import { Icon, type IconName } from "../icons";
 import { useLiveData } from "../live";
 import { holdVerticalSwipes, type WebApp } from "../telegram";
 import { errorText, Screen } from "../ui";
-import { ApplicationBubbles, ApplicationRow } from "./Applications";
-import { groupApplications } from "./applicationState";
+import { ApplicationBubbles } from "./Applications";
 import type { Camera } from "./CityMap";
 import { PhotoImage } from "./Photos";
-import { addressText, Answers, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, placeText, rentText, ResultCard, SaveSearch } from "./Search";
+import { addressText, Answers, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, placeText, rentText, ResultCard } from "./Search";
 
 const CityMap = lazy(() => import("./CityMap"));
 
@@ -32,10 +31,8 @@ export type ExploreNav = {
   onListing: (id: string) => void;
   /** Кнопка «на карті» над фото: ця сама карта, наведена на одне житло. */
   onMap: (x: ListingSummary) => void;
-  onApplication: (id: string) => void;
   onApplications: () => void;
   onFavorites: () => void;
-  onSaved: () => void;
   /** Є завершені оренди — чип веде до них. */
   onPast?: () => void;
 };
@@ -161,8 +158,6 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
 
   const c = counts(filter, options?.completeness_min ?? 40);
   const items = data?.items ?? [];
-  const mine = groupApplications(apps ?? []);
-  const first = [...mine.action, ...mine.good, ...mine.wait][0];
   const found = c.total > 0 && data ? t("src_found", { n: String(data.page.total) }) : t("ts_fresh");
   const title = <h2>{found}</h2>;
   const nothing = data && items.length === 0 && <p className="hint left">{t(c.total > 0 ? "src_nothing" : "src_nothing_all")}</p>;
@@ -190,16 +185,6 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
         <Strip items={picked} onOpen={nav.onListing} />
       ) : (
         <>
-          {first && (
-            <>
-              <button type="button" className="peek-title" onClick={nav.onApplications}>
-                <h2>{t("ap_my_title")}</h2>
-              </button>
-              <div className="sec-rows">
-                <ApplicationRow item={first} onOpen={() => nav.onApplication(first.id)} />
-              </div>
-            </>
-          )}
           <button type="button" className="peek-title" onClick={() => setOpen(true)}>
             {title}
           </button>
@@ -217,7 +202,6 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
         {filterButton("chip")}
         {chip("heart", t("fav_title"), nav.onFavorites)}
         {chip("send", t("ap_my_title"), nav.onApplications, <ApplicationBubbles items={apps ?? []} />)}
-        {chip("bell", t("src_saved_title"), nav.onSaved)}
         {nav.onPast && chip("key", t("ls_other_title"), nav.onPast)}
       </div>
       {title}
@@ -233,7 +217,6 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
           {t("src_more")}
         </button>
       )}
-      {data && c.total > 0 && <SaveSearch filter={filter} options={options} empty={items.length === 0} />}
       {error && <p className="error">{error}</p>}
     </>
   );

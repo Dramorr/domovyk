@@ -450,7 +450,7 @@ CREATE TABLE favorites (
 );
 CREATE INDEX idx_favorites_user ON favorites(user_id, created_at DESC);
 
--- Збережений пошук (FR-SRC-3, ADR 0019): поля фільтра — JSON у форматі SearchIn, щоб фільтр
+-- «Сповіщати про нові» (FR-SRC-3, ADR 0019, 0051): сервіс тримає один фільтр на людину; поля фільтра — JSON у форматі SearchIn, щоб фільтр
 -- ріс разом з анкетою без міграцій. Дублі сповіщень відсікає notifications.dedupe_key.
 CREATE TABLE search_filters (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

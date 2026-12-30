@@ -4326,19 +4326,6 @@
         "title": "NameIn",
         "type": "object"
       },
-      "NotifyIn": {
-        "properties": {
-          "notify": {
-            "title": "Notify",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "notify"
-        ],
-        "title": "NotifyIn",
-        "type": "object"
-      },
       "NowCode": {
         "description": "Що показати в картці «Зараз». Текст — у локалізації інтерфейсу.",
         "enum": [
@@ -7037,11 +7024,11 @@
         "title": "ReviewIn",
         "type": "object"
       },
-      "SavedSearchIn": {
-        "description": "Зберегти пошук (FR-SRC-3). Назву складає інтерфейс із фільтра, людина може змінити.",
+      "SearchAlertIn": {
+        "description": "Перемикач і поточний фільтр. `name` — фільтр словами, для тексту сповіщення.",
         "properties": {
           "criteria": {
-            "$ref": "#/components/schemas/SearchIn-Input"
+            "$ref": "#/components/schemas/SearchIn"
           },
           "name": {
             "maxLength": 60,
@@ -7049,54 +7036,34 @@
             "title": "Name",
             "type": "string"
           },
-          "notify": {
-            "default": true,
-            "title": "Notify",
+          "on": {
+            "title": "On",
             "type": "boolean"
           }
         },
         "required": [
+          "on",
           "name",
           "criteria"
         ],
-        "title": "SavedSearchIn",
+        "title": "SearchAlertIn",
         "type": "object"
       },
-      "SavedSearchOut": {
+      "SearchAlertOut": {
+        "description": "Чи ввімкнено «Сповіщати про нові» (FR-SRC-3).",
         "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "criteria": {
-            "$ref": "#/components/schemas/SearchIn-Output"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "notify": {
-            "title": "Notify",
+          "on": {
+            "title": "On",
             "type": "boolean"
           }
         },
         "required": [
-          "id",
-          "name",
-          "criteria",
-          "notify",
-          "created_at"
+          "on"
         ],
-        "title": "SavedSearchOut",
+        "title": "SearchAlertOut",
         "type": "object"
       },
-      "SearchIn-Input": {
+      "SearchIn": {
         "description": "Фільтр орендаря (FR-SRC-2). Без фільтра каталогу немає (FR-SRC-1): місто — завжди.",
         "properties": {
           "amenities": {
@@ -7112,118 +7079,6 @@
               {
                 "type": "number"
               },
-              {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Area Min"
-          },
-          "children": {
-            "default": false,
-            "title": "Children",
-            "type": "boolean"
-          },
-          "city_code": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "City Code"
-          },
-          "completeness_min": {
-            "default": 0,
-            "title": "Completeness Min",
-            "type": "integer"
-          },
-          "district_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "maxItems": 50,
-            "title": "District Ids",
-            "type": "array"
-          },
-          "kinds": {
-            "items": {
-              "$ref": "#/components/schemas/PropertyKind"
-            },
-            "maxItems": 2,
-            "title": "Kinds",
-            "type": "array"
-          },
-          "offset": {
-            "default": 0,
-            "maximum": 10000.0,
-            "minimum": 0.0,
-            "title": "Offset",
-            "type": "integer"
-          },
-          "pets": {
-            "default": false,
-            "title": "Pets",
-            "type": "boolean"
-          },
-          "price_max": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price Max"
-          },
-          "price_min": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price Min"
-          },
-          "registration": {
-            "default": false,
-            "title": "Registration",
-            "type": "boolean"
-          },
-          "rooms": {
-            "items": {
-              "type": "integer"
-            },
-            "maxItems": 5,
-            "title": "Rooms",
-            "type": "array"
-          }
-        },
-        "title": "SearchIn",
-        "type": "object"
-      },
-      "SearchIn-Output": {
-        "description": "Фільтр орендаря (FR-SRC-2). Без фільтра каталогу немає (FR-SRC-1): місто — завжди.",
-        "properties": {
-          "amenities": {
-            "items": {
-              "$ref": "#/components/schemas/Amenity"
-            },
-            "maxItems": 20,
-            "title": "Amenities",
-            "type": "array"
-          },
-          "area_min": {
-            "anyOf": [
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
@@ -17490,7 +17345,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SearchIn-Input"
+                "$ref": "#/components/schemas/SearchIn"
               }
             }
           },
@@ -17521,6 +17376,106 @@
         "summary": "Search"
       }
     },
+    "/api/v1/search/alert": {
+      "get": {
+        "operationId": "search_alert_api_v1_search_alert_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchAlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Alert"
+      },
+      "put": {
+        "operationId": "set_search_alert_api_v1_search_alert_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchAlertIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchAlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Search Alert"
+      }
+    },
     "/api/v1/search/map": {
       "post": {
         "operationId": "search_map_api_v1_search_map_post",
@@ -17546,7 +17501,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SearchIn-Input"
+                "$ref": "#/components/schemas/SearchIn"
               }
             }
           },
@@ -17642,225 +17597,6 @@
           }
         },
         "summary": "Search Options"
-      }
-    },
-    "/api/v1/search/saved": {
-      "get": {
-        "operationId": "saved_searches_api_v1_search_saved_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SavedSearchOut"
-                  },
-                  "title": "Response Saved Searches Api V1 Search Saved Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Saved Searches"
-      },
-      "post": {
-        "operationId": "save_search_api_v1_search_saved_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SavedSearchIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SavedSearchOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Save Search"
-      }
-    },
-    "/api/v1/search/saved/{filter_id}": {
-      "delete": {
-        "operationId": "delete_saved_search_api_v1_search_saved__filter_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "filter_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Filter Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Delete Saved Search"
-      }
-    },
-    "/api/v1/search/saved/{filter_id}/notify": {
-      "put": {
-        "operationId": "saved_search_notify_api_v1_search_saved__filter_id__notify_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "filter_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Filter Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NotifyIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SavedSearchOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Saved Search Notify"
       }
     },
     "/api/v1/streets": {

@@ -25,6 +25,7 @@ type IconName =
   | "close"
   | "calendar"
   | "clock"
+  | "history"
   | "star"
   | "photo"
   | "pen"
@@ -67,7 +68,7 @@ const PATHS: Record<IconName, string> = {
   check: "m5 12.5 4.5 4.5L19 7.5",
   heart: "M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z",
   pin: "M12 21s-7-5.7-7-11a7 7 0 0 1 14 0c0 5.3-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
-  filter: "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4",
+  filter: "M3.5 5h17l-6.7 7.8V18l-3.6 2v-7.2z",
   doc: "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h6",
   plus: "M12 5v14M5 12h14",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
@@ -84,6 +85,7 @@ const PATHS: Record<IconName, string> = {
   close: "M6 6l12 12M18 6 6 18",
   calendar: "M4 6h16v14H4zM4 10.5h16M8 3v4M16 3v4",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2",
+  history: "M4 12a8.5 8.5 0 1 0 2.6-6.1L4 8.4M4 4v4.4h4.4M12.5 7.8v4.7l3.2 1.9",
   star: "m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
   photo: "M4 6h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 16l5-5 4 4 3-3 6 6M15.5 9.5v.01",
   pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",

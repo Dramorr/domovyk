@@ -11,9 +11,9 @@ import { Explore, type ExploreNav } from "./screens/Explore";
 import { PastLeases, TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
 import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
-import { FavoritesScreen, ListingView, SavedSearches } from "./screens/Search";
+import { FavoritesScreen, ListingView } from "./screens/Search";
 import { Settings } from "./screens/Settings";
-import { ApplicationScreen, MyApplications } from "./screens/Applications";
+import { ApplicationScreen, MyApplications, PastApplications } from "./screens/Applications";
 import { MetersScreen } from "./screens/Meters";
 import { NotificationsScreen } from "./screens/Notifications";
 import { Profile } from "./screens/Profile";
@@ -34,7 +34,6 @@ type State =
 type Route =
   | { name: "home" }
   | { name: "search" }
-  | { name: "saved" }
   | { name: "past-leases" }
   | { name: "profile" }
   | { name: "settings" }
@@ -59,6 +58,7 @@ type Route =
   | { name: "favorites" }
   | { name: "map"; item: ListingSummary }
   | { name: "applications" }
+  | { name: "past-applications" }
   | { name: "application"; id: string }
   | { name: "app-chat"; id: string };
 
@@ -69,7 +69,7 @@ function routeFromStart(param: string | null, isStaff: boolean): Route[] {
   if (!param) return [];
   if (param === "mod" && isStaff) return [{ name: "moderation" }];
   if (param.startsWith("inv_")) return [{ name: "home" }, { name: "invite", token: param.slice(4) }];
-  if (param === "searches") return [{ name: "search" }, { name: "saved" }];
+  if (param === "searches") return [{ name: "search" }];
   const app = param.startsWith("app_") ? param.slice(4) : "";
   if (UUID_RE.test(app)) return [{ name: "home" }, { name: "application", id: app }];
   const listing = param.startsWith("lst_") ? param.slice(4) : "";
@@ -323,10 +323,8 @@ export function App() {
   const exploreNav: ExploreNav = {
     onListing: (id) => push({ name: "listing-view", id }),
     onMap: (item) => push({ name: "map", item }),
-    onApplication: (id) => push({ name: "application", id }),
     onApplications: () => push({ name: "applications" }),
     onFavorites: () => push({ name: "favorites" }),
-    onSaved: () => push({ name: "saved" }),
     onPast: () => push({ name: "past-leases" }),
   };
 
@@ -361,9 +359,6 @@ export function App() {
     case "map":
       screen = <Explore key={route.item.id} webApp={webApp} nav={{ ...exploreNav, onPast: undefined }} focus={route.item} onBack={back} />;
       break;
-    case "saved":
-      screen = <SavedSearches onBack={back} onPick={back} />;
-      break;
     case "past-leases":
       screen = <PastLeases webApp={webApp} onBack={back} onOpen={(id) => push({ name: "lease", id })} />;
       break;
@@ -381,7 +376,10 @@ export function App() {
       );
       break;
     case "applications":
-      screen = <MyApplications onBack={back} onOpen={(id) => push({ name: "application", id })} />;
+      screen = <MyApplications onBack={back} onOpen={(id) => push({ name: "application", id })} onHistory={() => push({ name: "past-applications" })} />;
+      break;
+    case "past-applications":
+      screen = <PastApplications onBack={back} onOpen={(id) => push({ name: "application", id })} />;
       break;
     case "application":
       screen = (

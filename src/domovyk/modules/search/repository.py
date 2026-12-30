@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
@@ -45,13 +45,10 @@ class SearchRepository(Protocol):
         ...
 
     async def filters(self, user_id: uuid.UUID) -> list[FilterRecord]: ...
-    async def filter(self, filter_id: uuid.UUID) -> FilterRecord | None: ...
-    async def count_filters(self, user_id: uuid.UUID) -> int: ...
     async def add_filter(
-        self, user_id: uuid.UUID, name: str, city_code: str, criteria: dict[str, Any], notify: bool
-    ) -> uuid.UUID: ...
-    async def update_filter(self, filter_id: uuid.UUID, **values: Any) -> None: ...
-    async def delete_filter(self, filter_id: uuid.UUID) -> None: ...
+        self, user_id: uuid.UUID, name: str, city_code: str, criteria: dict[str, Any]
+    ) -> None: ...
+    async def clear_filters(self, user_id: uuid.UUID) -> None: ...
     async def notify_filters(self, city_code: str) -> list[FilterRecord]:
         """Фільтри міста з увімкненими сповіщеннями (FR-SRC-3)."""
         ...
@@ -92,35 +89,18 @@ class SqlSearchRepository:
         )
         return [_filter(r) for r in rows]
 
-    async def filter(self, filter_id: uuid.UUID) -> FilterRecord | None:
-        row = await self._s.get(SearchFilterRow, filter_id, populate_existing=True)
-        return _filter(row) if row else None
-
-    async def count_filters(self, user_id: uuid.UUID) -> int:
-        count = await self._s.scalar(
-            select(func.count())
-            .select_from(SearchFilterRow)
-            .where(SearchFilterRow.user_id == user_id)
-        )
-        return int(count or 0)
-
     async def add_filter(
-        self, user_id: uuid.UUID, name: str, city_code: str, criteria: dict[str, Any], notify: bool
-    ) -> uuid.UUID:
-        row = SearchFilterRow(
-            user_id=user_id, name=name, city_code=city_code, criteria=criteria, notify=notify
+        self, user_id: uuid.UUID, name: str, city_code: str, criteria: dict[str, Any]
+    ) -> None:
+        self._s.add(
+            SearchFilterRow(
+                user_id=user_id, name=name, city_code=city_code, criteria=criteria, notify=True
+            )
         )
-        self._s.add(row)
         await self._s.flush()
-        return row.id
 
-    async def update_filter(self, filter_id: uuid.UUID, **values: Any) -> None:
-        await self._s.execute(
-            update(SearchFilterRow).where(SearchFilterRow.id == filter_id).values(**values)
-        )
-
-    async def delete_filter(self, filter_id: uuid.UUID) -> None:
-        await self._s.execute(delete(SearchFilterRow).where(SearchFilterRow.id == filter_id))
+    async def clear_filters(self, user_id: uuid.UUID) -> None:
+        await self._s.execute(delete(SearchFilterRow).where(SearchFilterRow.user_id == user_id))
 
     async def notify_filters(self, city_code: str) -> list[FilterRecord]:
         rows = await self._s.scalars(

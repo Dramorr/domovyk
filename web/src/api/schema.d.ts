@@ -2187,6 +2187,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search/alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Alert */
+        get: operations["search_alert_api_v1_search_alert_get"];
+        /** Set Search Alert */
+        put: operations["set_search_alert_api_v1_search_alert_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search/map": {
         parameters: {
             query?: never;
@@ -2214,58 +2232,6 @@ export interface paths {
         /** Search Options */
         get: operations["search_options_api_v1_search_options_get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/search/saved": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Saved Searches */
-        get: operations["saved_searches_api_v1_search_saved_get"];
-        put?: never;
-        /** Save Search */
-        post: operations["save_search_api_v1_search_saved_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/search/saved/{filter_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Saved Search */
-        delete: operations["delete_saved_search_api_v1_search_saved__filter_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/search/saved/{filter_id}/notify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Saved Search Notify */
-        put: operations["saved_search_notify_api_v1_search_saved__filter_id__notify_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3894,11 +3860,6 @@ export interface components {
             /** Display Name */
             display_name: string;
         };
-        /** NotifyIn */
-        NotifyIn: {
-            /** Notify */
-            notify: boolean;
-        };
         /**
          * NowCode
          * @description Що показати в картці «Зараз». Текст — у локалізації інтерфейсу.
@@ -4685,93 +4646,33 @@ export interface components {
             reason?: string | null;
         };
         /**
-         * SavedSearchIn
-         * @description Зберегти пошук (FR-SRC-3). Назву складає інтерфейс із фільтра, людина може змінити.
+         * SearchAlertIn
+         * @description Перемикач і поточний фільтр. `name` — фільтр словами, для тексту сповіщення.
          */
-        SavedSearchIn: {
-            criteria: components["schemas"]["SearchIn-Input"];
+        SearchAlertIn: {
+            criteria: components["schemas"]["SearchIn"];
             /** Name */
             name: string;
-            /**
-             * Notify
-             * @default true
-             */
-            notify: boolean;
+            /** On */
+            on: boolean;
         };
-        /** SavedSearchOut */
-        SavedSearchOut: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            criteria: components["schemas"]["SearchIn-Output"];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Notify */
-            notify: boolean;
+        /**
+         * SearchAlertOut
+         * @description Чи ввімкнено «Сповіщати про нові» (FR-SRC-3).
+         */
+        SearchAlertOut: {
+            /** On */
+            on: boolean;
         };
         /**
          * SearchIn
          * @description Фільтр орендаря (FR-SRC-2). Без фільтра каталогу немає (FR-SRC-1): місто — завжди.
          */
-        "SearchIn-Input": {
+        SearchIn: {
             /** Amenities */
             amenities?: components["schemas"]["Amenity"][];
             /** Area Min */
             area_min?: number | string | null;
-            /**
-             * Children
-             * @default false
-             */
-            children: boolean;
-            /** City Code */
-            city_code?: string | null;
-            /**
-             * Completeness Min
-             * @default 0
-             */
-            completeness_min: number;
-            /** District Ids */
-            district_ids?: number[];
-            /** Kinds */
-            kinds?: components["schemas"]["PropertyKind"][];
-            /**
-             * Offset
-             * @default 0
-             */
-            offset: number;
-            /**
-             * Pets
-             * @default false
-             */
-            pets: boolean;
-            /** Price Max */
-            price_max?: number | null;
-            /** Price Min */
-            price_min?: number | null;
-            /**
-             * Registration
-             * @default false
-             */
-            registration: boolean;
-            /** Rooms */
-            rooms?: number[];
-        };
-        /**
-         * SearchIn
-         * @description Фільтр орендаря (FR-SRC-2). Без фільтра каталогу немає (FR-SRC-1): місто — завжди.
-         */
-        "SearchIn-Output": {
-            /** Amenities */
-            amenities?: components["schemas"]["Amenity"][];
-            /** Area Min */
-            area_min?: string | null;
             /**
              * Children
              * @default false
@@ -10486,7 +10387,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SearchIn-Input"];
+                "application/json": components["schemas"]["SearchIn"];
             };
         };
         responses: {
@@ -10497,6 +10398,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_alert_api_v1_search_alert_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchAlertOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_search_alert_api_v1_search_alert_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchAlertIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchAlertOut"];
                 };
             };
             /** @description Validation Error */
@@ -10521,7 +10488,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SearchIn-Input"];
+                "application/json": components["schemas"]["SearchIn"];
             };
         };
         responses: {
@@ -10565,140 +10532,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchOptions"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    saved_searches_api_v1_search_saved_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SavedSearchOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    save_search_api_v1_search_saved_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SavedSearchIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SavedSearchOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_saved_search_api_v1_search_saved__filter_id__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                filter_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    saved_search_notify_api_v1_search_saved__filter_id__notify_put: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                filter_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NotifyIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SavedSearchOut"];
                 };
             };
             /** @description Validation Error */

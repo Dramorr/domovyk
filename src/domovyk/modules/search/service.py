@@ -1,4 +1,4 @@
-"""Публічний інтерфейс модуля search: пошук, обране, збережені пошуки (FR-SRC-1..6, ADR 0019).
+"""Публічний інтерфейс модуля search: пошук, обране, сповіщення про нові (FR-SRC-1..6, ADR 0019).
 
 Без фільтра — усе житло міста, новіші спершу (FR-SRC-1). Оголошення й анкета беруться
 через сервіси listings і properties — чужі таблиці тут не читаємо. Адреса для орендаря —
@@ -17,7 +17,7 @@ from datetime import datetime
 from pydantic import ValidationError
 
 from domovyk.core.clock import Clock, to_kyiv
-from domovyk.core.errors import Conflict, InvalidInput, NotFound
+from domovyk.core.errors import InvalidInput, NotFound
 from domovyk.core.tx import Tx, TxManager
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.search import Amenity, Candidate, Criteria, clean_criteria, matches
@@ -32,8 +32,8 @@ from domovyk.modules.search.schemas import (
     ListingSummary,
     MapPin,
     OwnerPublic,
-    SavedSearchIn,
-    SavedSearchOut,
+    SearchAlertIn,
+    SearchAlertOut,
     SearchIn,
     SearchOptions,
     SearchPage,
@@ -44,8 +44,8 @@ __all__ = [
     "ListingCard",
     "ListingSummary",
     "MapPin",
-    "SavedSearchIn",
-    "SavedSearchOut",
+    "SearchAlertIn",
+    "SearchAlertOut",
     "SearchConfig",
     "SearchIn",
     "SearchOptions",
@@ -62,8 +62,7 @@ class SearchConfig:
     page_size: int = 20
     max_pins: int = 500  # позначок на карті; далі — лише новіші
     default_city: str = "lviv"
-    # FR-SRC-3: збережених пошуків на людину; миттєвих сповіщень на день, далі — дайджест.
-    max_saved: int = 10
+    # FR-SRC-3: миттєвих сповіщень на день, далі — дайджест.
     daily_match_limit: int = 10
     digest_hour: int = 19  # за Києвом
 
@@ -205,19 +204,24 @@ class SearchService:
                 out.append(await self._summary(listing, props[listing.property_id], favorites))
         return out
 
-    # ------------------------------------------------- збережені пошуки (FR-SRC-3)
+    # ------------------------------------------- «Сповіщати про нові» (FR-SRC-3, ADR 0051)
 
-    async def saved(self, telegram_uid: int) -> list[SavedSearchOut]:
+    async def alert(self, telegram_uid: int) -> SearchAlertOut:
         user = await self._users.require_active(telegram_uid)
         async with self._tx.begin() as tx:
             records = await self._repo(tx).filters(user.id)
-        return [_saved_out(r) for r in records]
+        return SearchAlertOut(on=any(r.notify for r in records))
 
-    async def save_search(
-        self, telegram_uid: int, data: SavedSearchIn, *, source: EventSource = EventSource.MINI_APP
-    ) -> SavedSearchOut:
-        """SRC-SAVE: фільтр перевіряємо так само, як пошук, і зберігаємо його JSON."""
+    async def set_alert(
+        self, telegram_uid: int, data: SearchAlertIn, *, source: EventSource = EventSource.MINI_APP
+    ) -> SearchAlertOut:
+        """Стежимо за одним фільтром — останнім; старі збережені пошуки він заміняє."""
         user = await self._users.require_active(telegram_uid)
+        if not data.on:
+            async with self._tx.begin() as tx:
+                await self._repo(tx).clear_filters(user.id)
+            return SearchAlertOut(on=False)
+        # Фільтр перевіряємо так само, як пошук, і зберігаємо його JSON.
         city = await self._city(data.criteria.city_code)
         names = {d.id: d.name for d in await self._properties.districts(city)}
         self._criteria(data.criteria, names)
@@ -227,37 +231,19 @@ class SearchService:
             raise InvalidInput("Порожня назва", field="name")
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
-            if await repo.count_filters(user.id) >= self._config.max_saved:
-                raise Conflict("Забагато збережених пошуків", field="saved", reason="limit")
-            filter_id = await repo.add_filter(
-                user.id, name, city, criteria.model_dump(mode="json"), data.notify
-            )
-            await self._analytics.record(tx, EventName.FILTER_SAVED, user_id=user.id, source=source)
-            record = await self._own_filter(repo, filter_id, user.id)
-        return _saved_out(record)
-
-    async def set_notify(
-        self, telegram_uid: int, filter_id: uuid.UUID, notify: bool
-    ) -> SavedSearchOut:
-        user = await self._users.require_active(telegram_uid)
-        async with self._tx.begin() as tx:
-            repo = self._repo(tx)
-            await self._own_filter(repo, filter_id, user.id)
-            await repo.update_filter(filter_id, notify=notify)
-            record = await self._own_filter(repo, filter_id, user.id)
-        return _saved_out(record)
-
-    async def delete_search(self, telegram_uid: int, filter_id: uuid.UUID) -> None:
-        user = await self._users.require_active(telegram_uid)
-        async with self._tx.begin() as tx:
-            repo = self._repo(tx)
-            await self._own_filter(repo, filter_id, user.id)
-            await repo.delete_filter(filter_id)
+            was_on = any(r.notify for r in await repo.filters(user.id))
+            await repo.clear_filters(user.id)
+            await repo.add_filter(user.id, name, city, criteria.model_dump(mode="json"))
+            if not was_on:
+                await self._analytics.record(
+                    tx, EventName.FILTER_SAVED, user_id=user.id, source=source
+                )
+        return SearchAlertOut(on=True)
 
     async def on_published(self, listing_id: uuid.UUID) -> int:
-        """Нове оголошення → сповіщення тим, чий збережений пошук під нього підходить.
+        """Нове оголошення → сповіщення тим, чий фільтр під нього підходить.
 
-        Одне оголошення — одне сповіщення людині, навіть якщо підійшло кілька її пошуків.
+        Одне оголошення — одне сповіщення людині, навіть якщо в неї ще кілька старих пошуків.
         Понад денний ліміт — один вечірній дайджест. Уночі — після тихих годин.
         """
         found = await self._listings.by_ids([listing_id])
@@ -360,15 +346,6 @@ class SearchService:
             raise InvalidInput("Невідомий район", field="district_ids")
         return criteria
 
-    @staticmethod
-    async def _own_filter(
-        repo: SearchRepository, filter_id: uuid.UUID, user_id: uuid.UUID
-    ) -> FilterRecord:
-        record = await repo.filter(filter_id)
-        if record is None or record.user_id != user_id:
-            raise NotFound("Пошук не знайдено")
-        return record
-
     async def _city(self, code: str | None) -> str:
         code = code or self._config.default_city
         active = {c.code for c in await self._properties.cities() if c.status == "active"}
@@ -432,16 +409,6 @@ class SearchService:
             published_at=listing.published_at,
             is_favorite=listing.id in favorites,
         )
-
-
-def _saved_out(r: FilterRecord) -> SavedSearchOut:
-    return SavedSearchOut(
-        id=r.id,
-        name=r.name,
-        criteria=SearchIn.model_validate(r.criteria),
-        notify=r.notify,
-        created_at=r.created_at,
-    )
 
 
 def _candidate(listing: ListingOut, prop: PropertyOut) -> Candidate:
