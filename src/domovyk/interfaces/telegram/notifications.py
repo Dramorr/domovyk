@@ -175,7 +175,7 @@ def make_renderer(base_url: str) -> Renderer:
                         uk.NOTIFY_NEW_MATCH_DIGEST,
                         [
                             Button(
-                                uk.BTN_MY_SEARCHES, web_app_url=mini_app_url(base_url, "searches")
+                                uk.BTN_OPEN_LISTING, web_app_url=mini_app_url(base_url, "searches")
                             )
                         ],
                     )

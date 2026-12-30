@@ -494,12 +494,13 @@ export function EmptyState({ pose, children }: { pose: Pose; children: ReactNode
 
 /** Коротке підтвердження з галочкою поверх екрана, без окремої сторінки «готово».
  *  Живе поза стеком екранів: можна показати й одразу повернутися назад. */
-type ToastMsg = { id: number; text: string };
+type ToastMsg = { id: number; text: string; failed: boolean };
 let toastListener: ((m: ToastMsg) => void) | null = null;
 let toastSeq = 0;
 
-export function toast(text: string): void {
-  toastListener?.({ id: ++toastSeq, text });
+/** `failed` — не вийшло: знак оклику замість галочки. */
+export function toast(text: string, failed = false): void {
+  toastListener?.({ id: ++toastSeq, text, failed });
 }
 
 export function Toaster() {
@@ -518,8 +519,8 @@ export function Toaster() {
   if (!msg) return null;
   return createPortal(
     <div key={msg.id} className="toast" role="status" aria-live="polite" onClick={() => setMsg(null)}>
-      <span className="toast-check">
-        <Icon name="check" size={20} />
+      <span className={`toast-check${msg.failed ? " failed" : ""}`}>
+        <Icon name={msg.failed ? "alert" : "check"} size={20} />
       </span>
       <span>{msg.text}</span>
     </div>,

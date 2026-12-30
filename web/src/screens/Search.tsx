@@ -1,4 +1,4 @@
-// Пошук для орендаря (M6, BOT_FLOWS §5, FR-SRC-1..6): фільтри, збережені пошуки, обране й саме
+// Пошук для орендаря (M6, BOT_FLOWS §5, FR-SRC-1..6): фільтри, сповіщення про нові, обране й саме
 // оголошення. Карта зі списком — Explore.tsx (ADR 0038).
 // Фільтр глобальний і зберігається на пристрої одразу (FR-SRC-1).
 // Адреса — вулиця й будинок; квартира, під'їзд і поверх — після схвалення заявки
@@ -6,7 +6,7 @@
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { api, ApiFailure, type Amenity, type Application, type ListingCard, type ListingSummary, type SavedSearch, type SearchIn, type SearchOptions } from "../api/client";
+import { api, type Amenity, type Application, type ListingCard, type ListingSummary, type SearchIn, type SearchOptions } from "../api/client";
 import { Cells, Option } from "../choice";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
@@ -85,7 +85,7 @@ function roomsLabel(r: number): string {
   return r === 4 ? "4+" : String(r);
 }
 
-/** Назва збереженого пошуку з фільтра: «1–2 кімн., до 20 000 ₴, Галицький». Людина може змінити. */
+/** Фільтр словами для тексту сповіщення: «1/2 кімн., до 20 000 ₴, Галицький». */
 function filterSummary(f: Filter, options: SearchOptions | null): string {
   const parts: string[] = [];
   const rooms = [...(f.rooms ?? [])].sort();
@@ -113,11 +113,39 @@ export function counts(f: Filter, floor: number) {
 
 // ------------------------------------------------------------- SRC-FILTER
 
-/** Фільтри шторкою над картою; сховали — застосовано. */
+// Сповіщення не збереглись (немає зв'язку) — надішлемо з наступним закриттям фільтрів.
+let alertUnsent = false;
+
+/** Фільтри шторкою над картою; сховали — застосовано, разом із «Сповіщати про нові». */
 export function FilterSheet({ onClose }: { onClose: () => void }) {
   const [options, setOptions] = useState<SearchOptions | null>(null);
   const [filter, setFilter] = useState<Filter>(loadFilter);
   const [error, setError] = useState<string | null>(null);
+  const [before] = useState(() => filterKey(filter));
+  const [wasOn, setWasOn] = useState<boolean | null>(null);
+  const [on, setOn] = useState(false);
+
+  useEffect(() => {
+    api
+      .searchAlert()
+      .then((x) => {
+        setWasOn(x.on);
+        setOn(x.on);
+      })
+      .catch((e: unknown) => setError(errorText(e)));
+  }, []);
+
+  // Увімкнені сповіщення стежать за поточним фільтром: змінили фільтр — змінилось і те, про що пишемо.
+  function done() {
+    if (wasOn !== null && (on !== wasOn || (on && (alertUnsent || filterKey(filter) !== before)))) {
+      alertUnsent = false;
+      api.setSearchAlert({ on, name: filterSummary(filter, options), criteria: { ...filter, offset: 0 } }).catch((e: unknown) => {
+        alertUnsent = true;
+        toast(errorText(e), true);
+      });
+    }
+    onClose();
+  }
 
   // Фільтр — глобальний: кожна зміна одразу лягає на пристрій (це локальний запис, без мережі).
   useEffect(() => saveFilter(filter), [filter]);
@@ -137,7 +165,7 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
   const high = options?.price_max != null ? Math.ceil(options.price_max / PRICE_STEP) * PRICE_STEP : null;
 
   return (
-    <Sheet label={t("src_filter_title")} onClose={onClose} className="filter-sheet">
+    <Sheet label={t("src_filter_title")} onClose={done} className="filter-sheet">
       {(close) => (
         <>
           <SheetHead title={t("src_filter_title")} onClose={close} />
@@ -198,16 +226,23 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
           <p className="hint small">{t("src_completeness_hint")}</p>
 
           {error && <p className="error">{error}</p>}
-          <div className="filter-done buttons">
-            {c.total > 0 && (
-              <button type="button" className="button secondary" onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
-                {t("src_reset")}
+          <div className="filter-done">
+            <label className="switch-row">
+              <span>{t("src_alert")}</span>
+              <input type="checkbox" checked={on} disabled={wasOn === null} onChange={(e) => setOn(e.target.checked)} />
+              <span className="switch" aria-hidden="true" />
+            </label>
+            <div className="buttons">
+              {c.total > 0 && (
+                <button type="button" className="button secondary" onClick={() => setFilter({ ...EMPTY, city_code: filter.city_code })}>
+                  {t("src_reset")}
+                </button>
+              )}
+              <button type="button" className="button" onClick={close}>
+                {t("src_go")}
+                {c.total > 0 && <span className="count">{c.total}</span>}
               </button>
-            )}
-            <button type="button" className="button" onClick={close}>
-              {t("src_go")}
-              {c.total > 0 && <span className="count">{c.total}</span>}
-            </button>
+            </div>
           </div>
         </>
       )}
@@ -252,120 +287,6 @@ function Checks<T extends string | number>({ name, options, picked, onToggle }: 
         </Option>
       ))}
     </div>
-  );
-}
-
-// ------------------------------------------------------------- SRC-SAVED, SRC-SAVE
-
-/** Мої пошуки; тап по пошуку ставить його фільтр (onPick — назад до житла). */
-export function SavedSearches({ onBack, onPick }: { onBack: () => void; onPick: () => void }) {
-  const [saved, setSaved] = useState<SavedSearch[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api
-      .savedSearches()
-      .then(setSaved)
-      .catch((e: unknown) => setError(errorText(e)));
-  }, []);
-
-  async function savedAction(action: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Screen onBack={onBack} title={t("src_saved_title")}>
-      {saved && saved.length === 0 ? <EmptyState pose="search">{t("src_saved_empty")}</EmptyState> : <p className="hint">{t("src_saved_intro")}</p>}
-      {(saved ?? []).map((x) => (
-        <section key={x.id} className="saved-search">
-          <SectionRow
-            icon="search"
-            label={x.name}
-            onClick={() => {
-              saveFilter({ ...EMPTY, ...x.criteria });
-              onPick();
-            }}
-          />
-          <div className="saved-actions">
-            <button
-              type="button"
-              className="link small"
-              aria-pressed={x.notify}
-              disabled={busy}
-              onClick={() =>
-                savedAction(async () => {
-                  const item = await api.setSearchNotify(x.id, !x.notify);
-                  setSaved((xs) => xs?.map((y) => (y.id === x.id ? item : y)) ?? null);
-                })
-              }
-            >
-              <Icon name="bell" size={16} />
-              {x.notify ? t("src_saved_notify_on") : t("src_saved_notify_off")}
-            </button>
-            <button
-              type="button"
-              className="link small quiet"
-              disabled={busy}
-              onClick={() =>
-                savedAction(async () => {
-                  await api.deleteSavedSearch(x.id);
-                  setSaved((xs) => xs?.filter((y) => y.id !== x.id) ?? null);
-                })
-              }
-            >
-              {t("src_saved_delete")}
-            </button>
-          </div>
-        </section>
-      ))}
-      {error && <p className="error">{error}</p>}
-    </Screen>
-  );
-}
-
-/** «Сповіщати про нові»: під списком, коли є фільтри. */
-export function SaveSearch({ filter, options, empty }: { filter: Filter; options: SearchOptions | null; empty: boolean }) {
-  const [name, setName] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const summary = filterSummary(filter, options);
-
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.saveSearch(name?.trim() || summary, { ...filter, offset: 0 });
-      setDone(true);
-    } catch (e) {
-      setError(e instanceof ApiFailure && e.reason === "limit" ? t("src_saved_limit") : errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (done) return <p className="hint small">{t("src_saved_done")}</p>;
-  return (
-    <section className="card">
-      <h2>{t("src_save_title")}</h2>
-      <p className="hint small">{t(empty ? "src_save_hint_empty" : "src_save_hint")}</p>
-      <Field label={t("src_save_name")}>
-        <input className="input" maxLength={60} value={name ?? summary} onChange={(e) => setName(e.target.value)} />
-      </Field>
-      {error && <p className="error">{error}</p>}
-      <button className="button" disabled={busy} onClick={save}>
-        {t("src_save")}
-      </button>
-    </section>
   );
 }
 

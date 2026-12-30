@@ -15,7 +15,7 @@ from domovyk.domain.listings import ListingStatus
 from domovyk.domain.properties import PropertyKind
 from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
-from domovyk.modules.search.schemas import SavedSearchIn, SearchIn
+from domovyk.modules.search.schemas import SearchAlertIn, SearchIn
 from tests.integration.test_leases_db import OWNER, TENANT, _setup
 from tests.unit.test_property_profile import FULL
 
@@ -120,14 +120,17 @@ async def test_search_and_favorites_db(services: Services, engine: AsyncEngine) 
     assert await s.search.favorites(TENANT) == []
 
 
-async def test_saved_search_db(services: Services, engine: AsyncEngine) -> None:
+async def test_search_alert_db(services: Services, engine: AsyncEngine) -> None:
     s = services
     data = await _setup(s, engine)
     pid = data.property_id
-    saved = await s.search.save_search(
-        TENANT, SavedSearchIn(name="2к до 20 000", criteria=SearchIn(rooms=[2], price_max=20000))
-    )
-    assert saved.criteria.rooms == [2] and saved.criteria.city_code == "lviv"
+    three = SearchAlertIn(on=True, name="3к", criteria=SearchIn(rooms=[3]))
+    two = SearchAlertIn(on=True, name="2к до 20 000", criteria=SearchIn(rooms=[2], price_max=20000))
+    await s.search.set_alert(TENANT, three)
+    await s.search.set_alert(TENANT, two)  # новий фільтр заміняє попередній
+    assert (await s.search.alert(TENANT)).on
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM search_filters")) == 1
     await s.properties.update_profile(OWNER, pid, FULL)
     await s.listings.save(OWNER, pid, TERMS)
     await s.listings.publish(OWNER, pid)
@@ -141,6 +144,5 @@ async def test_saved_search_db(services: Services, engine: AsyncEngine) -> None:
             )
         ).all()
     assert len(rows) == 1 and rows[0][0] == "2к до 20 000"
-    assert (await s.search.set_notify(TENANT, saved.id, False)).notify is False
-    await s.search.delete_search(TENANT, saved.id)
-    assert await s.search.saved(TENANT) == []
+    await s.search.set_alert(TENANT, two.model_copy(update={"on": False}))
+    assert not (await s.search.alert(TENANT)).on

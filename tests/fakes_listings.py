@@ -125,27 +125,16 @@ class FakeSearchRepository:
             key=lambda f: f.created_at,
         )
 
-    async def filter(self, filter_id: uuid.UUID) -> FilterRecord | None:
-        return self.db.filters.get(filter_id)
-
-    async def count_filters(self, user_id: uuid.UUID) -> int:
-        return len(await self.filters(user_id))
-
     async def add_filter(
-        self, user_id: uuid.UUID, name: str, city_code: str, criteria: dict[str, Any], notify: bool
-    ) -> uuid.UUID:
+        self, user_id: uuid.UUID, name: str, city_code: str, criteria: dict[str, Any]
+    ) -> None:
         fid = uuid.uuid4()
         created = datetime.now(UTC) + timedelta(microseconds=len(self.db.filters))
-        self.db.filters[fid] = FilterRecord(
-            fid, user_id, name, city_code, criteria, notify, created
-        )
-        return fid
+        self.db.filters[fid] = FilterRecord(fid, user_id, name, city_code, criteria, True, created)
 
-    async def update_filter(self, filter_id: uuid.UUID, **values: Any) -> None:
-        self.db.filters[filter_id] = dataclasses.replace(self.db.filters[filter_id], **values)
-
-    async def delete_filter(self, filter_id: uuid.UUID) -> None:
-        self.db.filters.pop(filter_id, None)
+    async def clear_filters(self, user_id: uuid.UUID) -> None:
+        for f in await self.filters(user_id):
+            del self.db.filters[f.id]
 
     async def notify_filters(self, city_code: str) -> list[FilterRecord]:
         return [f for f in self.db.filters.values() if f.city_code == city_code and f.notify]
