@@ -9,7 +9,14 @@ from domovyk.config import Settings
 from domovyk.core.clock import FixedClock
 from domovyk.interfaces.api.app import create_app
 from tests.conftest import make_init_data
-from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, FakeDb, make_fake_services
+from tests.fakes import (
+    ADMIN_TG,
+    PRIVACY_V,
+    TERMS_V,
+    FakeDb,
+    make_fake_services,
+    session_headers,
+)
 
 
 @pytest.fixture
@@ -24,15 +31,16 @@ def client(settings: Settings, clock: FixedClock, db: FakeDb) -> httpx.AsyncClie
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api.test")
 
 
-def _auth(now: datetime, user_id: int = 42, first_name: str = "Соломія") -> dict[str, str]:
-    data = make_init_data(now - timedelta(seconds=30), user_id=user_id, first_name=first_name)
-    return {"Authorization": f"tma {data}"}
+def _tma(now: datetime, user_id: int = 42) -> dict[str, str]:
+    """Доказ Telegram — лише для реєстрації й нового пароля."""
+    return {"Authorization": f"tma {make_init_data(now - timedelta(seconds=30), user_id=user_id)}"}
 
 
-async def _register(client: httpx.AsyncClient, now: datetime, **kw: object) -> httpx.Response:
-    body = {"display_name": "Соломія", "terms_version": TERMS_V, "privacy_version": PRIVACY_V}
-    body.update(kw)  # type: ignore[arg-type]
-    return await client.post("/api/v1/register", json=body, headers=_auth(now))
+async def _join(db: FakeDb, tg: int = 42, name: str = "Соломія") -> dict[str, str]:
+    """Готовий акаунт з відкритою сесією."""
+    services, _ = make_fake_services(db)
+    await services.users.register(tg, name, terms_version=TERMS_V, privacy_version=PRIVACY_V)
+    return session_headers(db, tg)
 
 
 async def test_health(client: httpx.AsyncClient) -> None:
@@ -41,98 +49,124 @@ async def test_health(client: httpx.AsyncClient) -> None:
     assert r.json()["status"] == "ok"
 
 
-async def test_me_requires_init_data(client: httpx.AsyncClient) -> None:
-    assert (await client.get("/api/v1/me")).status_code == 401
+REG = {
+    "last_name": "Коваль",
+    "first_name": "Соломія",
+    "birth_date": "1995-06-01",
+    "password": "тихий двір 7",
+    "mode": "tenant",
+    "city_code": "lviv",
+    "terms_version": TERMS_V,
+    "privacy_version": PRIVACY_V,
+}
+PHONE = "+380670000001"
 
 
-async def test_me_rejects_bad_signature(client: httpx.AsyncClient, now: datetime) -> None:
+async def test_telegram_alone_does_not_let_in(
+    client: httpx.AsyncClient, now: datetime, db: FakeDb
+) -> None:
+    """ADR 0054: у застосунок пускає сесія Домовика, а не підпис Telegram."""
+    await _join(db)
+    for headers in ({}, _tma(now), {"Authorization": "Bearer nope"}):
+        assert (await client.get("/api/v1/me", headers=headers)).status_code == 401
+    assert (await client.get("/api/v1/leases", headers=_tma(now))).status_code == 401
+    r = await client.get("/api/v1/me", headers=session_headers(db))
+    assert r.status_code == 200 and r.json()["user"]["display_name"] == "Соломія"
+
+
+async def test_auth_state_rejects_bad_signature(client: httpx.AsyncClient, now: datetime) -> None:
     data = make_init_data(now, bot_token="999:other")
-    r = await client.get("/api/v1/me", headers={"Authorization": f"tma {data}"})
-    assert r.status_code == 401
-    assert r.json()["detail"] == "bad_signature"
+    r = await client.get("/api/v1/auth/state", headers={"Authorization": f"tma {data}"})
+    assert (r.status_code, r.json()["detail"]) == (401, "bad_signature")
 
 
-async def test_me_before_registration(client: httpx.AsyncClient, now: datetime) -> None:
-    r = await client.get("/api/v1/me", headers=_auth(now))
-    assert r.status_code == 200
-    body = r.json()
-    assert body["user"] is None
-    assert body["telegram"]["first_name"] == "Соломія"
-    assert body["consent"]["terms_version"] == TERMS_V
+async def test_register_login_logout(client: httpx.AsyncClient, now: datetime, db: FakeDb) -> None:
+    r = await client.get("/api/v1/auth/state", headers=_tma(now))
+    assert r.json()["account"] == "none" and r.json()["consent"]["terms_version"] == TERMS_V
+    assert (await client.get("/api/v1/cities")).status_code == 200  # місто обирають до входу
+    r = await client.post("/api/v1/auth/register", json=REG, headers=_tma(now))
+    assert (r.status_code, r.json()["error"]) == (403, "phone_required")
+
+    services, _ = make_fake_services(db)
+    await services.auth.share_phone(42, PHONE)
+    r = await client.post(
+        "/api/v1/auth/register", json={**REG, "password": "12345678"}, headers=_tma(now)
+    )
+    assert (r.status_code, r.json()) == (
+        422,
+        {"error": "weak_password", "field": "password", "reason": "common"},
+    )
+    r = await client.post("/api/v1/auth/register", json=REG, headers=_tma(now))
+    assert r.status_code == 201, r.text
+    first = {"Authorization": f"Bearer {r.json()['token']}"}
+    me = (await client.get("/api/v1/me", headers=first)).json()["user"]
+    assert me["has_phone"] and me["has_name"] and me["mode"] == "tenant"
+    assert (await client.get("/api/v1/me/personal", headers=first)).json()["city_code"] == "lviv"
+
+    # Вхід без жодного Telegram: номер і пароль, номер можна писати як звик.
+    r = await client.post(
+        "/api/v1/auth/login", json={"phone": "067 000 00 01", "password": REG["password"]}
+    )
+    second = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert r.status_code == 200 and (await client.get("/api/v1/me", headers=second)).is_success
+    assert (await client.post("/api/v1/auth/logout", headers=second)).status_code == 204
+    assert (await client.get("/api/v1/me", headers=second)).status_code == 401
+    assert (await client.get("/api/v1/me", headers=first)).is_success
 
 
-async def test_register_then_me(client: httpx.AsyncClient, now: datetime) -> None:
-    r = await _register(client, now)
-    assert r.status_code == 201
-    assert r.json()["display_name"] == "Соломія"
-    me = (await client.get("/api/v1/me", headers=_auth(now))).json()
-    assert me["user"]["role"] == "user"
-    assert me["user"]["has_phone"] is False
+async def test_login_attempts_are_limited(client: httpx.AsyncClient) -> None:
+    body = {"phone": PHONE, "password": "не той пароль"}
+    for _ in range(5):
+        r = await client.post("/api/v1/auth/login", json=body)
+        assert (r.status_code, r.json()["error"]) == (403, "bad_credentials")
+    r = await client.post("/api/v1/auth/login", json=body)
+    assert (r.status_code, r.json()["error"]) == (429, "too_many_attempts")
 
 
-async def test_register_errors(client: httpx.AsyncClient, now: datetime) -> None:
-    r = await _register(client, now, terms_version="old")
-    assert (r.status_code, r.json()["error"]) == (409, "consent_outdated")
-    r = await _register(client, now, display_name="1")
-    assert (r.status_code, r.json()) == (422, {"error": "invalid_input", "field": "display_name"})
-    await _register(client, now)
-    r = await _register(client, now)
-    assert (r.status_code, r.json()["error"]) == (409, "already_registered")
-
-
-async def test_profile_endpoints(client: httpx.AsyncClient, now: datetime) -> None:
-    r = await client.get("/api/v1/me/tenant-profile", headers=_auth(now))
-    assert (r.status_code, r.json()["error"]) == (403, "not_registered")
-    await _register(client, now)
+async def test_profile_endpoints(client: httpx.AsyncClient, db: FakeDb) -> None:
+    h = await _join(db)
     r = await client.put(
         "/api/v1/me/tenant-profile",
         json={"about": "Студентка", "household_size": 1, "has_pets": True, "pets_details": "кіт"},
-        headers=_auth(now),
+        headers=h,
     )
     assert r.status_code == 200
-    assert (await client.get("/api/v1/me/tenant-profile", headers=_auth(now))).json()[
-        "pets_details"
-    ] == "кіт"
-    r = await client.put(
-        "/api/v1/me/tenant-profile", json={"household_size": 50}, headers=_auth(now)
-    )
+    r = await client.get("/api/v1/me/tenant-profile", headers=h)
+    assert r.json()["pets_details"] == "кіт"
+    r = await client.put("/api/v1/me/tenant-profile", json={"household_size": 50}, headers=h)
     assert r.status_code == 422
-    r = await client.patch("/api/v1/me", json={"display_name": "Соля"}, headers=_auth(now))
+    r = await client.patch("/api/v1/me", json={"display_name": "Соля"}, headers=h)
     assert r.json()["display_name"] == "Соля"
 
 
-async def test_feedback_endpoint(client: httpx.AsyncClient, now: datetime) -> None:
-    await _register(client, now)
-    admin = _auth(now, user_id=ADMIN_TG, first_name="Олег")
-    r = await client.post("/api/v1/feedback", json={"text": "Привіт"}, headers=_auth(now))
+async def test_feedback_endpoint(client: httpx.AsyncClient, db: FakeDb) -> None:
+    h = await _join(db)
+    r = await client.post("/api/v1/feedback", json={"text": "Привіт"}, headers=h)
     assert r.status_code == 503  # адміна ще немає — не вдаємо, що передали
-    body = {"display_name": "Олег", "terms_version": TERMS_V, "privacy_version": PRIVACY_V}
-    assert (await client.post("/api/v1/register", json=body, headers=admin)).status_code == 201
-    await client.get("/api/v1/me", headers=admin)
-    r = await client.post("/api/v1/feedback", json={"text": "Привіт"}, headers=_auth(now))
+    await _join(db, ADMIN_TG, "Модератор")
+    r = await client.post("/api/v1/feedback", json={"text": "Привіт"}, headers=h)
     assert r.status_code == 204
-    r = await client.post("/api/v1/feedback", json={"text": " "}, headers=_auth(now))
+    r = await client.post("/api/v1/feedback", json={"text": " "}, headers=h)
     assert (r.status_code, r.json()["field"]) == (422, "text")
 
 
-async def test_delete_account(client: httpx.AsyncClient, now: datetime) -> None:
-    await _register(client, now)
-    assert (await client.delete("/api/v1/me", headers=_auth(now))).status_code == 204
-    me = (await client.get("/api/v1/me", headers=_auth(now))).json()
-    assert me["user"] is None
+async def test_delete_account(client: httpx.AsyncClient, now: datetime, db: FakeDb) -> None:
+    h = await _join(db)
+    assert (await client.delete("/api/v1/me", headers=h)).status_code == 204
+    assert (await client.get("/api/v1/me", headers=h)).status_code == 401
+    state = (await client.get("/api/v1/auth/state", headers=_tma(now))).json()
+    assert state["account"] == "none"
 
 
 async def test_banned_user_gets_403(client: httpx.AsyncClient, now: datetime, db: FakeDb) -> None:
-    await _register(client, now)
-    headers = _auth(now, user_id=ADMIN_TG, first_name="Олег")
-    body = {"display_name": "Олег", "terms_version": TERMS_V, "privacy_version": PRIVACY_V}
-    await client.post("/api/v1/register", json=body, headers=headers)
+    h = await _join(db)
+    await _join(db, ADMIN_TG, "Модератор")
     services, _ = make_fake_services(db)
     await services.users.ban(ADMIN_TG, 42, "посередник")
 
-    me = (await client.get("/api/v1/me", headers=_auth(now))).json()
-    assert me["user"]["status"] == "banned"
-    r = await client.get("/api/v1/me/tenant-profile", headers=_auth(now))
+    assert (await client.get("/api/v1/me", headers=h)).json()["user"]["status"] == "banned"
+    assert (await client.get("/api/v1/auth/state", headers=_tma(now))).json()["banned"] is True
+    r = await client.get("/api/v1/me/tenant-profile", headers=h)
     assert (r.status_code, r.json()["error"]) == (403, "banned")
 
 
@@ -149,23 +183,27 @@ async def test_cors_allows_only_configured_origin(client: httpx.AsyncClient) -> 
     assert "access-control-allow-origin" not in bad.headers
 
 
-async def test_personal_data_and_avatar_api(client: httpx.AsyncClient, now: datetime) -> None:
+async def test_personal_data_and_avatar_api(client: httpx.AsyncClient, db: FakeDb) -> None:
     """ADR 0016: персональні дані (лише свої) і аватар, який бачать інші."""
     import io
 
     from PIL import Image
 
-    await _register(client, now)
-    h = _auth(now)
+    h = await _join(db)
     r = await client.put(
         "/api/v1/me/personal",
-        json={"legal_name": "Шевченко Соломія", "birth_date": "2012-01-01"},
+        json={"last_name": "Шевченко", "first_name": "Соломія", "birth_date": "2012-01-01"},
         headers=h,
     )
     assert (r.status_code, r.json()["error"]) == (422, "too_young")
     r = await client.put(
         "/api/v1/me/personal",
-        json={"legal_name": "Шевченко Соломія", "birth_date": "1995-06-01", "city_code": "lviv"},
+        json={
+            "last_name": "Шевченко",
+            "first_name": "Соломія",
+            "birth_date": "1995-06-01",
+            "city_code": "lviv",
+        },
         headers=h,
     )
     assert r.status_code == 200 and r.json()["city_code"] == "lviv"
@@ -178,9 +216,7 @@ async def test_personal_data_and_avatar_api(client: httpx.AsyncClient, now: date
     assert r.status_code == 200 and r.json()["avatar_version"]
     me_id = r.json()["id"]
 
-    other = _auth(now, user_id=77, first_name="Ірина")
-    body = {"display_name": "Ірина", "terms_version": TERMS_V, "privacy_version": PRIVACY_V}
-    await client.post("/api/v1/register", json=body, headers=other)
+    other = await _join(db, 77, "Ірина")
     r = await client.get(f"/api/v1/users/{me_id}/avatar", headers=other)
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
 

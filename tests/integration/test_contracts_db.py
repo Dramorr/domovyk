@@ -17,7 +17,7 @@ from domovyk.domain.leases import LeaseStatus
 from domovyk.domain.properties import PropertyKind
 from domovyk.modules.contracts.repository import SqlContractsRepository
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
-from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V
+from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, named
 from tests.integration.test_leases_db import OWNER, ROOMMATE, TENANT, _setup
 from tests.signing_fixtures import cades
 
@@ -30,20 +30,20 @@ async def test_contract_cycle_db(services: Services, engine: AsyncEngine) -> Non
     lease, invite = await s.leases.create_lease(OWNER, data)
     await s.leases.accept_invite(TENANT, invite.token)
     await s.leases.accept_terms(TENANT, lease.id)
-    await s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Григорович")
-    await s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій")
-    await s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій Іванович")  # upsert
+    await s.users.update_personal(OWNER, named("Шевченко Тарас Григорович"))
+    await s.users.update_personal(TENANT, named("Петренко Андрій"))
+    await s.users.update_personal(TENANT, named("Петренко Андрій Іванович"))
     # ADR 0046: договір формується сам; виправили ПІБ — нова версія, попередня → void.
     state = await s.contracts.state(OWNER, lease.id)
     assert state.contract is not None and state.contract.version == 2
     # Обидва зберігають ПІБ водночас: без помилок, живий договір один і з останніми ПІБ.
     await asyncio.gather(
-        s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Петрович"),
-        s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій Ілліч"),
+        s.users.update_personal(OWNER, named("Шевченко Тарас Петрович")),
+        s.users.update_personal(TENANT, named("Петренко Андрій Ілліч")),
     )
     await asyncio.gather(
-        s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Григорович"),
-        s.contracts.set_legal_name(TENANT, lease.id, "Петренко Андрій Іванович"),
+        s.users.update_personal(OWNER, named("Шевченко Тарас Григорович")),
+        s.users.update_personal(TENANT, named("Петренко Андрій Іванович")),
     )
     state = await s.contracts.state(OWNER, lease.id)
     assert state.contract is not None
@@ -146,8 +146,8 @@ async def test_tax_limit_query_db(services: Services, engine: AsyncEngine) -> No
         )
         await s.leases.accept_invite(tenant, invite.token)
         await s.leases.accept_terms(tenant, lease.id)
-        await s.contracts.set_legal_name(OWNER, lease.id, "Шевченко Тарас Григорович")
-        await s.contracts.set_legal_name(tenant, lease.id, "Петренко Андрій Іванович")
+        await s.users.update_personal(OWNER, named("Шевченко Тарас Григорович"))
+        await s.users.update_personal(tenant, named("Петренко Андрій Іванович"))
         state = await s.contracts.state(OWNER, lease.id)
         assert state.contract is not None
         _, pdf = await s.contracts.document(OWNER, state.contract.id)

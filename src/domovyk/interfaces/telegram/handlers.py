@@ -24,6 +24,7 @@ from domovyk.core.errors import (
 from domovyk.domain.users import UserStatus
 from domovyk.interfaces.telegram.keyboards import open_app_keyboard, share_contact_keyboard
 from domovyk.interfaces.telegram.texts import uk
+from domovyk.modules.auth.service import AuthService
 from domovyk.modules.users.service import UsersService
 
 
@@ -68,7 +69,7 @@ def make_router(mini_app_url: str) -> Router:
         await message.answer(uk.PHONE_ASK, reply_markup=share_contact_keyboard())
 
     @router.message(F.contact)
-    async def contact(message: Message, users: UsersService) -> None:
+    async def contact(message: Message, auth: AuthService) -> None:
         """Контакт надходить від Telegram: з кнопки бота або з requestContact у Mini App."""
         if message.from_user is None or message.contact is None:
             return
@@ -76,14 +77,11 @@ def make_router(mini_app_url: str) -> Router:
             await message.answer(uk.PHONE_NOT_YOURS, reply_markup=share_contact_keyboard())
             return
         try:
-            await users.add_phone(message.from_user.id, message.contact.phone_number)
+            await auth.share_phone(message.from_user.id, message.contact.phone_number)
         except Banned:
             await message.answer(uk.ACCOUNT_BANNED, reply_markup=ReplyKeyboardRemove())
         except AccountInactive:
             await message.answer(uk.ACCOUNT_INACTIVE, reply_markup=ReplyKeyboardRemove())
-        except NotRegistered:
-            await message.answer(uk.PHONE_REGISTER_FIRST, reply_markup=ReplyKeyboardRemove())
-            await message.answer(uk.MENU_MAIN, reply_markup=open_app_keyboard(mini_app_url))
         except Conflict:
             await message.answer(uk.PHONE_TAKEN, reply_markup=ReplyKeyboardRemove())
         except InvalidInput:

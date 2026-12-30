@@ -92,6 +92,11 @@ async def showings_tick(ctx: dict[str, Any]) -> dict[str, int]:
     return await jobs.showings_tick(container.services)
 
 
+async def purge_auth(ctx: dict[str, Any]) -> int:
+    container: Container = ctx["container"]
+    return await jobs.purge_auth(container.services)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     setup_logging()
     # arq має власний обробник логів; без цього кожен рядок дублюється через root.
@@ -121,6 +126,7 @@ class WorkerSettings:
         locate_buildings,
         expire_applications,
         showings_tick,
+        purge_auth,
     ]
     # Години нижче — UTC. Без цього arq бере пояс системи, а на сервері TZ=Europe/Kyiv.
     timezone = UTC
@@ -128,6 +134,7 @@ class WorkerSettings:
         cron(heartbeat, minute={0, 15, 30, 45}, run_at_startup=True),
         cron(send_notifications, second={0, 15, 30, 45}),
         cron(purge_ownership_documents, hour={3}, minute={30}),
+        cron(purge_auth, hour={3}, minute={40}),
         cron(remove_chat_copies, minute={18, 48}),
         cron(remind_unsigned_contracts, minute={5, 35}),
         cron(finish_leases, hour={0, 6, 12, 18}, minute={10}),

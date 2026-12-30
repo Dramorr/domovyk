@@ -28,7 +28,7 @@ from domovyk.core.errors import (
     ProtectedRole,
 )
 from domovyk.core.tx import Tx, TxManager
-from domovyk.domain.names import clean_legal_name, default_display_name
+from domovyk.domain.names import clean_name_part, full_name
 from domovyk.domain.users import (
     AppMode,
     ConsentDocument,
@@ -38,6 +38,7 @@ from domovyk.domain.users import (
     age_on,
     can_use_app,
     check_birth_date,
+    clean_email,
     is_staff,
     new_role_for_moderator_change,
     normalize_display_name,
@@ -113,6 +114,8 @@ class UsersService:
         self._delete_guard: Callable[[uuid.UUID], Awaitable[bool]] | None = None
         self._banned_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
         self._unbanned_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
+        self._deleted_hook: Callable[[Tx, uuid.UUID], Awaitable[None]] | None = None
+        self._renamed_hook: Callable[[uuid.UUID, str], Awaitable[None]] | None = None
 
     def set_city_check(self, check: Callable[[str], Awaitable[bool]]) -> None:
         """Довідник міст веде модуль об'єктів: він і каже, чи є таке місто."""
@@ -130,6 +133,14 @@ class UsersService:
         """Модуль оголошень ховає оголошення забаненого й повертає після розбану (FR-CMP-4)."""
         self._banned_hook = banned
         self._unbanned_hook = unbanned
+
+    def set_deleted_hook(self, hook: Callable[[Tx, uuid.UUID], Awaitable[None]]) -> None:
+        """Модуль auth стирає пароль і сесії в тій самій транзакції (FR-USR-5)."""
+        self._deleted_hook = hook
+
+    def set_renamed_hook(self, hook: Callable[[uuid.UUID, str], Awaitable[None]]) -> None:
+        """Модуль договорів переробляє ще не підписаний договір з новим ПІБ (ADR 0054)."""
+        self._renamed_hook = hook
 
     # ------------------------------------------------------------------ читання
 
@@ -151,6 +162,20 @@ class UsersService:
             if user is None:
                 return None
             return await self._sync_bootstrap_admin(tx, user)
+
+    async def find_by_phone(self, phone: str) -> UserOut | None:
+        """Акаунт за підтвердженим номером (E.164) — для входу."""
+        async with self._tx.begin() as tx:
+            return await self._repo(tx).get_by_identity(IdentityProvider.PHONE, phone)
+
+    async def is_banned(self, telegram_uid: int, phone: str | None) -> bool:
+        """Ще без акаунта: чи є бан за Telegram або номером (FR-USR-2)."""
+        ids = BanIdentifiers(
+            telegram_uid=str(telegram_uid),
+            phone_hash=phone_hash(phone, self._config.hmac_secret) if phone else None,
+        )
+        async with self._tx.begin() as tx:
+            return await self._moderation.find_active_ban(tx, ids) is not None
 
     async def require_active(self, telegram_uid: int) -> UserOut:
         user = await self.find_by_telegram(telegram_uid)
@@ -231,72 +256,114 @@ class UsersService:
         telegram_uid: int,
         display_name: str | None = None,
         *,
-        legal_name: str | None = None,
+        last_name: str | None = None,
         first_name: str | None = None,
+        middle_name: str | None = None,
         terms_version: str,
         privacy_version: str,
         birth_date: date | None = None,
+        phone: str | None = None,
+        mode: AppMode | None = None,
+        city_code: str | None = None,
         source: EventSource = EventSource.MINI_APP,
     ) -> UserOut:
-        """ONB-1/ONB-2: згода з поточними версіями документів + ім'я (FR-USR-1, FR-USR-2).
+        """Новий акаунт: згода з поточними версіями документів, ім'я, номер (FR-USR-1, FR-USR-2).
 
-        Mini App просить і дату народження (ADR 0016): молодших 18 не реєструємо.
-        ПІБ вводять один раз (ADR 0037): відображуване ім'я беремо з нього, якщо не дали свого.
-        `first_name` — ім'я з Telegram, лише підказка, яке зі слів ПІБ — ім'я.
+        Відображуване ім'я — саме ім'я, без прізвища (ADR 0037). Пароль ставить модуль auth.
         """
         c = self._config
         if terms_version != c.terms_version or privacy_version != c.privacy_version:
             raise ConsentOutdated()
-        legal = clean_legal_name(legal_name, "legal_name") if legal_name else None
-        if display_name is None and legal is not None:
-            display_name = default_display_name(legal, first_name)
-        name = normalize_display_name(display_name or "")
-        if birth_date is not None:
-            check_birth_date(birth_date, self._clock.now().date(), c.min_age)
+        personal = await self._clean_personal(
+            PersonalIn(
+                last_name=last_name,
+                first_name=first_name,
+                middle_name=middle_name,
+                birth_date=birth_date,
+                city_code=city_code,
+            )
+        )
+        name = normalize_display_name(display_name or personal.first_name or "")
+        e164 = self.clean_phone(phone) if phone else None
+        ids = BanIdentifiers(
+            telegram_uid=str(telegram_uid),
+            phone_hash=phone_hash(e164, c.hmac_secret) if e164 else None,
+        )
 
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
-            ban = await self._moderation.find_active_ban(
-                tx, BanIdentifiers(telegram_uid=str(telegram_uid))
-            )
-            if ban is not None:
-                raise Banned()
-            if await repo.get_by_identity(IdentityProvider.TELEGRAM, str(telegram_uid)):
-                raise AlreadyRegistered()
+            ban = await self._moderation.find_active_ban(tx, ids)
+            if ban is not None and e164 is not None:
+                # Забанена людина під новим Telegram чи номером: акаунта не буде (FR-USR-2).
+                known = await self._moderation.find_active_ban(
+                    tx, BanIdentifiers(telegram_uid=str(telegram_uid))
+                )
+                if known is None:
+                    await self._moderation.ban(
+                        tx, ids, reason=REREGISTRATION_REASON, user_id=None, actor_id=None
+                    )
+            if ban is None:
+                return await self._create(
+                    tx, repo, telegram_uid, name, personal, e164, mode, source
+                )
+        raise Banned()
 
-            is_admin = telegram_uid in c.admin_telegram_ids
-            user_id = await repo.create(name, UserRole.ADMIN if is_admin else UserRole.USER)
-            if birth_date is not None or legal is not None:
-                await repo.set_personal(
-                    user_id, PersonalIn(legal_name=legal, birth_date=birth_date)
-                )
-            now = self._clock.now()
+    async def _create(
+        self,
+        tx: Tx,
+        repo: UsersRepository,
+        telegram_uid: int,
+        name: str,
+        personal: PersonalIn,
+        phone: str | None,
+        mode: AppMode | None,
+        source: EventSource,
+    ) -> UserOut:
+        c = self._config
+        now = self._clock.now()
+        if await repo.get_by_identity(IdentityProvider.TELEGRAM, str(telegram_uid)):
+            raise AlreadyRegistered()
+        if phone and await repo.get_by_identity(IdentityProvider.PHONE, phone):
+            raise Conflict("Номер уже прив'язано до іншого акаунта", field="phone")
+        is_admin = telegram_uid in c.admin_telegram_ids
+        user_id = await repo.create(name, UserRole.ADMIN if is_admin else UserRole.USER)
+        await repo.set_personal(user_id, personal)
+        await repo.add_identity(
+            user_id,
+            IdentityProvider.TELEGRAM,
+            str(telegram_uid),
+            is_contact=False,
+            verified_at=now,
+        )
+        if phone:
             await repo.add_identity(
-                user_id,
-                IdentityProvider.TELEGRAM,
-                str(telegram_uid),
-                is_contact=False,
-                verified_at=now,
+                user_id, IdentityProvider.PHONE, phone, is_contact=True, verified_at=now
             )
-            await repo.add_consent(user_id, ConsentDocument.TERMS, c.terms_version, now)
-            await repo.add_consent(user_id, ConsentDocument.PRIVACY, c.privacy_version, now)
-            if is_admin:
-                await self._moderation.audit(
-                    tx, None, AuditAction.ROLE_BOOTSTRAP, "user", str(user_id), {"role": "admin"}
-                )
-            await self._analytics.record(tx, EventName.REGISTERED, user_id=user_id, source=source)
-            return await self._must_get(repo, user_id)
+        if mode is not None:
+            await repo.set_mode(user_id, mode)
+        await repo.add_consent(user_id, ConsentDocument.TERMS, c.terms_version, now)
+        await repo.add_consent(user_id, ConsentDocument.PRIVACY, c.privacy_version, now)
+        if is_admin:
+            await self._moderation.audit(
+                tx, None, AuditAction.ROLE_BOOTSTRAP, "user", str(user_id), {"role": "admin"}
+            )
+        await self._analytics.record(tx, EventName.REGISTERED, user_id=user_id, source=source)
+        return await self._must_get(repo, user_id)
+
+    @staticmethod
+    def clean_phone(phone: str) -> str:
+        digits = normalize_phone(phone)
+        if not 8 <= len(digits) <= 15:
+            raise InvalidInput("Некоректний номер", field="phone")
+        return "+" + digits
 
     async def add_phone(self, telegram_uid: int, phone: str) -> UserOut:
         """ONB-3: номер із контакту Telegram, який людина надіслала сама (FR-USR-1, FR-USR-2).
 
         Номер для контактів зберігаємо, для банів — лише його HMAC-хеш.
         """
-        digits = normalize_phone(phone)
-        if not 8 <= len(digits) <= 15:
-            raise InvalidInput("Некоректний номер", field="phone")
-        e164 = "+" + digits
-        hashed = phone_hash(digits, self._config.hmac_secret)
+        e164 = self.clean_phone(phone)
+        hashed = phone_hash(e164, self._config.hmac_secret)
 
         banned_now = False
         async with self._tx.begin() as tx:
@@ -385,38 +452,56 @@ class UsersService:
 
     async def update_personal(self, telegram_uid: int, data: PersonalIn) -> PersonalOut:
         user = await self.require_active(telegram_uid)
-        raw_name = _clean(data.legal_name)
-        legal_name = clean_legal_name(raw_name, "legal_name") if raw_name else None
+        cleaned = await self._clean_personal(data)
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            before = await repo.get_personal(user.id)
+            if _full_name(before) and not _full_name(cleaned):
+                raise InvalidInput("Прізвище й ім'я обов'язкові", field="last_name")
+            await repo.set_personal(user.id, cleaned)
+            if (
+                cleaned.first_name
+                and user.display_name == before.first_name
+                and cleaned.first_name != before.first_name
+            ):
+                # Своє ім'я для інших людина не обирала — воно йде за ім'ям.
+                await repo.set_display_name(user.id, normalize_display_name(cleaned.first_name))
+        name = _full_name(cleaned)
+        if name and name != _full_name(before) and self._renamed_hook is not None:
+            await self._renamed_hook(user.id, name)
+        return await self.personal(telegram_uid)
+
+    async def _clean_personal(self, data: PersonalIn) -> PersonalIn:
+        last, first, middle = map(_clean, (data.last_name, data.first_name, data.middle_name))
+        if last or first or middle:
+            last = clean_name_part(last or "", "last_name")
+            first = clean_name_part(first or "", "first_name")
+            middle = clean_name_part(middle, "middle_name") if middle else None
         if data.birth_date is not None:
-            check_birth_date(data.birth_date, self._clock.now().date(), self._config.min_age)
+            today = self._clock.now().date()
+            check_birth_date(data.birth_date, today, self._config.min_age)
         city = _clean(data.city_code)
         if city is not None and self._city_check is not None and not await self._city_check(city):
             raise InvalidInput("Такого міста немає в довіднику", field="city_code")
-        cleaned = PersonalIn(legal_name=legal_name, birth_date=data.birth_date, city_code=city)
-        async with self._tx.begin() as tx:
-            repo = self._repo(tx)
-            before = (await repo.get_personal(user.id)).legal_name
-            await repo.set_personal(user.id, cleaned)
-            if (
-                legal_name
-                and before
-                and user.display_name in before.split()
-                and user.display_name not in legal_name.split()
-            ):
-                # Своє ім'я людина не обирала — воно йде за ПІБ.
-                await repo.set_display_name(user.id, default_display_name(legal_name))
-        return await self.personal(telegram_uid)
+        email = _clean(data.recovery_email)
+        return PersonalIn(
+            last_name=last,
+            first_name=first,
+            middle_name=middle,
+            birth_date=data.birth_date,
+            city_code=city,
+            recovery_email=clean_email(email) if email else None,
+        )
 
     async def legal_name(self, user_id: uuid.UUID) -> str | None:
         """ПІБ для договору (ADR 0037). Викликає лише модуль договорів: він вирішує, кому видно."""
         async with self._tx.begin() as tx:
-            return (await self._repo(tx).get_personal(user_id)).legal_name
+            return _full_name(await self._repo(tx).get_personal(user_id))
 
-    async def save_legal_name(self, tx: Tx, user_id: uuid.UUID, name: str) -> None:
-        """ПІБ, вказане в договорі, стає ПІБ у профілі: вдруге не питаємо."""
-        repo = self._repo(tx)
-        data = await repo.get_personal(user_id)
-        await repo.set_personal(user_id, data.model_copy(update={"legal_name": name}))
+    async def city_of(self, user_id: uuid.UUID) -> str | None:
+        """Місто людини: з нього починається пошук."""
+        async with self._tx.begin() as tx:
+            return (await self._repo(tx).get_personal(user_id)).city_code
 
     async def set_avatar(self, telegram_uid: int, data: bytes) -> UserOut:
         """Фото профілю: зменшене, без EXIF. Бачать усі зареєстровані користувачі."""
@@ -482,6 +567,8 @@ class UsersService:
             await repo.set_avatar(user.id, None, None)
             await repo.delete_tenant_profile(user.id)
             await repo.remove_identities(user.id)
+            if self._deleted_hook is not None:
+                await self._deleted_hook(tx, user.id)
             await repo.set_status(user.id, UserStatus.DELETED, deleted_at=self._clock.now())
             await self._moderation.audit(
                 tx, user.id, AuditAction.ACCOUNT_DELETE, "user", str(user.id)
@@ -597,3 +684,7 @@ def _clean(value: str | None) -> str | None:
         return None
     value = value.strip()
     return value or None
+
+
+def _full_name(data: PersonalIn) -> str | None:
+    return full_name(data.last_name, data.first_name, data.middle_name)

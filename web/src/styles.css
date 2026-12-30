@@ -1379,6 +1379,58 @@ p {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
+/* Пароль: око праворуч у полі, поверх нього. */
+.pw {
+  position: relative;
+}
+
+.pw .input {
+  padding-right: 54px;
+}
+
+.pw-eye {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Кроки реєстрації: пройдене й поточне — кольором бренду. */
+.reg-steps {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 18px;
+}
+
+.reg-steps span {
+  flex: 1;
+  height: 4px;
+  border-radius: 9px;
+  background: var(--line);
+}
+
+.reg-steps .on {
+  background: var(--brand);
+}
+
 .input[aria-invalid="true"] {
   border-color: var(--danger);
 }
@@ -2138,7 +2190,9 @@ ul.plain li {
 }
 
 .consent {
+  display: flex;
   align-items: flex-start;
+  gap: 10px;
   margin: 0 0 12px;
 }
 
@@ -2157,7 +2211,10 @@ ul.plain li {
 
 .consent input {
   flex: none;
+  width: 22px;
+  height: 22px;
   margin: 1px 0 0;
+  accent-color: var(--brand);
 }
 
 .consent p {
@@ -2288,6 +2345,7 @@ label.file-button {
   width: min(560px, 100%);
   max-height: 86dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--bg);
@@ -3400,6 +3458,14 @@ label.file-button {
   margin-top: 0;
 }
 
+.home-cta .button + .button {
+  margin-top: 8px;
+}
+
+.home-cta .button + .link {
+  width: 100%;
+}
+
 .screen:has(.home-cta) {
   padding-bottom: calc(100px + env(safe-area-inset-bottom));
 }
@@ -3481,6 +3547,13 @@ label.file-button {
 
 .menu-label {
   flex: 1;
+}
+
+/* Поки відкрита шторка, сторінка під нею стоїть (на пальцевих екранах: на ноуті зникла б смуга прокрутки). */
+@media (pointer: coarse) {
+  body:has(> .sheet-backdrop) {
+    overflow: hidden;
+  }
 }
 
 /* ---- Плавність: шторки, поява екранів, зміна кольору режиму ---- */

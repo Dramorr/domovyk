@@ -178,10 +178,26 @@ const SHEET_OUT_MS = 220;
 /** Скільки їде повзунок режиму (styles.css, .mode-seg). */
 const SEG_MS = 220;
 const SWIPE_CLOSE_PX = 90;
+/** Швидкий рух закриває й коротшим: стільки пікселів і така швидкість (px/мс). */
+const FLICK_MIN_PX = 24;
+const FLICK_SPEED = 0.3;
+/** Менше — це ще тап, а не рух. */
+const PULL_START_PX = 6;
+
+type Pull = { x: number; y: number; /** Де палець торкнувся: від нього рахуємо швидкість. */ from: number; at: number; dy: number; on: boolean };
+
+/** Чи нема куди гортати вгору від місця дотику до самої шторки. PDF має власні жести. */
+function atTop(from: HTMLElement, sheet: Element): boolean {
+  if (from.closest(".pdf-viewer")) return false;
+  for (let el: Element | null = from; el && el !== sheet.parentElement; el = el.parentElement) {
+    if (el.scrollTop > 0) return false;
+  }
+  return true;
+}
 
 /**
  * Нижня шторка: виїжджає й ховається плавно, закривається тапом по тлу,
- * хрестиком (`close` у children) або свайпом униз за верхню частину.
+ * хрестиком (`close` у children) або свайпом униз з будь-якого місця.
  */
 export function Sheet({
   label,
@@ -196,7 +212,8 @@ export function Sheet({
 }) {
   const [closing, setClosing] = useState(false);
   const [drag, setDrag] = useState(0);
-  const start = useRef<number | null>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+  const touch = useRef<Pull | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -205,27 +222,56 @@ export function Sheet({
     timer.current = window.setTimeout(onClose, SHEET_OUT_MS);
   }, [onClose]);
 
-  // Свайп униз — лише з верхньої частини (ручка й заголовок), щоб не заважати прокрутці вмісту.
+  // Свайп униз — з будь-якого місця шторки, якщо вміст уже на початку; інакше палець гортає вміст.
   function onTouchStart(e: React.TouchEvent) {
     const target = e.target as HTMLElement;
+    touch.current = null;
     // Дотики шторки, відкритої з цієї, теж спливають сюди (портал React).
-    if (!e.currentTarget.contains(target)) return;
-    if (!target.closest(".sheet-handle, .sheet-head") || target.closest("button:not(.menu-profile)")) return;
-    start.current = e.touches[0]?.clientY ?? null;
+    if (!e.currentTarget.contains(target) || e.touches.length > 1) return;
+    const grip = !!target.closest(".sheet-handle, .sheet-head");
+    if (!grip && !atTop(target, e.currentTarget)) return;
+    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, from: e.touches[0].clientY, at: e.timeStamp, dy: 0, on: false };
   }
-  function onTouchMove(e: React.TouchEvent) {
-    if (start.current === null) return;
-    setDrag(Math.max(0, (e.touches[0]?.clientY ?? start.current) - start.current));
-  }
-  function onTouchEnd() {
-    if (start.current === null) return;
-    start.current = null;
-    if (drag > SWIPE_CLOSE_PX) close();
+  function onTouchEnd(e: React.TouchEvent) {
+    const pull = touch.current;
+    touch.current = null;
+    if (!pull?.on) return;
+    const flick = pull.dy > FLICK_MIN_PX && (pull.y + pull.dy - pull.from) / Math.max(1, e.timeStamp - pull.at) > FLICK_SPEED;
+    if (e.type !== "touchcancel" && (pull.dy > SWIPE_CLOSE_PX || flick)) close();
     else setDrag(0);
   }
 
+  // React слухає touchmove пасивно, а нам треба зупинити прокрутку — і вмісту, і сторінки під шторкою.
+  useEffect(() => {
+    const node = backdrop.current;
+    if (!node) return;
+    function onMove(e: TouchEvent) {
+      if (e.target === node) return void (e.cancelable && e.preventDefault());
+      const pull = touch.current;
+      if (!pull) return;
+      if (e.touches.length > 1) {
+        touch.current = null;
+        return setDrag(0);
+      }
+      const dx = e.touches[0].clientX - pull.x;
+      const dy = e.touches[0].clientY - pull.y;
+      if (!pull.on) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < PULL_START_PX) return;
+        // Угору чи вбік — це прокрутка; `cancelable: false` — браузер її вже почав.
+        if (dy <= Math.abs(dx) || !e.cancelable) return void (touch.current = null);
+        pull.on = true;
+        pull.y += dy; // їдемо від пальця, без стрибка
+      }
+      if (e.cancelable) e.preventDefault();
+      pull.dy = Math.max(0, e.touches[0].clientY - pull.y);
+      setDrag(pull.dy);
+    }
+    node.addEventListener("touchmove", onMove, { passive: false });
+    return () => node.removeEventListener("touchmove", onMove);
+  }, []);
+
   return createPortal(
-    <div className={`sheet-backdrop${closing ? " closing" : ""}`} onClick={close}>
+    <div ref={backdrop} className={`sheet-backdrop${closing ? " closing" : ""}`} onClick={close}>
       <div
         className={`sheet${className ? ` ${className}` : ""}${drag ? " dragging" : ""}`}
         role="dialog"
@@ -234,8 +280,8 @@ export function Sheet({
         style={drag ? { transform: `translateY(${drag}px)` } : undefined}
         onClick={(e) => e.stopPropagation()}
         onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
       >
         <div className="sheet-handle" />
         {children(close)}

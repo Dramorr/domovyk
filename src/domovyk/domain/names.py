@@ -1,7 +1,7 @@
-"""ПІБ і відображуване ім'я. Чиста логіка без I/O (ADR 0037).
+"""Прізвище, ім'я, по батькові. Чиста логіка без I/O (ADR 0037, ADR 0054).
 
-ПІБ людина вводить один раз — воно для договору. Іншим показуємо відображуване ім'я:
-за замовчуванням лише ім'я з ПІБ, без прізвища.
+Людина вводить їх трьома полями один раз — вони для договору. По батькові необов'язкове.
+Іншим показуємо відображуване ім'я: за замовчуванням — лише ім'я.
 """
 
 from __future__ import annotations
@@ -10,53 +10,35 @@ import re
 
 from domovyk.core.errors import InvalidInput
 
-LEGAL_NAME_MIN = 5  # як CHECK у contract_parties.full_name
-LEGAL_NAME_MAX = 120
+# Три частини з пробілами мають влізти в contract_parties.full_name (5–120).
+NAME_PART_MIN = 2
+NAME_PART_MAX = 38
 
 _LETTERS = "A-Za-zА-Яа-яІіЇїЄєҐґ"
 _NAME_WORD = re.compile(rf"^[{_LETTERS}]+(?:[-'][{_LETTERS}]+)*$")
 _APOSTROPHES = str.maketrans({"’": "'", "ʼ": "'", "`": "'", "‘": "'"})
 
-_PATRONYMIC = re.compile(r"(?:ович|евич|євич|йович|івна|ївна)$")
-_SURNAME = re.compile(r"(?:енко|єнко|чук|юк|ський|ська|цький|цька|зький|зька)$")
 
-
-def clean_legal_name(raw: str, field: str = "full_name") -> str:
-    """ПІБ для договору: 2–4 слова з літер, апостроф і дефіс усередині слова."""
+def clean_name_part(raw: str, field: str) -> str:
+    """Одне поле: літери, апостроф і дефіс; без ініціалів — у договорі потрібне повне ім'я."""
     name = " ".join(raw.translate(_APOSTROPHES).split())
+    if not NAME_PART_MIN <= len(name) <= NAME_PART_MAX:
+        raise InvalidInput("Вкажи повністю", field=field)
     words = name.split(" ")
-    if not 2 <= len(words) <= 4 or not LEGAL_NAME_MIN <= len(name) <= LEGAL_NAME_MAX:
-        raise InvalidInput("Вкажи прізвище, ім'я та по батькові", field=field)
-    if any(len(w.replace("-", "").replace("'", "")) < 2 for w in words):
-        # Ініціали («К. Р.») у договорі не підходять: потрібне повне ім'я, як у документах.
-        raise InvalidInput("Вкажи повне ПІБ, без ініціалів", field=field)
     if not all(_NAME_WORD.fullmatch(w) for w in words):
-        raise InvalidInput("ПІБ — лише літери, апостроф і дефіс", field=field)
+        raise InvalidInput("Лише літери, апостроф і дефіс", field=field)
+    if any(len(w.replace("-", "").replace("'", "")) < 2 for w in words):
+        raise InvalidInput("Без ініціалів", field=field)
     return " ".join(w[:1].upper() + w[1:] for w in words)
+
+
+def full_name(last_name: str | None, first_name: str | None, middle_name: str | None) -> str | None:
+    """«Прізвище Ім'я По батькові» для договору; None — ще не вказано."""
+    if not last_name or not first_name:
+        return None
+    return " ".join(p for p in (last_name, first_name, middle_name) if p)
 
 
 def name_tokens(name: str) -> list[str]:
     cleaned = re.sub(r"[.,]", " ", name.translate(_APOSTROPHES)).casefold()
     return sorted(cleaned.split())
-
-
-def default_display_name(legal_name: str, first_name: str | None = None) -> str:
-    """Ім'я з ПІБ — те, що бачать інші. `first_name` — ім'я з Telegram, лише підказка.
-
-    Порядок слів у ПІБ буває різний: спершу шукаємо ім'я перед по батькові, далі — збіг з
-    Telegram, далі відкидаємо слово, схоже на прізвище. Інакше — «Прізвище Ім'я», як у паспорті.
-    """
-    words = legal_name.split()
-    if len(words) == 1:
-        return words[0]
-    for i, word in enumerate(words):
-        # Перше слово по батькові не буває: «Маркович Іван» — це прізвище.
-        if i > 0 and len(words) > 2 and _PATRONYMIC.search(word.casefold()):
-            return words[i - 1]
-    hint = name_tokens(first_name or "")
-    for word in words:
-        if word.casefold() in hint:
-            return word
-    if _SURNAME.search(words[1].casefold()) and not _SURNAME.search(words[0].casefold()):
-        return words[0]
-    return words[1]

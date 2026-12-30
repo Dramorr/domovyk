@@ -17,6 +17,7 @@ from domovyk.modules.listings.schemas import ListingIn
 from domovyk.modules.properties.repository import StoredPhoto
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from domovyk.modules.search.schemas import SearchIn
+from domovyk.modules.users.schemas import PersonalIn
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
 from tests.unit.test_property_profile import FULL
 
@@ -174,6 +175,18 @@ async def test_search_requires_known_city(env: tuple[Services, FakeDb]) -> None:
         await s.search.search(TENANT, SearchIn(city_code="kyiv"))
     with pytest.raises(InvalidInput):
         await s.search.search(TENANT, SearchIn(district_ids=[999]))
+
+
+async def test_search_starts_in_profile_city(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    await _listed(s, db, house="1", district="Галицький район", price=12000)
+    user = await s.users.require_active(TENANT)
+    db.users[user.id].personal = PersonalIn(city_code="kyiv")
+    # Місто профілю ще не працює — пошук у типовому.
+    assert (await s.search.search(TENANT, SearchIn())).total == 1
+    db.prop.cities["kyiv"] = db.prop.cities["kyiv"].model_copy(update={"status": "active"})
+    assert (await s.search.search(TENANT, SearchIn())).total == 0
+    assert (await s.search.search(TENANT, SearchIn(city_code="lviv"))).total == 1
 
 
 async def test_hidden_listing_is_not_found(env: tuple[Services, FakeDb]) -> None:

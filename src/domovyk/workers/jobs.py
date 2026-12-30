@@ -115,6 +115,14 @@ async def showings_tick(services: Services) -> dict[str, int]:
     return stats
 
 
+async def purge_auth(services: Services) -> int:
+    """Прострочені сесії, старі спроби входу й номери, з якими реєстрацію не закінчили."""
+    gone = await services.auth.purge()
+    if gone:
+        log.info("Вхід: прибрано застарілих записів — %d", gone)
+    return gone
+
+
 async def dev_background_loop(services: Services, notifier: Notifier, mini_app_url: str) -> None:
     """Для dev без окремого воркера: outbox кожні 15 с, прибирання кожні 6 год."""
     since_purge = PURGE_INTERVAL_SECONDS
@@ -125,6 +133,7 @@ async def dev_background_loop(services: Services, notifier: Notifier, mini_app_u
             await send_notifications(services, notifier, mini_app_url)
             if since_purge >= PURGE_INTERVAL_SECONDS:
                 await purge_ownership_documents(services)
+                await purge_auth(services)
                 await locate_buildings(services)
                 since_purge = 0
             if since_remind >= REMIND_INTERVAL_SECONDS:

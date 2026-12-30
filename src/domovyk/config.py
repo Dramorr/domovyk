@@ -50,7 +50,7 @@ class Settings(BaseSettings):
 
     # Версії й адреси документів, з якими погоджується користувач (FR-USR-1).
     terms_version: str = "2026-11-draft"
-    privacy_version: str = "2026-12-draft"
+    privacy_version: str = "2026-12-30-draft"
     terms_url: str = "https://dramorr.github.io/domovyk/legal/terms.html"
     privacy_url: str = "https://dramorr.github.io/domovyk/legal/privacy.html"
 
@@ -93,6 +93,15 @@ class Settings(BaseSettings):
     tenant_max_open_leases: int = Field(default=2, ge=1, le=20)
     # Мінімальний вік для оренди й здавання (ADR 0016): повна дієздатність — 18.
     user_min_age: int = Field(default=18, ge=14, le=21)
+    # Вхід (ADR 0054). Пароль: найменша довжина; сесія: скільки днів живе без відкриття застосунку.
+    password_min_length: int = Field(default=8, ge=8, le=64)
+    session_ttl_days: int = Field(default=90, ge=1, le=365)
+    # Невдалих спроб входу за вікно: на номер і на адресу мережі.
+    login_max_attempts: int = Field(default=5, ge=1, le=50)
+    login_ip_max_attempts: int = Field(default=50, ge=1, le=1000)
+    login_window_minutes: int = Field(default=15, ge=1, le=1440)
+    # Скільки годин підтверджений номер чекає, поки людина закінчить реєстрацію.
+    phone_confirmation_hours: int = Field(default=24, ge=1, le=168)
     # «У мережі» (ADR 0048): застосунок на екрані озивався не давніше, ніж N секунд тому.
     user_online_seconds: int = Field(default=40, ge=20, le=600)
     # Скасовану оренду стираємо повністю (з чатом і файлами) через N днів (FR-LSE-9).

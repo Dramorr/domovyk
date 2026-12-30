@@ -235,7 +235,6 @@ export function LeaseBody({
           cells={cells}
           busy={busy}
           acts={{
-            name: () => block.current?.show(),
             sign: () => block.current?.show(),
             generate: async () => {
               setBusy(true);

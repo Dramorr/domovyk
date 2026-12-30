@@ -176,7 +176,7 @@ function PileSheet({ item }: { item: Application }) {
     return (
       <>
         <PaperHead {...head} kind={t("path_contract")} />
-        {lease && <ContractPage l={lease} contract={null} acts={{ name: () => undefined, generate: () => undefined, sign: () => undefined }} onOpen={() => undefined} />}
+        {lease && <ContractPage l={lease} contract={null} acts={{ generate: () => undefined, sign: () => undefined }} onOpen={() => undefined} />}
       </>
     );
   if (card?.deal)

@@ -44,6 +44,7 @@ async def run_bot(settings: Settings, services: Services | None = None) -> None:
     dp = Dispatcher(
         storage=_storage(settings),
         users=services.users,
+        auth=services.auth,
         properties=services.properties,
         contracts=services.contracts,
     )

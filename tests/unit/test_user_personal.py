@@ -49,17 +49,21 @@ async def test_personal_data_saved_and_only_for_owner() -> None:
     out = await s.users.update_personal(
         ME,
         PersonalIn(
-            legal_name="  Шевченко   Тарас Григорович ",
+            last_name="  Шевченко ",
+            first_name="Тарас",
+            middle_name="Григорович",
             birth_date=date(1990, 3, 9),
             city_code="lviv",
+            recovery_email="taras@example.test",
         ),
     )
-    assert out.legal_name == "Шевченко Тарас Григорович"
+    assert (out.last_name, out.first_name, out.middle_name) == ("Шевченко", "Тарас", "Григорович")
+    assert out.recovery_email == "taras@example.test"
     assert out.birth_date == date(1990, 3, 9)
     assert out.city_code == "lviv"
     assert out.phone == "+380670000001"
     # Чужі персональні дані через цей метод не дістати — лише свої.
-    assert (await s.users.personal(OTHER)).legal_name is None
+    assert (await s.users.personal(OTHER)).last_name is None
 
 
 async def test_personal_validation() -> None:
@@ -67,14 +71,16 @@ async def test_personal_validation() -> None:
     with pytest.raises(TooYoung):
         await s.users.update_personal(ME, PersonalIn(birth_date=date(2012, 5, 1)))
     with pytest.raises(InvalidInput) as e:
-        await s.users.update_personal(ME, PersonalIn(legal_name="Тарас"))  # одне слово
-    assert e.value.details["field"] == "legal_name"
+        await s.users.update_personal(ME, PersonalIn(first_name="Тарас"))
+    assert e.value.details["field"] == "last_name"
     with pytest.raises(InvalidInput) as e:
         await s.users.update_personal(ME, PersonalIn(city_code="atlantis"))
     assert e.value.details["field"] == "city_code"
     # Порожні поля — це «не вказано», а не помилка.
-    out = await s.users.update_personal(ME, PersonalIn(legal_name="   ", city_code=""))
-    assert out.legal_name is None and out.city_code is None
+    out = await s.users.update_personal(
+        ME, PersonalIn(last_name="   ", city_code="", recovery_email=" ")
+    )
+    assert (out.last_name, out.city_code, out.recovery_email) == (None, None, None)
 
 
 async def test_avatar_upload_replace_view_and_remove() -> None:
@@ -107,7 +113,7 @@ async def test_avatar_rejects_non_image() -> None:
 async def test_delete_account_clears_personal_and_avatar() -> None:
     s, db = await _users()
     await s.users.update_personal(
-        ME, PersonalIn(legal_name="Шевченко Тарас", birth_date=date(1990, 3, 9), city_code="lviv")
+        ME, PersonalIn(last_name="Шевченко", first_name="Тарас", city_code="lviv")
     )
     me = await s.users.set_avatar(ME, picture())
     await s.users.delete_account(ME)

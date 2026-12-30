@@ -17,6 +17,7 @@ class UserOut(BaseModel):
     status: UserStatus
     telegram_uid: int | None
     has_phone: bool
+    has_name: bool = False  # прізвище й ім'я для договору вказано
     created_at: datetime
     mode: AppMode | None = None  # None — ще не обрав (ONB-4)
     # Мітка версії аватара (для кешу картинки); None — аватара немає.
@@ -36,9 +37,12 @@ class PartyProfile(BaseModel):
 class PersonalIn(BaseModel):
     """Персональні дані, які людина вносить сама (ADR 0016). Бачить лише вона."""
 
-    legal_name: str | None = Field(default=None, max_length=150)
+    last_name: str | None = Field(default=None, max_length=60)
+    first_name: str | None = Field(default=None, max_length=60)
+    middle_name: str | None = Field(default=None, max_length=60)  # необов'язкове
     birth_date: date | None = None
     city_code: str | None = Field(default=None, max_length=32)
+    recovery_email: str | None = Field(default=None, max_length=254)
 
 
 class PersonalOut(PersonalIn):

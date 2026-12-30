@@ -12,9 +12,20 @@ import pytest
 from pydantic import SecretStr
 
 from domovyk.config import Settings
+from domovyk.core import passwords
 from domovyk.core.clock import FixedClock
+from domovyk.modules.auth import service as auth_service
 
 FAKE_BOT_TOKEN = "123456:TEST-not-a-real-token"
+
+
+@pytest.fixture(autouse=True)
+def cheap_password_hash(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Справжній scrypt навмисно повільний; тестам, що його не міряють, вистачить дешевого."""
+    if "real_hash" not in request.keywords:
+        monkeypatch.setattr(passwords, "_LOG_N", 4)
+        monkeypatch.setattr(passwords, "_P", 1)
+        monkeypatch.setattr(auth_service, "_DUMMY", passwords.hash_password("немає такого"))
 
 
 def sign_init_data(fields: dict[str, str], bot_token: str = FAKE_BOT_TOKEN) -> str:

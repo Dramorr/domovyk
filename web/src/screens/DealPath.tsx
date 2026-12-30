@@ -400,7 +400,7 @@ export function leaseSides(l: Lease, acts: TermsActs): Side[] {
 // ------------------------------------------------------------ Договір
 
 /** Власний крок договору: вписати ПІБ, сформувати чи підписати. */
-export type ContractActs = { name: () => void; generate: () => void; sign: () => void };
+export type ContractActs = { generate: () => void; sign: () => void };
 
 function contractSide(s: ContractState, role: Role, acts: ContractActs): Side {
   const party = s.parties.find((p) => p.role === role);
@@ -415,7 +415,7 @@ function contractSide(s: ContractState, role: Role, acts: ContractActs): Side {
     if (sig === "rejected" && !sign) return { role, kind: "no", text: t("dp_sig_rejected") };
     return wait("dp_not_signed", sign);
   }
-  if (!party?.legal_name) return wait("dp_name_wait", mine && { label: t("dp_name_write"), icon: "pen", onClick: acts.name });
+  if (!party?.legal_name) return wait("dp_name_wait");
   // ПІБ є в обох — договір формує власник.
   if (role === "landlord" && !s.needs_names) return wait("dp_prepares", mine && s.can_generate && { label: t("dp_generate"), icon: "doc", onClick: acts.generate });
   return { role, kind: "done", text: t("dp_name_done") };

@@ -94,7 +94,7 @@ class SearchService:
 
     async def options(self, telegram_uid: int, city_code: str | None) -> SearchOptions:
         user = await self._users.require_active(telegram_uid)
-        city = await self._city(city_code)
+        city = await self._city(city_code, user.id)
         prices = [x.price_amount for x, _ in await self._found(user, SearchIn(city_code=city))]
         center = next(c for c in await self._properties.cities() if c.code == city)
         return SearchOptions(
@@ -132,7 +132,7 @@ class SearchService:
         return located[: self._config.max_pins]
 
     async def _found(self, user: UserOut, data: SearchIn) -> list[tuple[ListingOut, PropertyOut]]:
-        city = await self._city(data.city_code)
+        city = await self._city(data.city_code, user.id)
         names = {d.id: d.name for d in await self._properties.districts(city)}
         criteria = self._criteria(data, names)
         listings = await self._listings.active()
@@ -222,7 +222,7 @@ class SearchService:
                 await self._repo(tx).clear_filters(user.id)
             return SearchAlertOut(on=False)
         # Фільтр перевіряємо так само, як пошук, і зберігаємо його JSON.
-        city = await self._city(data.criteria.city_code)
+        city = await self._city(data.criteria.city_code, user.id)
         names = {d.id: d.name for d in await self._properties.districts(city)}
         self._criteria(data.criteria, names)
         criteria = data.criteria.model_copy(update={"city_code": city, "offset": 0})
@@ -346,9 +346,12 @@ class SearchService:
             raise InvalidInput("Невідомий район", field="district_ids")
         return criteria
 
-    async def _city(self, code: str | None) -> str:
-        code = code or self._config.default_city
+    async def _city(self, code: str | None, user_id: uuid.UUID) -> str:
+        """Місто з фільтра, інакше — з профілю людини, інакше — типове."""
         active = {c.code for c in await self._properties.cities() if c.status == "active"}
+        if not code:
+            mine = await self._users.city_of(user_id)
+            code = mine if mine in active else self._config.default_city
         if code not in active:
             raise InvalidInput("У цьому місті Домовик поки не працює", field="city_code")
         return code

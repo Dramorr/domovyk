@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { api, setInitData, type Attention, type Invite, type Lease, type ListingSummary, type Me, type User } from "./api/client";
-import { BOT_USERNAME } from "./config";
+import { api, ApiFailure, type Attention, type AuthState, endSession, type Invite, type Lease, type ListingSummary, type Me, restoreSession, type User } from "./api/client";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
 import { PropertyList } from "./screens/LandlordHome";
@@ -11,7 +10,8 @@ import { FeedbackSheet } from "./screens/Feedback";
 import { Explore, showForMe, type ExploreNav } from "./screens/Explore";
 import { PastLeases, TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
-import { ConsentAndName, ModeChoice, PhoneStep } from "./screens/Onboarding";
+import { NameGate } from "./screens/Auth";
+import { Guest, ModeChoice, PhoneStep } from "./screens/Onboarding";
 import { ListingView } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { ApplicationScreen, MyApplications, PastApplications } from "./screens/Applications";
@@ -23,13 +23,15 @@ import { NewProperty } from "./screens/Properties";
 import { RentTerms } from "./screens/RentTerms";
 import { PropertyCard, PropertySectionScreen } from "./screens/PropertyCard";
 import { LiveContext, usePulse } from "./live";
-import { getWebApp, openLink, startParam } from "./telegram";
+import { BROWSER_APP, getWebApp, openLink, startParam } from "./telegram";
 import { errorText, Mascot, MeContext, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
 
 type State =
   | { kind: "loading" }
   | { kind: "error"; message: string; retry: boolean }
   | { kind: "ready"; me: Me }
+  /** Ще не увійшли; `auth` — що знаємо про людину з її Telegram, null — звичайний браузер. */
+  | { kind: "guest"; auth: AuthState | null }
   | { kind: "deleted" };
 
 type Route =
@@ -103,7 +105,7 @@ function modeForRoute(routes: Route[]): Mode | null {
 }
 
 export function App() {
-  const webApp = getWebApp();
+  const webApp = getWebApp() ?? BROWSER_APP;
   const [state, setState] = useState<State>({ kind: "loading" });
   // Стек екранів усередині вкладки: «Назад» повертає на попередній.
   const [stack, setStack] = useState<Route[]>([{ name: "home" }]);
@@ -130,32 +132,46 @@ export function App() {
   const back = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
   const replace = (r: Route) => setStack((s) => [...s.slice(0, -1), r]);
 
+  /** Без сесії: у Telegram питаємо, чи є акаунт, у браузері — одразу вхід. */
+  const askLogin = useCallback(() => {
+    setStack([{ name: "home" }]);
+    if (!webApp.initData) return setState({ kind: "guest", auth: null });
+    setState({ kind: "loading" });
+    api
+      .authState()
+      .then((auth) => setState({ kind: "guest", auth }))
+      .catch((e: unknown) => setState({ kind: "error", message: errorText(e), retry: true }));
+  }, [webApp]);
+
   const load = useCallback(() => {
-    if (!webApp) return;
-    setInitData(webApp.initData);
+    if (!restoreSession(webApp.initData, webApp.initDataUnsafe.user?.id, askLogin)) return askLogin();
     setState({ kind: "loading" });
     api
       .me()
       .then(async (me) => {
-        const staff = me.user?.role === "moderator" || me.user?.role === "admin";
+        const staff = me.user.role === "moderator" || me.user.role === "admin";
         const deep = routeFromStart(startParam(webApp), staff);
         // Посилання зі сповіщення саме перемикає режим (ADR 0006).
         const needed = modeForRoute(deep);
-        if (needed && me.user?.mode && me.user.mode !== needed) {
+        if (needed && me.user.mode && me.user.mode !== needed) {
           me = { ...me, user: await api.setMode(needed).catch(() => me.user) };
         }
         setState({ kind: "ready", me });
         if (deep.length) setStack(deep);
       })
-      .catch((e: unknown) => setState({ kind: "error", message: errorText(e), retry: true }));
-  }, [webApp]);
+      .catch((e: unknown) => {
+        // Сесія скінчилась — askLogin уже показав вхід.
+        if (e instanceof ApiFailure && e.kind === "unauthorized") return;
+        setState({ kind: "error", message: errorText(e), retry: true });
+      });
+  }, [webApp, askLogin]);
 
   useEffect(load, [load]);
 
   const user = state.kind === "ready" ? state.me.user : null;
   const person = useMemo(() => user && { user_id: user.id, display_name: user.display_name, avatar_version: user.avatar_version }, [user]);
   const isStaff = user?.role === "moderator" || user?.role === "admin";
-  const ready = !!user && user.status !== "deleted" && user.status !== "banned" && user.has_phone;
+  const ready = !!user && user.status !== "deleted" && user.status !== "banned" && user.has_phone && user.has_name;
   const atHome = route.name === "home";
 
   const tick = usePulse(ready);
@@ -250,22 +266,6 @@ export function App() {
     [activeTab, mode, isStaff, modCount, renting, pastLeases, unread, attention, switchMode, user?.display_name, webApp, state],
   );
 
-  if (!webApp) {
-    return (
-      <Screen center>
-        <Mascot />
-        <p>{t("open_in_telegram")}</p>
-        {BOT_USERNAME && (
-          <div className="home-cta">
-            <a className="button" href={`https://t.me/${BOT_USERNAME}`}>
-              {t("open_bot")}
-            </a>
-          </div>
-        )}
-      </Screen>
-    );
-  }
-
   if (state.kind === "loading") {
     return (
       <Screen>
@@ -299,23 +299,28 @@ export function App() {
     );
   }
 
+  const banned = (
+    // Стани акаунта, що перехоплюють усе (BOT_FLOWS §0.5): спокійно, без маскота й жартів.
+    <Screen center>
+      <h1>{t("banned_title")}</h1>
+      <p>{t("banned_text")}</p>
+    </Screen>
+  );
+  if (state.kind === "guest") {
+    if (state.auth?.banned) return banned;
+    return <Guest auth={state.auth} webApp={webApp} onEntered={load} onAuth={(auth) => setState({ kind: "guest", auth })} />;
+  }
+
   const { me } = state;
   const setUser = (u: User) => setState({ kind: "ready", me: { ...me, user: u } });
 
-  if (!user || user.status === "deleted") {
-    return <ConsentAndName me={me} webApp={webApp} onRegistered={setUser} />;
-  }
-  if (user.status === "banned") {
-    // Стани акаунта, що перехоплюють усе (BOT_FLOWS §0.5): спокійно, без маскота й жартів.
-    return (
-      <Screen center>
-        <h1>{t("banned_title")}</h1>
-        <p>{t("banned_text")}</p>
-      </Screen>
-    );
-  }
+  if (!user) return null;
+  if (user.status === "banned") return banned;
   if (!user.has_phone) {
     return <PhoneStep webApp={webApp} onDone={setUser} />;
+  }
+  if (!user.has_name) {
+    return <NameGate onDone={setUser} />;
   }
   if (!user.mode) {
     return <ModeChoice onDone={setUser} />;
@@ -358,6 +363,14 @@ export function App() {
           onUserChange={setUser}
           onBack={stack.length > 1 ? back : undefined}
           onLeaseNotify={(id) => push({ name: "lease-notify", id })}
+          ownTelegram={!!webApp.initData && webApp.initDataUnsafe.user?.id === user.telegram_uid}
+          onLogout={() => {
+            // Сервер міг і не почути: на цьому пристрої все одно виходимо.
+            void api.logout().catch(() => undefined).finally(() => {
+              endSession();
+              askLogin();
+            });
+          }}
         />
       );
       break;

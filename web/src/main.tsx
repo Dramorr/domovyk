@@ -15,7 +15,7 @@ if (webApp) {
 
 // Клавіатура телефона піднімає все, що закріплено внизу (меню, кнопку кроку, маскота).
 // Поки курсор у текстовому полі — позначаємо це класом, CSS ховає закріплене.
-const TYPING = "input:not([type]), input[type=text], input[type=search], input[type=number], input[type=tel], input[type=email], input[type=url], textarea";
+const TYPING = "input:not([type]), input[type=text], input[type=search], input[type=number], input[type=tel], input[type=email], input[type=url], input[type=password], textarea";
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.matches(TYPING) || el.isContentEditable);
 const root = document.documentElement;
 let closing: number | undefined;

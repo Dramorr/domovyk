@@ -13,10 +13,6 @@ from domovyk.domain.contracts import ContractSource, ContractStatus, SignatureCh
 SignatureState = Literal["accepted", "review", "rejected"]
 
 
-class LegalNameIn(BaseModel):
-    full_name: str = Field(max_length=200)
-
-
 class ReviewIn(BaseModel):
     approve: bool
     reason: str | None = Field(default=None, max_length=500)
@@ -75,7 +71,6 @@ class ContractState(BaseModel):
     can_sign: bool
     awaiting_my_confirmation: bool
     require_moderator: bool
-    landlord_name_hint: str | None
     diia_sign_url: str
 
 

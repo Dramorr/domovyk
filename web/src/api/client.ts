@@ -3,6 +3,8 @@ import type { components } from "./schema";
 type S = components["schemas"];
 export type Me = S["MeOut"];
 export type User = S["UserOut"];
+export type AuthState = S["AuthState"];
+export type Registration = S["RegistrationIn"];
 export type Mode = S["AppMode"];
 export type TenantProfile = S["TenantProfile"];
 export type Personal = S["PersonalOut"];
@@ -98,23 +100,71 @@ export function apiConfigured(): boolean {
   return API_URL !== "";
 }
 
-let initData = "";
+// ---------------------------------------------------------------- сесія (ADR 0054)
 
-export function setInitData(value: string): void {
-  initData = value;
+// Підпис Telegram — лише доказ «це мій Telegram» до входу; в застосунок пускає власна сесія.
+let proof = "";
+let sessionKey = "domovyk:session:web";
+let token: string | null = null;
+let onLost: () => void = () => undefined;
+
+/** У кожного Telegram-акаунта на цьому телефоні — своя сесія: сховище в них спільне. */
+export function restoreSession(initData: string, telegramId: number | undefined, lost: () => void): boolean {
+  proof = initData;
+  onLost = lost;
+  sessionKey = `domovyk:session:${telegramId ?? "web"}`;
+  try {
+    token = localStorage.getItem(sessionKey);
+  } catch {
+    token = null; // сховище вимкнено: сесія проживе, поки відкрито сторінку
+  }
+  return token !== null;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export function startSession(session: { token: string }): void {
+  token = session.token;
+  try {
+    localStorage.setItem(sessionKey, token);
+  } catch {
+    // див. restoreSession
+  }
+}
+
+export function endSession(): void {
+  token = null;
+  try {
+    localStorage.removeItem(sessionKey);
+  } catch {
+    // див. restoreSession
+  }
+}
+
+const sessionHeaders = () => ({
+  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  // Безкоштовний ngrok інакше віддає HTML-попередження замість відповіді API.
+  "ngrok-skip-browser-warning": "1",
+});
+
+/** 401 із сесією — вона скінчилась або її закрили на іншому пристрої: повертаємо на вхід. */
+function unauthorized(used: string | null): never {
+  if (used && used === token) {
+    endSession();
+    onLost();
+  }
+  throw new ApiFailure("unauthorized");
+}
+
+async function request<T>(method: string, path: string, body?: unknown, withProof = false): Promise<T> {
   if (!apiConfigured()) throw new ApiFailure("no_api");
+  const used = withProof ? null : token;
   const isForm = body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(API_URL + path, {
       method,
       headers: {
-        Authorization: `tma ${initData}`,
-        // Безкоштовний ngrok інакше віддає HTML-попередження замість відповіді API.
-        "ngrok-skip-browser-warning": "1",
+        ...sessionHeaders(),
+        ...(withProof ? { Authorization: `tma ${proof}` } : {}),
         // Для FormData заголовок із boundary ставить сам браузер.
         ...(body === undefined || isForm ? {} : { "Content-Type": "application/json" }),
       },
@@ -123,7 +173,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     throw new ApiFailure("network");
   }
-  if (response.status === 401) throw new ApiFailure("unauthorized");
+  if (response.status === 401) unauthorized(used);
   if (response.status === 204) return undefined as T;
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -139,15 +189,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 /** Файл квитанції для перегляду (PDF або фото). */
 async function requestFile(path: string): Promise<{ data: ArrayBuffer; mime: string }> {
   if (!apiConfigured()) throw new ApiFailure("no_api");
+  const used = token;
   let response: Response;
   try {
     response = await fetch(API_URL + path, {
-      headers: { Authorization: `tma ${initData}`, "ngrok-skip-browser-warning": "1" },
+      headers: sessionHeaders(),
     });
   } catch {
     throw new ApiFailure("network");
   }
-  if (response.status === 401) throw new ApiFailure("unauthorized");
+  if (response.status === 401) unauthorized(used);
   if (!response.ok) throw new ApiFailure(response.status === 404 ? "domain" : "server", "not_found");
   return { data: await response.arrayBuffer(), mime: response.headers.get("Content-Type") ?? "" };
 }
@@ -155,15 +206,16 @@ async function requestFile(path: string): Promise<{ data: ArrayBuffer; mime: str
 /** PDF для перегляду в застосунку (договір або чернетка). */
 async function requestPdf(path: string): Promise<{ data: ArrayBuffer; draft: boolean }> {
   if (!apiConfigured()) throw new ApiFailure("no_api");
+  const used = token;
   let response: Response;
   try {
     response = await fetch(API_URL + path, {
-      headers: { Authorization: `tma ${initData}`, "ngrok-skip-browser-warning": "1" },
+      headers: sessionHeaders(),
     });
   } catch {
     throw new ApiFailure("network");
   }
-  if (response.status === 401) throw new ApiFailure("unauthorized");
+  if (response.status === 401) unauthorized(used);
   if (!response.ok) {
     const err = (await response.json().catch(() => null)) as { error?: string } | null;
     if (response.status === 503) throw new ApiFailure("unavailable", err?.error);
@@ -183,7 +235,12 @@ const v = (id: string) => `/api/v1/moderation/ownership/${encodeURIComponent(id)
 
 export const api = {
   me: () => request<Me>("GET", "/api/v1/me"),
-  register: (body: S["RegisterIn"]) => request<User>("POST", "/api/v1/register", body),
+  authState: () => request<AuthState>("GET", "/api/v1/auth/state", undefined, true),
+  register: (body: Registration) => request<S["SessionOut"]>("POST", "/api/v1/auth/register", body, true),
+  resetPassword: (body: S["NewPasswordIn"]) => request<S["SessionOut"]>("POST", "/api/v1/auth/password", body, true),
+  login: (body: S["LoginIn"]) => request<S["SessionOut"]>("POST", "/api/v1/auth/login", body),
+  logout: () => request<void>("POST", "/api/v1/auth/logout"),
+  changePassword: (body: S["ChangePasswordIn"]) => request<void>("PUT", "/api/v1/me/password", body),
   rename: (display_name: string) => request<User>("PATCH", "/api/v1/me", { display_name }),
   setMode: (mode: Mode) => request<User>("PUT", "/api/v1/me/mode", { mode }),
   deleteAccount: () => request<void>("DELETE", "/api/v1/me"),
@@ -322,8 +379,6 @@ export const api = {
 
   // Договори (M4)
   contract: (leaseId: string) => request<ContractState>("GET", `${l(leaseId)}/contract`),
-  setLegalName: (leaseId: string, full_name: string) =>
-    request<ContractState>("PUT", `${l(leaseId)}/contract/name`, { full_name }),
   contractPreview: (leaseId: string) => requestPdf(`${l(leaseId)}/contract/preview`),
   generateContract: (leaseId: string) => request<ContractState>("POST", `${l(leaseId)}/contract/generate`),
   uploadExternal: (leaseId: string, data: Blob, filename: string) => {

@@ -312,6 +312,15 @@ class LeasesService:
             ended_at=ctx.lease.ended_at,
         )
 
+    async def awaiting_signatures(self, user_id: uuid.UUID) -> list[uuid.UUID]:
+        """Оренди людини, де договір ще підписують, — коли вона виправила ПІБ."""
+        async with self._tx.begin() as tx:
+            return [
+                x.id
+                for x in await self._repo(tx).for_user(user_id)
+                if x.status is LeaseStatus.AWAITING_SIGNATURES
+            ]
+
     async def ended_before(self, before: datetime) -> list[uuid.UUID]:
         """Оренди, завершені раніше за момент, — модуль contracts стирає їхні договори."""
         async with self._tx.begin() as tx:

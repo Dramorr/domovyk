@@ -86,6 +86,7 @@ class SqlUsersRepository:
             status=row.status,
             telegram_uid=int(tg) if tg else None,
             has_phone=has_phone,
+            has_name=bool(row.last_name and row.first_name),
             created_at=row.created_at,
             mode=AppMode(row.app_mode) if row.app_mode else None,
             avatar_version=_version(row.avatar_updated_at) if row.avatar_key else None,
@@ -228,16 +229,19 @@ class SqlUsersRepository:
         if row is None:
             return PersonalIn()
         return PersonalIn(
-            legal_name=row.legal_name, birth_date=row.birth_date, city_code=row.city_code
+            last_name=row.last_name,
+            first_name=row.first_name,
+            middle_name=row.middle_name,
+            birth_date=row.birth_date,
+            city_code=row.city_code,
+            recovery_email=row.recovery_email,
         )
 
     async def set_personal(self, user_id: uuid.UUID, data: PersonalIn) -> None:
         await self._s.execute(
             update(UserRow)
             .where(UserRow.id == user_id)
-            .values(
-                legal_name=data.legal_name, birth_date=data.birth_date, city_code=data.city_code
-            )
+            .values(**data.model_dump(include=set(PersonalIn.model_fields)))
         )
 
     async def avatar_key(self, user_id: uuid.UUID) -> str | None:

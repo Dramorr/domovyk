@@ -7,7 +7,8 @@ import { api, type City, type LeaseSummary, type Personal, type User } from "../
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Rows, SectionRow } from "../sections";
-import { Field, errorField, errorText, Screen, toast } from "../ui";
+import { Divider, Field, errorField, errorText, Screen, toast } from "../ui";
+import { PasswordSheet } from "./Auth";
 import { isOpenLease, leaseAddress } from "./Leases";
 import { isValidName } from "./Onboarding";
 
@@ -16,12 +17,17 @@ export function Settings({
   onUserChange,
   onBack,
   onLeaseNotify,
+  ownTelegram,
+  onLogout,
 }: {
   user: User;
   onUserChange: (user: User) => void;
   onBack?: () => void;
   /** Налаштування сповіщень однієї оренди (NTF-LEASE). */
   onLeaseNotify: (leaseId: string) => void;
+  /** Відкрито в Telegram, до якого прив'язано цей акаунт: тоді забутий пароль міняємо тут же. */
+  ownTelegram: boolean;
+  onLogout: () => void;
 }) {
   const [name, setName] = useState(user.display_name);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -29,13 +35,19 @@ export function Settings({
   const [cities, setCities] = useState<City[]>([]);
   // Оренди, для яких можна налаштувати сповіщення: лише незавершені.
   const [leases, setLeases] = useState<LeaseSummary[] | null>(null);
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api
       .personal()
-      .then(setPersonal)
+      .then((p) => {
+        setPersonal(p);
+        setEmail(p.recovery_email ?? "");
+      })
       .catch((e: unknown) => setError(errorText(e)));
     api
       .cities()
@@ -71,12 +83,27 @@ export function Settings({
     setBusy(true);
     setError(null);
     try {
-      setPersonal(await api.savePersonal({ legal_name: before.legal_name, birth_date: before.birth_date, city_code: code || null }));
+      setPersonal(await api.savePersonal({ ...before, city_code: code || null }));
     } catch (e) {
       setPersonal(before);
       setError(errorField(e) === "city_code" ? t("prof_bad_city") : errorText(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Як ім'я: зберігається, щойно вийшли з поля; порожнє — прибирає пошту. */
+  async function saveEmail() {
+    const next = email.trim();
+    setEmailError(null);
+    if (!personal || next === (personal.recovery_email ?? "")) return setEmail(next);
+    try {
+      const saved = await api.savePersonal({ ...personal, recovery_email: next || null });
+      setPersonal(saved);
+      setEmail(saved.recovery_email ?? "");
+      toast(t("prof_saved"));
+    } catch (e) {
+      setEmailError(errorField(e) === "recovery_email" ? t("set_email_bad") : errorText(e));
     }
   }
 
@@ -119,12 +146,38 @@ export function Settings({
           </select>
         </label>
       )}
-      <div className="setting-row">
-        <Icon name="send" size={22} />
-        <span className="sec-label">{t("set_login")}</span>
-        <span className="setting-value">Telegram</span>
-      </div>
       {error && <p className="error">{error}</p>}
+
+      <h2 className="section-title">{t("set_login")}</h2>
+      {personal && (
+        <>
+          <Field label={t("set_email")}>
+            <input
+              className="input"
+              type="email"
+              value={email}
+              maxLength={254}
+              autoComplete="email"
+              enterKeyHint="done"
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setEmailError(null);
+              }}
+              onBlur={() => void saveEmail()}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          </Field>
+          {emailError && (
+            <p className="error" role="alert">
+              {emailError}
+            </p>
+          )}
+        </>
+      )}
+      <Rows>
+        <SectionRow icon="lock" label={t("pw_change")} onClick={() => setChanging(true)} />
+      </Rows>
+      {changing && <PasswordSheet phone={personal?.phone} canReset={ownTelegram} onClose={() => setChanging(false)} />}
 
       <h2 className="section-title">{t("ntf_settings_title")}</h2>
       {leases === null && <div className="skeleton" />}
@@ -142,6 +195,13 @@ export function Settings({
           ))}
         </Rows>
       )}
+
+      <div className="screen-end">
+        <Divider />
+        <button className="link danger" onClick={onLogout}>
+          {t("set_logout")}
+        </button>
+      </div>
     </Screen>
   );
 }

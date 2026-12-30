@@ -18,12 +18,13 @@ from domovyk.adapters.streets.bundled import BundledStreets
 from domovyk.container import (
     Services,
     wire_applications,
+    wire_auth,
     wire_contracts,
     wire_guards,
     wire_listings,
 )
 from domovyk.core.clock import Clock, FixedClock
-from domovyk.core.crypto import Cipher
+from domovyk.core.crypto import Cipher, token_hash
 from domovyk.core.tx import NullTxManager, Tx
 from domovyk.domain.users import (
     AppMode,
@@ -34,6 +35,8 @@ from domovyk.domain.users import (
 )
 from domovyk.modules.analytics.service import AnalyticsService
 from domovyk.modules.applications.service import ApplicationsConfig, ApplicationsService
+from domovyk.modules.auth.repository import SessionRecord
+from domovyk.modules.auth.service import AuthConfig, AuthService
 from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.service import ContractsConfig, ContractsService
 from domovyk.modules.feedback.service import FeedbackConfig, FeedbackService
@@ -51,6 +54,7 @@ from domovyk.modules.users.schemas import PersonalIn, TenantProfile, UserOut
 from domovyk.modules.users.service import UsersConfig, UsersService
 from domovyk.modules.utilities.service import UtilitiesConfig, UtilitiesService
 from tests.fakes_applications import ApplicationDb, FakeApplicationsRepository
+from tests.fakes_auth import AuthDb, FakeAuthRepository
 from tests.fakes_contracts import ContractDb, FakeContractsRepository, FakePdfRenderer
 from tests.fakes_leases import FakeChatRepository, FakeLeasesRepository, LeaseDb
 from tests.fakes_listings import FakeListingsRepository, FakeSearchRepository, ListingDb, SearchDb
@@ -108,6 +112,7 @@ class FakeDb:
         self.events: list[tuple[uuid.UUID | None, str, str]] = []
         self.risk_signals: list[tuple[uuid.UUID, str, dict[str, Any]]] = []
         self.risk_words: list[str] = ["комісі", "агенці", "ріелтор", "агент"]
+        self.auth = AuthDb()
         self.prop = PropDb()
         self.lease = LeaseDb()
         self.contract = ContractDb()
@@ -136,6 +141,7 @@ class FakeUsersRepository:
             status=u.status,
             telegram_uid=int(tg) if tg else None,
             has_phone=self._uid(u.id, IdentityProvider.PHONE) is not None,
+            has_name=bool(u.personal.last_name and u.personal.first_name),
             created_at=u.created_at,
             mode=u.mode,
             avatar_version=str(int(u.avatar_at.timestamp()))
@@ -503,13 +509,22 @@ def make_fake_services(
         ApplicationsConfig(),
     )
     wire_guards(users, properties, leases)
-    wire_contracts(leases, contracts)
+    auth = AuthService(
+        NullTxManager(),
+        lambda _: FakeAuthRepository(db.auth),
+        users,
+        clock,
+        AuthConfig(hmac_secret=TEST_HMAC),
+    )
+    wire_auth(users, auth)
+    wire_contracts(users, leases, contracts)
     wire_listings(users, properties, leases, listings)
     listings.set_published_hook(search.on_published)
     leases.set_cancelled_hook(applications.on_lease_cancelled)
     wire_applications(listings, showings, applications)
     services = Services(
         users=users,
+        auth=auth,
         moderation=moderation,
         analytics=analytics,
         notifications=notifications,
@@ -531,3 +546,21 @@ def make_fake_services(
         ),
     )
     return services, db
+
+
+def session_headers(db: FakeDb, telegram_uid: int = 42) -> dict[str, str]:
+    """Людина вже увійшла: власна сесія Домовика для тестів API."""
+    token = f"test-session-{telegram_uid}"
+    owner = db.identities.get((IdentityProvider.TELEGRAM, str(telegram_uid)))
+    if owner is not None:
+        at = datetime(2026, 11, 1, tzinfo=UTC)
+        db.auth.sessions[token_hash(f"session:{token}", TEST_HMAC)] = SessionRecord(
+            owner, at, datetime(2100, 1, 1, tzinfo=UTC)
+        )
+    return {"Authorization": f"Bearer {token}"}
+
+
+def named(full: str) -> PersonalIn:
+    """«Прізвище Ім'я По батькові» → персональні дані для профілю."""
+    last, first, *middle = full.split()
+    return PersonalIn(last_name=last, first_name=first, middle_name=" ".join(middle) or None)

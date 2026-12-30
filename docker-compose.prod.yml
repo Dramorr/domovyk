@@ -89,6 +89,7 @@ services:
       <<: *app-env
       API_HOST: 0.0.0.0   # лише всередині docker-мереж
       API_PORT: "8000"
+      FORWARDED_ALLOW_IPS: "*"   # сюди ходить лише Caddy: адреса людини — для ліміту спроб входу
     networks: [default, edge]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]

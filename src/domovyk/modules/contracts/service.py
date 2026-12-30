@@ -49,7 +49,6 @@ from domovyk.domain.contracts import (
     sha256_hex,
 )
 from domovyk.domain.leases import LeaseStatus, add_months, months_between
-from domovyk.domain.names import clean_legal_name
 from domovyk.modules.chat.service import ChatService, SystemCode
 from domovyk.modules.contracts.render import render_contract
 from domovyk.modules.contracts.repository import (
@@ -63,7 +62,6 @@ from domovyk.modules.contracts.schemas import (
     ContractOut,
     ContractState,
     ExternalDecisionIn,
-    LegalNameIn,
     PartyOut,
     ReviewIn,
     SignatureCase,
@@ -87,7 +85,6 @@ __all__ = [
     "ContractsConfig",
     "ContractsService",
     "ExternalDecisionIn",
-    "LegalNameIn",
     "PartyOut",
     "ReviewIn",
     "SignatureCase",
@@ -164,39 +161,32 @@ class ContractsService:
         info = await self._leases.for_contract(telegram_uid, lease_id)
         return await self._state(info)
 
-    async def set_legal_name(
-        self, telegram_uid: int, lease_id: uuid.UUID, full_name: str
-    ) -> ContractState:
-        """ПІБ для тексту договору: кожна сторона вказує своє (власнику підказуємо з довідки)."""
-        name = clean_legal_name(full_name)
-        info = await self._leases.for_contract(telegram_uid, lease_id)
-        role = _party_role(info)
-        if role is None:
-            raise PermissionDenied("ПІБ для договору вказують власник і відповідальний орендар")
-        if info.lease.status not in (LeaseStatus.AWAITING_TENANT, LeaseStatus.AWAITING_SIGNATURES):
-            raise Conflict("Договір уже підписано", field="status")
-        async with self._tx.begin() as tx:
-            repo = self._repo(tx)
-            await repo.lock_lease(lease_id)
-            old = (await repo.party_names(lease_id)).get(info.viewer_user_id or uuid.UUID(int=0))
-            current = await repo.current_for_lease(lease_id)
-            if current is not None and await self._has_signatures(repo, current):
-                # Ім'я вже у підписаному кимось договорі — міняти можна лише разом з новим.
-                raise Conflict("Договір уже підписують — спершу сформуй новий", field="full_name")
-            if info.viewer_user_id is None:
-                raise NotFound("Оренду не знайдено")
-            await repo.set_party_name(lease_id, info.viewer_user_id, role, name, self._clock.now())
-            await self._users.save_legal_name(tx, info.viewer_user_id, name)
-            if (
-                current is not None
-                and current.status in LIVE_STATUSES
-                and current.source is ContractSource.GENERATED
-                and old != name
-            ):
-                # У готовому PDF старе ПІБ — потрібен новий.
-                await self._void(repo, current, "superseded")
-        await self.form_if_ready(lease_id)
-        return await self._state(await self._leases.for_contract(telegram_uid, lease_id))
+    async def on_renamed(self, user_id: uuid.UUID, name: str) -> None:
+        """Людина виправила ПІБ у профілі: договір, якого ще ніхто не підписав, робимо наново.
+
+        Підписаний кимось договір лишається з тими ПІБ, під якими поставлено підпис.
+        """
+        for lease_id in await self._leases.awaiting_signatures(user_id):
+            async with self._tx.begin() as tx:
+                info = await self._leases.for_contract_by_id(tx, lease_id)
+                role = _role_of(info, user_id)
+                if role is None:
+                    continue
+                repo = self._repo(tx)
+                await repo.lock_lease(lease_id)
+                old = (await repo.party_names(lease_id)).get(user_id)
+                current = await repo.current_for_lease(lease_id)
+                if old == name or (current and await self._has_signatures(repo, current)):
+                    continue
+                # Записуємо одразу: PDF, який саме зараз робиться зі старим ПІБ, не збережеться.
+                await repo.set_party_name(lease_id, user_id, role, name, self._clock.now())
+                if (
+                    current is not None
+                    and current.status in LIVE_STATUSES
+                    and current.source is ContractSource.GENERATED
+                ):
+                    await self._void(repo, current, "superseded")
+            await self.form_if_ready(lease_id)
 
     # ------------------------------------------------------------- генерація
 
@@ -917,9 +907,6 @@ class ContractsService:
         if not fresh:
             names = await self._current_names(info, names)
         shown = names if fresh else self._visible(info, names)
-        owner_hint = None
-        if lease.my_role == "landlord" and info.landlord_user_id not in names:
-            owner_hint = await self._properties.verified_owner_name(info.property.id)
         stale = (
             current is not None
             and current.status in LIVE_STATUSES
@@ -981,7 +968,6 @@ class ContractsService:
                 and my_role == "responsible"
             ),
             require_moderator=self._config.require_moderator,
-            landlord_name_hint=owner_hint,
             diia_sign_url=self._config.diia_sign_url,
         )
 
@@ -992,9 +978,7 @@ class ContractsService:
         names = dict(stored)
         for uid in (info.landlord_user_id, info.responsible_user_id):
             if uid is not None and (name := await self._users.legal_name(uid)):
-                # Старий запис профілю може не годитись для договору — тоді спитаємо в оренді.
-                with contextlib.suppress(InvalidInput):
-                    names[uid] = clean_legal_name(name)
+                names[uid] = name
         return names
 
     @staticmethod
@@ -1199,6 +1183,12 @@ def _party_role(info: LeaseForContract) -> PartyRole | None:
     if info.lease.my_role == "responsible":
         return PartyRole.TENANT
     return None
+
+
+def _role_of(info: LeaseForContract, user_id: uuid.UUID) -> PartyRole | None:
+    if user_id == info.landlord_user_id:
+        return PartyRole.LANDLORD
+    return PartyRole.TENANT if user_id == info.responsible_user_id else None
 
 
 def _signature_state(sig: SignatureRecord, accepted: frozenset[SignatureCheck]) -> SignatureState:

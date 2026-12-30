@@ -79,4 +79,7 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["integration: потребує Docker (testcontainers)"]
+markers = [
+    "integration: потребує Docker (testcontainers)",
+    "real_hash: хеш пароля зі справжніми, повільними параметрами",
+]

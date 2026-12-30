@@ -657,6 +657,50 @@
         "title": "AttentionOut",
         "type": "object"
       },
+      "AuthState": {
+        "description": "Що показати людині без сесії, яка відкрила застосунок із Telegram.",
+        "properties": {
+          "account": {
+            "enum": [
+              "none",
+              "no_password",
+              "password"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "banned": {
+            "default": false,
+            "title": "Banned",
+            "type": "boolean"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/ConsentInfo"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "phone_taken": {
+            "default": false,
+            "title": "Phone Taken",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account",
+          "consent"
+        ],
+        "title": "AuthState",
+        "type": "object"
+      },
       "BathroomType": {
         "enum": [
           "separate",
@@ -980,6 +1024,28 @@
           "amount"
         ],
         "title": "CashIn",
+        "type": "object"
+      },
+      "ChangePasswordIn": {
+        "properties": {
+          "current": {
+            "format": "password",
+            "title": "Current",
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "format": "password",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "current",
+          "password"
+        ],
+        "title": "ChangePasswordIn",
         "type": "object"
       },
       "ChargeOut": {
@@ -1444,17 +1510,6 @@
             "title": "Diia Sign Url",
             "type": "string"
           },
-          "landlord_name_hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Landlord Name Hint"
-          },
           "lease_id": {
             "format": "uuid",
             "title": "Lease Id",
@@ -1506,7 +1561,6 @@
           "can_sign",
           "awaiting_my_confirmation",
           "require_moderator",
-          "landlord_name_hint",
           "diia_sign_url"
         ],
         "title": "ContractState",
@@ -2868,20 +2922,6 @@
         "title": "LeaseTerms",
         "type": "object"
       },
-      "LegalNameIn": {
-        "properties": {
-          "full_name": {
-            "maxLength": 200,
-            "title": "Full Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "full_name"
-        ],
-        "title": "LegalNameIn",
-        "type": "object"
-      },
       "LifeOut": {
         "description": "Жива оренда одним поглядом: підписи в рядках «Оплати», «Лічильники», «Договір» (ADR 0036).",
         "properties": {
@@ -3768,6 +3808,27 @@
         "title": "ListingSummary",
         "type": "object"
       },
+      "LoginIn": {
+        "properties": {
+          "password": {
+            "format": "password",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "phone": {
+            "maxLength": 32,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "password"
+        ],
+        "title": "LoginIn",
+        "type": "object"
+      },
       "MapPin": {
         "description": "Позначка на карті (ADR 0038): точка будинку й ціна. Решту бере картка за id.",
         "properties": {
@@ -3803,34 +3864,11 @@
           "consent": {
             "$ref": "#/components/schemas/ConsentInfo"
           },
-          "start_param": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Param"
-          },
-          "telegram": {
-            "$ref": "#/components/schemas/TelegramUserOut"
-          },
           "user": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UserOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/UserOut"
           }
         },
         "required": [
-          "telegram",
-          "start_param",
           "user",
           "consent"
         ],
@@ -4325,6 +4363,21 @@
           "display_name"
         ],
         "title": "NameIn",
+        "type": "object"
+      },
+      "NewPasswordIn": {
+        "properties": {
+          "password": {
+            "format": "password",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "NewPasswordIn",
         "type": "object"
       },
       "NowCode": {
@@ -5187,17 +5240,53 @@
             ],
             "title": "City Code"
           },
-          "legal_name": {
+          "first_name": {
             "anyOf": [
               {
-                "maxLength": 150,
+                "maxLength": 60,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Legal Name"
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "middle_name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Middle Name"
+          },
+          "recovery_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Email"
           }
         },
         "title": "PersonalIn",
@@ -5229,17 +5318,41 @@
             ],
             "title": "City Code"
           },
-          "legal_name": {
+          "first_name": {
             "anyOf": [
               {
-                "maxLength": 150,
+                "maxLength": 60,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Legal Name"
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "middle_name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Middle Name"
           },
           "phone": {
             "anyOf": [
@@ -5251,6 +5364,18 @@
               }
             ],
             "title": "Phone"
+          },
+          "recovery_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Email"
           }
         },
         "title": "PersonalOut",
@@ -6725,41 +6850,48 @@
         "title": "ReadingResult",
         "type": "object"
       },
-      "RegisterIn": {
+      "RegistrationIn": {
         "properties": {
           "birth_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Birth Date"
+            "format": "date",
+            "title": "Birth Date",
+            "type": "string"
           },
-          "display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
+          "city_code": {
+            "maxLength": 32,
+            "title": "City Code",
+            "type": "string"
           },
-          "legal_name": {
+          "first_name": {
+            "maxLength": 60,
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "maxLength": 60,
+            "title": "Last Name",
+            "type": "string"
+          },
+          "middle_name": {
             "anyOf": [
               {
+                "maxLength": 60,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Legal Name"
+            "title": "Middle Name"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AppMode"
+          },
+          "password": {
+            "format": "password",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
           },
           "privacy_version": {
             "title": "Privacy Version",
@@ -6771,10 +6903,16 @@
           }
         },
         "required": [
+          "last_name",
+          "first_name",
+          "birth_date",
+          "password",
+          "mode",
+          "city_code",
           "terms_version",
           "privacy_version"
         ],
-        "title": "RegisterIn",
+        "title": "RegistrationIn",
         "type": "object"
       },
       "RejectIn": {
@@ -7319,6 +7457,26 @@
           "sent"
         ],
         "title": "SentOut",
+        "type": "object"
+      },
+      "SessionOut": {
+        "description": "Токен показуємо один раз: у БД лишається тільки його хеш.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at"
+        ],
+        "title": "SessionOut",
         "type": "object"
       },
       "Shelter": {
@@ -7882,36 +8040,6 @@
         "title": "Target",
         "type": "string"
       },
-      "TelegramUserOut": {
-        "properties": {
-          "first_name": {
-            "title": "First Name",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "username": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Username"
-          }
-        },
-        "required": [
-          "id",
-          "first_name",
-          "username"
-        ],
-        "title": "TelegramUserOut",
-        "type": "object"
-      },
       "TenantCard": {
         "description": "Картка орендаря для власника: номер — лише поки оренда чинна.",
         "properties": {
@@ -8275,6 +8403,11 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "has_name": {
+            "default": false,
+            "title": "Has Name",
+            "type": "boolean"
           },
           "has_phone": {
             "title": "Has Phone",
@@ -10146,6 +10279,241 @@
         "summary": "Withdraw Application"
       }
     },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login"
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout_api_v1_auth_logout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout"
+      }
+    },
+    "/api/v1/auth/password": {
+      "post": {
+        "operationId": "reset_password_api_v1_auth_password_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Password"
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "register_api_v1_auth_register_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register"
+      }
+    },
+    "/api/v1/auth/state": {
+      "get": {
+        "operationId": "auth_state_api_v1_auth_state_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auth State"
+      }
+    },
     "/api/v1/charges/{charge_id}": {
       "delete": {
         "operationId": "cancel_charge_api_v1_charges__charge_id__delete",
@@ -10458,25 +10826,8 @@
     },
     "/api/v1/cities": {
       "get": {
+        "description": "Довідник міст — без входу: місто обирають ще на реєстрації.",
         "operationId": "list_cities_api_v1_cities_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -10491,16 +10842,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "List Cities"
@@ -11782,72 +12123,6 @@
           }
         },
         "summary": "Contract Generate"
-      }
-    },
-    "/api/v1/leases/{lease_id}/contract/name": {
-      "put": {
-        "operationId": "contract_name_api_v1_leases__lease_id__contract_name_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "lease_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Lease Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LegalNameIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContractState"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Contract Name"
       }
     },
     "/api/v1/leases/{lease_id}/contract/preview": {
@@ -13823,6 +14098,55 @@
           }
         },
         "summary": "Set Mode"
+      }
+    },
+    "/api/v1/me/password": {
+      "put": {
+        "operationId": "change_password_api_v1_me_password_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Password"
       }
     },
     "/api/v1/me/personal": {
@@ -17313,62 +17637,6 @@
           }
         },
         "summary": "Reading Sent"
-      }
-    },
-    "/api/v1/register": {
-      "post": {
-        "operationId": "register_api_v1_register_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RegisterIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Register"
       }
     },
     "/api/v1/search": {

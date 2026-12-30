@@ -29,6 +29,12 @@ class TooYoung(InvalidInput):
     code = "too_young"
 
 
+class WeakPassword(InvalidInput):
+    """Пароль, який легко підібрати (details.reason: short, long, common, personal)."""
+
+    code = "weak_password"
+
+
 class InvalidTransition(DomainError):
     code = "invalid_transition"
 
@@ -135,6 +141,18 @@ class ServiceUnavailable(DomainError):
     """Зовнішній сервіс (геокодер, Telegram) тимчасово недоступний."""
 
     code = "service_unavailable"
+
+
+class BadCredentials(PermissionDenied):
+    """Номер або пароль не підходить: що саме — не кажемо."""
+
+    code = "bad_credentials"
+
+
+class TooManyAttempts(DomainError):
+    """Забагато невдалих спроб входу: треба зачекати (ADR 0054)."""
+
+    code = "too_many_attempts"
 
 
 class ProtectedRole(PermissionDenied):
