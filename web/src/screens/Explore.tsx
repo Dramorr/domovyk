@@ -1,29 +1,28 @@
 // Пошук орендаря (ADR 0038): карта на весь екран і шторка знизу. Це і головна, поки оренди
 // немає, і розділ «Пошук» у меню, коли вона є.
-// Згорнута шторка показує лише щось одне: обрану квартиру або нові квартири.
-// Розгорнута — той самий пошук списком.
+// Згорнута шторка показує лише щось одне: обрану квартиру або квартири вкладки.
+// Розгорнута — на всю сторінку, список із вкладками: «Всі» — усе місто, «Для мене» — під свій
+// фільтр, «Обране» (ADR 0052). Карта показує квартири тієї самої вкладки.
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer, type ReactNode } from "react";
 
 import { api, type Application, type ListingSummary, type MapPin, type SearchOptions, type SearchPage } from "../api/client";
 import { MAP_PICK_ZOOM } from "../config";
 import { Facade } from "../facade";
-import { t } from "../i18n";
-import { Icon, type IconName } from "../icons";
+import { t, type TextKey } from "../i18n";
+import { Icon } from "../icons";
 import { useLiveData } from "../live";
 import { holdVerticalSwipes, type WebApp } from "../telegram";
-import { errorText, Screen } from "../ui";
+import { EmptyState, errorText, Screen } from "../ui";
 import { ApplicationBubbles } from "./Applications";
 import type { Camera } from "./CityMap";
 import { PhotoImage } from "./Photos";
-import { addressText, Answers, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, loadFilter, placeText, rentText, ResultCard } from "./Search";
+import { addressText, Answers, cityOnly, counts, factsLine, FavoriteToggle, filterKey, FilterSheet, hasFilter, loadFilter, placeText, rentText, ResultCard, type Filter } from "./Search";
 
 const CityMap = lazy(() => import("./CityMap"));
 
 const STRIP_MAX = 10;
 const PICK_MAX = 20;
-// Скільки карти лишається видно над розгорнутою шторкою.
-const MAP_STRIP = 88;
 const DRAG_START = 6;
 const DRAG_SNAP = 56;
 
@@ -32,18 +31,40 @@ export type ExploreNav = {
   /** Кнопка «на карті» над фото: ця сама карта, наведена на одне житло. */
   onMap: (x: ListingSummary) => void;
   onApplications: () => void;
-  onFavorites: () => void;
-  /** Є завершені оренди — чип веде до них. */
-  onPast?: () => void;
 };
+
+type Tab = "all" | "me" | "fav";
+const TABS: { key: Tab; label: TextKey }[] = [
+  { key: "all", label: "src_tab_all" },
+  { key: "me", label: "src_tab_me" },
+  { key: "fav", label: "fav_title" },
+];
 
 // Екран розмонтовується, коли відкриваємо картку; повертаючись, людина чекає ту саму карту,
 // ту саму квартиру й той самий список.
 type Session = { key: string; page: SearchPage; items: ListingSummary[]; pins: MapPin[] };
-let lastSession: Session | null = null;
+type Sessions = Record<string, Session>;
+let lastSessions: Sessions = {};
+let lastTab: Tab | null = null;
 let lastScroll = 0;
 type View = { key: string; camera: Camera | null; picked: ListingSummary[]; open: boolean };
 let lastView: View | null = null;
+
+/** Сповіщення про нові під фільтр ведуть у «Для мене», хоч би що було відкрито востаннє. */
+export function showForMe() {
+  lastTab = null;
+  lastView = null;
+  lastScroll = 0;
+}
+
+/** Без фільтра «Для мене» порожня за змістом — тоді «Всі». */
+function startTab(filter: Filter): Tab {
+  if (!hasFilter(filter)) return lastTab === "fav" ? "fav" : "all";
+  return lastTab ?? "me";
+}
+
+const queryOf = (tab: Tab, filter: Filter): Filter => (tab === "me" ? filter : cityOnly(filter));
+const keyOf = (tab: Tab, filter: Filter) => (tab === "fav" ? "fav" : filterKey(queryOf(tab, filter)));
 
 const viewOf = (x: ListingSummary, key: string): View => ({
   key,
@@ -56,9 +77,11 @@ const viewOf = (x: ListingSummary, key: string): View => ({
 export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: ExploreNav; focus?: ListingSummary; onBack?: () => void }) {
   const [filter, setFilter] = useState(loadFilter);
   const [filtering, setFiltering] = useState(false);
-  const key = filterKey(filter);
+  const [tab, setTab] = useState(() => startTab(filter));
+  const key = keyOf(tab, filter);
   const restored = focus ? viewOf(focus, key) : lastView?.key === key ? lastView : null;
-  const [data, setData] = useState<Session | null>(lastSession?.key === key ? lastSession : null);
+  const [sessions, setSessions] = useState(lastSessions);
+  const data = sessions[key] ?? null;
   const [options, setOptions] = useState<SearchOptions | null>(null);
   const { data: apps } = useLiveData<Application[]>(api.myApplications);
   const [picked, setPicked] = useState<ListingSummary[]>(restored?.picked ?? []);
@@ -72,12 +95,14 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
   const searchRun = useRef(0);
 
   useEffect(() => {
-    lastSession = data;
-  }, [data]);
+    lastSessions = sessions;
+  }, [sessions]);
   useEffect(() => {
     // Карта одного житла — окремий екран: звідки прийшли, там усе лишається як було.
-    if (!focus) lastView = { key, camera, picked, open };
-  }, [focus, key, camera, picked, open]);
+    if (focus) return;
+    lastView = { key, camera, picked, open };
+    lastTab = tab;
+  }, [focus, tab, key, camera, picked, open]);
 
   // Карту тягнуть пальцем униз — Telegram не має сприймати це як «закрити застосунок».
   useEffect(() => holdVerticalSwipes(webApp), [webApp]);
@@ -85,18 +110,27 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
   useEffect(() => {
     const run = ++searchRun.current;
     setError(null);
-    Promise.all([api.search({ ...filter, offset: 0 }), api.searchMap({ ...filter, offset: 0 })])
+    const query = { ...queryOf(tab, filter), offset: 0 };
+    (tab === "fav" ? api.favorites().then(favorites) : Promise.all([api.search(query), api.searchMap(query)]))
       .then(([page, pins]) => {
-        if (run !== searchRun.current) return; // фільтр уже інший
-        // Довантажені сторінки не викидаємо: людина могла повернутись із середини списку.
-        setData((d) => (d?.key === key && d.items.length > page.items.length && d.page.total === page.total ? { ...d, pins } : { key, page, items: page.items, pins }));
+        if (run !== searchRun.current) return; // вкладка чи фільтр уже інші
+        setSessions((all) => {
+          const d = all[key];
+          // Довантажені сторінки не викидаємо: людина могла повернутись із середини списку.
+          const keep = tab !== "fav" && d && d.items.length > page.items.length && d.page.total === page.total;
+          return { ...all, [key]: keep ? { ...d, pins } : { key, page, items: page.items, pins } };
+        });
       })
       .catch((e: unknown) => run === searchRun.current && setError(errorText(e)));
+  }, [tab, filter, key]);
+
+  const city = filter.city_code ?? undefined;
+  useEffect(() => {
     api
-      .searchOptions(filter.city_code ?? undefined)
+      .searchOptions(city)
       .then(setOptions)
       .catch(() => undefined);
-  }, [filter, key]);
+  }, [city]);
 
   async function more() {
     if (!data) return;
@@ -104,9 +138,9 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
     setBusy(true);
     setError(null);
     try {
-      const page = await api.search({ ...filter, offset: data.items.length });
+      const page = await api.search({ ...queryOf(tab, filter), offset: data.items.length });
       if (run !== searchRun.current) return;
-      setData({ ...data, page, items: [...data.items, ...page.items] });
+      setSessions((all) => ({ ...all, [key]: { ...data, page, items: [...data.items, ...page.items] } }));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -133,19 +167,36 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
     setPicked([]);
   }, []);
 
+  function show(next: Tab, by = filter) {
+    if (keyOf(next, by) !== key) {
+      clear();
+      lastScroll = 0;
+    }
+    setTab(next);
+  }
+
+  // Фільтра ще немає — «Для мене» починається з нього.
+  function choose(next: Tab) {
+    if (next === "me" && !hasFilter(filter)) setFiltering(true);
+    else show(next);
+  }
+
   function applyFilter() {
     setFiltering(false);
     const next = loadFilter();
-    if (filterKey(next) === key) return;
-    clear();
-    lastScroll = 0;
+    const mine = hasFilter(next);
+    show(mine ? "me" : tab === "fav" ? "fav" : "all", next);
+    if (filterKey(next) === filterKey(filter)) return;
+    // Список під старий фільтр більше не знадобиться.
+    const old = filterKey(filter);
+    if (hasFilter(filter)) setSessions((all) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== old)));
     setFilter(next);
   }
 
   function change(x: ListingSummary) {
     const swap = (xs: ListingSummary[]) => xs.map((y) => (y.id === x.id ? { ...y, is_favorite: x.is_favorite } : y));
     setPicked(swap);
-    setData((d) => d && { ...d, items: swap(d.items) });
+    setSessions((all) => Object.fromEntries(Object.entries(all).map(([id, d]) => [id, { ...d, items: swap(d.items) }])));
   }
 
   // Обране житло може не проходити фільтр або вже бути зняте — на карті воно все одно є.
@@ -158,24 +209,10 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
 
   const c = counts(filter, options?.completeness_min ?? 40);
   const items = data?.items ?? [];
-  const found = c.total > 0 && data ? t("src_found", { n: String(data.page.total) }) : t("ts_fresh");
-  const title = <h2>{found}</h2>;
-  const nothing = data && items.length === 0 && <p className="hint left">{t(c.total > 0 ? "src_nothing" : "src_nothing_all")}</p>;
+  const heading = tab === "fav" ? t("fav_title") : tab === "me" ? (data ? t("src_found", { n: String(data.page.total) }) : t("src_tab_me")) : t("ts_fresh");
+  const empty = data && items.length === 0;
+  const nothing = empty && <p className="hint left">{t(tab === "fav" ? "fav_empty" : tab === "me" ? "src_nothing" : "src_nothing_all")}</p>;
   const expanded = open || mapFailed;
-
-  const filterButton = (className: string) => (
-    <button type="button" className={className} onClick={() => setFiltering(true)}>
-      <Icon name="filter" size={className === "chip" ? 16 : 20} />
-      {t("src_filters")}
-      {c.total > 0 && <span className="count">{c.total}</span>}
-    </button>
-  );
-  const chip = (icon: IconName, label: string, onClick: () => void, bubbles?: ReactNode) => (
-    <button type="button" className="chip" onClick={onClick}>
-      <Icon name={icon} size={16} /> {label}
-      {bubbles}
-    </button>
-  );
 
   const small = (
     <>
@@ -186,7 +223,7 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
       ) : (
         <>
           <button type="button" className="peek-title" onClick={() => setOpen(true)}>
-            {title}
+            <h2>{heading}</h2>
           </button>
           {!data && !error && <div className="skeleton" />}
           {nothing || <Strip items={items.slice(0, STRIP_MAX)} onOpen={nav.onListing} />}
@@ -196,17 +233,33 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
     </>
   );
 
+  const head = (
+    <div className="sheet-tabs">
+      <div role="group" aria-label={t("nav_search")}>
+        {TABS.map((x) => (
+          <button key={x.key} type="button" aria-pressed={x.key === tab} onClick={() => choose(x.key)}>
+            {t(x.label)}
+          </button>
+        ))}
+      </div>
+      {tab !== "fav" && (
+        <button type="button" className="icon-button" aria-label={t("src_filters")} onClick={() => setFiltering(true)}>
+          <Icon name="filter" size={24} />
+          {c.total > 0 && <span className="count">{c.total}</span>}
+        </button>
+      )}
+      {!mapFailed && (
+        <button type="button" className="icon-button" aria-label={t("src_to_map")} onClick={() => setOpen(false)}>
+          <Icon name="map" size={24} />
+        </button>
+      )}
+    </div>
+  );
+
   const full = (
     <>
-      <div className="chips quick-links">
-        {filterButton("chip")}
-        {chip("heart", t("fav_title"), nav.onFavorites)}
-        {chip("send", t("ap_my_title"), nav.onApplications, <ApplicationBubbles items={apps ?? []} />)}
-        {nav.onPast && chip("key", t("ls_other_title"), nav.onPast)}
-      </div>
-      {title}
       {!data && !error && <div className="skeleton" />}
-      {nothing}
+      {tab === "fav" && empty ? <EmptyState pose="search">{t("fav_empty")}</EmptyState> : nothing}
       <div className="result-list">
         {items.map((x) => (
           <ResultCard key={x.id} item={x} onOpen={() => nav.onListing(x.id)} onMap={nav.onMap} onChange={change} />
@@ -222,7 +275,8 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
   );
 
   return (
-    <Screen fill onBack={onBack}>
+    // Шторка на всю сторінку: «Назад» спершу повертає до карти.
+    <Screen fill onBack={open && !mapFailed ? () => setOpen(false) : onBack}>
       <div className="explore" style={{ ["--peek" as string]: `${peek}px` }}>
         {!mapFailed && (
           <Suspense fallback={null}>
@@ -251,11 +305,15 @@ export function Explore({ webApp, nav, focus, onBack }: { webApp: WebApp; nav: E
               </span>
               <ApplicationBubbles items={apps ?? []} />
             </button>
-            {filterButton("map-tool")}
+            <button type="button" className="map-tool" onClick={() => setFiltering(true)}>
+              <Icon name="filter" size={20} />
+              {t("src_filters")}
+              {c.total > 0 && <span className="count">{c.total}</span>}
+            </button>
           </div>
         )}
         {filtering && <FilterSheet onClose={applyFilter} />}
-        <BottomSheet open={expanded} fixed={mapFailed} onOpen={setOpen} onDismiss={picked.length ? clear : undefined} onPeek={setPeek} small={small} full={full} />
+        <BottomSheet open={expanded} fixed={mapFailed} onOpen={setOpen} onDismiss={picked.length ? clear : undefined} onPeek={setPeek} tab={tab} head={head} small={small} full={full} />
       </div>
     </Screen>
   );
@@ -311,6 +369,12 @@ function PickCard({ item, onOpen, onChange }: { item: ListingSummary; onOpen: ()
   );
 }
 
+/** Обране — теж список і позначки на карті; зняте з публікації на карту не ставимо. */
+function favorites(items: ListingSummary[]): [SearchPage, MapPin[]] {
+  const pins = items.flatMap(({ id, actual, lat, lon, price_amount }) => (!actual || lat == null || lon == null ? [] : [{ id, lat, lon, price_amount }]));
+  return [{ items, total: items.length, offset: 0, page_size: items.length }, pins];
+}
+
 /** Шторка над картою: тягнеться пальцем, тап по ручці перемикає. Висоту згорнутої міряємо за вмістом. */
 function BottomSheet({
   open,
@@ -318,6 +382,8 @@ function BottomSheet({
   onOpen,
   onDismiss,
   onPeek,
+  tab,
+  head,
   small,
   full,
 }: {
@@ -328,6 +394,10 @@ function BottomSheet({
   /** Потягнули вниз згорнуту: прибрати обрану квартиру. */
   onDismiss?: () => void;
   onPeek: (height: number) => void;
+  /** Інша вкладка — інший список, з початку. */
+  tab: string;
+  /** Рядок вкладок над списком: стоїть на місці, поки список гортається. */
+  head: ReactNode;
   small: ReactNode;
   full: ReactNode;
 }) {
@@ -358,8 +428,8 @@ function BottomSheet({
     dragged.current = false;
     const el = sheet.current;
     if (fixed || !el || release.current || (e.pointerType === "mouse" && e.button !== 0)) return;
-    // Розгорнуту тягнемо лише за ручку: решта — прокрутка списку.
-    if (open && !(e.target as Element).closest(".peek-grip")) return;
+    // Розгорнуту тягнемо за ручку чи рядок вкладок: решта — прокрутка списку.
+    if (open && !(e.target as Element).closest(".peek-grip, .sheet-tabs")) return;
     const { pointerId, clientY } = e;
     let dy = 0;
     const move = (ev: PointerEvent) => {
@@ -397,7 +467,6 @@ function BottomSheet({
     <section
       ref={sheet}
       className={`explore-sheet${open ? " open" : ""}`}
-      style={{ top: fixed ? 0 : MAP_STRIP }}
       onPointerDown={down}
       // Після перетягування палець відпускають над карткою — це не тап по ній.
       onClickCapture={(e) => {
@@ -406,7 +475,8 @@ function BottomSheet({
       }}
     >
       {!fixed && <button type="button" className="peek-grip" aria-expanded={open} aria-label={t("ts_fresh")} onClick={() => onOpen(!open)} />}
-      <div key={open ? "full" : "small"} ref={body} className={open ? "sheet-full" : "sheet-small"} onScroll={(e) => open && (lastScroll = e.currentTarget.scrollTop)}>
+      {open && head}
+      <div key={open ? `full:${tab}` : "small"} ref={body} className={open ? "sheet-full" : "sheet-small"} onScroll={(e) => open && (lastScroll = e.currentTarget.scrollTop)}>
         {open ? full : small}
       </div>
     </section>

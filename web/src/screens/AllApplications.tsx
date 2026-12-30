@@ -116,7 +116,8 @@ function Overview({ items, current, onOpen, onClose }: { items: Application[]; c
 
   return createPortal(
     <div className={`overview${leaving ? " leaving" : ""}`} role="dialog" aria-modal="true" aria-label={t("ap_all")}>
-      <Header onBack={() => void pick(null)} title={t("ap_all")} />
+      <Header onBack={() => void pick(null)} />
+      <h1 className="page-title">{t("ap_all")}</h1>
       <div className="overview-strip" onClick={(e) => e.target === e.currentTarget && void pick(null)}>
         <div ref={track} className="overview-track" style={{ paddingInline: `calc(50vw - ${(width * SCALE) / 2}px)` }}>
           {items.map((x) => (

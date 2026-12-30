@@ -1,5 +1,5 @@
-// Пошук для орендаря (M6, BOT_FLOWS §5, FR-SRC-1..6): фільтри, сповіщення про нові, обране й саме
-// оголошення. Карта зі списком — Explore.tsx (ADR 0038).
+// Пошук для орендаря (M6, BOT_FLOWS §5, FR-SRC-1..6): фільтри, сповіщення про нові й саме
+// оголошення. Карта зі списком і обраним — Explore.tsx (ADR 0038, 0052).
 // Фільтр глобальний і зберігається на пристрої одразу (FR-SRC-1).
 // Адреса — вулиця й будинок; квартира, під'їзд і поверх — після схвалення заявки
 // (FR-LST-4, ADR 0021).
@@ -11,7 +11,7 @@ import { Cells, Option } from "../choice";
 import { t, tn, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { type WebApp } from "../telegram";
-import { Field, areaText, Avatar, EmptyState, errorText, formatAddress, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { Field, areaText, Avatar, errorText, formatAddress, NavContext, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { Facade } from "../facade";
 import { dayMonth, Rows, SectionRow } from "../sections";
 import { ApplySheet } from "./Applications";
@@ -110,6 +110,12 @@ export function counts(f: Filter, floor: number) {
   const profile = (f.completeness_min ?? 0) > floor ? 1 : 0;
   return { place, price, districts, living, amenities, profile, total: place + price + districts + living + amenities + profile };
 }
+
+/** Чи вибрано хоч щось: тоді є що показати у вкладці «Для мене». */
+export const hasFilter = (f: Filter) => counts(f, 0).total > 0;
+
+/** Усе місто: той самий фільтр без жодної умови. */
+export const cityOnly = (f: Filter): Filter => ({ ...EMPTY, city_code: f.city_code });
 
 // ------------------------------------------------------------- SRC-FILTER
 
@@ -222,7 +228,7 @@ export function FilterSheet({ onClose }: { onClose: () => void }) {
             {t("src_fold_profile")}
             <output>{completeness <= floor ? t("src_completeness_any") : k("src_completeness_from", { n: String(completeness) })}</output>
           </h3>
-          <Slider min={floor} max={100} step={5} value={completeness} label={t("src_fold_profile")} text={(n) => `${n}%`} onChange={(n) => patch({ completeness_min: n })} />
+          <Slider min={floor} max={100} step={5} value={completeness} label={t("src_fold_profile")} text={(n) => `${n}%`} onChange={(n) => patch({ completeness_min: n <= floor ? 0 : n })} />
           <p className="hint small">{t("src_completeness_hint")}</p>
 
           {error && <p className="error">{error}</p>}
@@ -721,34 +727,5 @@ function BlockListing({ id, onDone }: { id: string; onDone: () => void }) {
         </Sheet>
       )}
     </>
-  );
-}
-
-// ------------------------------------------------------------- FAV-LIST: обране
-
-export function FavoritesScreen({ onBack, onOpen, onMap }: { onBack: () => void; onOpen: (id: string) => void; onMap: (x: ListingSummary) => void }) {
-  const [items, setItems] = useState<ListingSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api
-      .favorites()
-      .then(setItems)
-      .catch((e: unknown) => setError(errorText(e)));
-  }, []);
-
-  return (
-    <Screen onBack={onBack} title={t("fav_title")}>
-      {error && <p className="error">{error}</p>}
-      {items && items.length === 0 && <EmptyState pose="search">{t("fav_empty")}</EmptyState>}
-      {items && items.length > 0 && (
-        <div className="result-list">
-          {items.map((x) => (
-            <ResultCard key={x.id} item={x} onOpen={() => onOpen(x.id)} onMap={onMap} onChange={(y) => setItems((xs) => xs?.map((z) => (z.id === y.id ? y : z)) ?? null)} />
-          ))}
-        </div>
-      )}
-      {!items && !error && <p className="hint">{t("loading")}</p>}
-    </Screen>
   );
 }

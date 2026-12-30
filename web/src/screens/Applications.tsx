@@ -197,6 +197,7 @@ export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => vo
   return (
     <Screen
       onBack={onBack}
+      title={t("ap_my_title")}
       actions={
         groups.closed.length > 0 && (
           <button type="button" className="icon-button" aria-label={t("ap_group_closed")} onClick={onHistory}>
@@ -205,7 +206,6 @@ export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => vo
         )
       }
     >
-      <h1 className="page-title">{t("ap_my_title")}</h1>
       {error && <p className="error">{error}</p>}
       {items && !current && <EmptyState pose="search">{t("ap_my_empty")}</EmptyState>}
       {current && (
@@ -239,8 +239,7 @@ export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => vo
 export function PastApplications({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
   const { data: items, error } = useLiveData<Application[]>(api.myApplications);
   return (
-    <Screen onBack={onBack}>
-      <h1 className="page-title">{t("ap_group_closed")}</h1>
+    <Screen onBack={onBack} title={t("ap_group_closed")}>
       {error && <p className="error">{error}</p>}
       {items && <TenantRows items={groupApplications(items).closed} onOpen={onOpen} />}
       {!items && !error && <div className="skeleton" />}

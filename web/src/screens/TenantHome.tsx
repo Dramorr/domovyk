@@ -24,15 +24,15 @@ export function TenantHome({
   nav,
   onOpen,
   explore,
-  onRenting,
+  onLeases,
 }: {
   webApp: WebApp;
   nav: LeaseNav;
   onOpen: (id: string) => void;
   /** Куди веде карта, поки оренди немає. */
   explore: ExploreNav;
-  /** Чи є жива оренда: з нею пошук — окремий розділ меню, без неї він і є головною. */
-  onRenting: (renting: boolean) => void;
+  /** Чи є жива оренда й завершені: від цього залежать «Пошук» та «Інші оренди» в меню. */
+  onLeases: (live: boolean, past: boolean) => void;
 }) {
   const [items, setItems] = useState<LeaseSummary[] | null>(lastItems);
   const [error, setError] = useState<string | null>(null);
@@ -50,14 +50,14 @@ export function TenantHome({
   useLive(() => load(true));
   useEffect(() => {
     lastItems = items;
-    if (items) onRenting(items.some((l) => isOpenLease(l.status)));
-  }, [items, onRenting]);
+    if (items) onLeases(items.some((l) => isOpenLease(l.status)), items.some((l) => !isOpenLease(l.status)));
+  }, [items, onLeases]);
 
   const open = (items ?? []).filter((l) => isOpenLease(l.status)).sort((a, b) => (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9));
   const main = open[0];
   const rest = (items ?? []).filter((l) => l.id !== main?.id);
 
-  if (items && !main) return <Explore webApp={webApp} nav={{ ...explore, onPast: rest.length > 0 ? explore.onPast : undefined }} />;
+  if (items && !main) return <Explore webApp={webApp} nav={explore} />;
 
   return (
     <Screen>
@@ -76,7 +76,7 @@ export function TenantHome({
   );
 }
 
-/** Завершені оренди: з шторки на карті, поки живої немає. */
+/** Завершені оренди: з меню, поки живої немає. */
 export function PastLeases({ webApp, onBack, onOpen }: { webApp: WebApp; onBack: () => void; onOpen: (id: string) => void }) {
   const [items, setItems] = useState<LeaseSummary[] | null>(lastItems);
   const [error, setError] = useState<string | null>(null);

@@ -24,7 +24,7 @@ export function useArt(): (name: Art) => string {
 
 // ------------------------------------------------------------- навігація
 
-export type Tab = "home" | "search" | "moderation" | "profile" | "settings";
+export type Tab = "home" | "search" | "applications" | "past-leases" | "moderation" | "profile" | "settings";
 export type Mode = "tenant" | "landlord";
 
 type Nav = {
@@ -34,6 +34,8 @@ type Nav = {
   modCount: number | null;
   /** «Пошук» у меню орендаря: лише коли головна — не він. */
   searchInMenu: boolean;
+  /** «Інші оренди» у меню: є завершені, а живої немає (з живою вони під нею на головній). */
+  pastInMenu: boolean;
   /** Непрочитані сповіщення — число на дзвіночку в шапці. */
   unread: number;
   openNotifications: () => void;
@@ -72,6 +74,12 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
     ...(tenant && nav.searchInMenu
       ? [{ key: "search", icon: "search" as const, label: t("nav_search"), onClick: pick(() => nav.go("search")), active: nav.active === "search" }]
       : []),
+    ...(tenant
+      ? [{ key: "applications", icon: "send" as const, label: t("ap_my_title"), onClick: pick(() => nav.go("applications")), active: nav.active === "applications" }]
+      : []),
+    ...(tenant && nav.pastInMenu
+      ? [{ key: "past-leases", icon: "key" as const, label: t("ls_other_title"), onClick: pick(() => nav.go("past-leases")), active: nav.active === "past-leases" }]
+      : []),
     ...(nav.isStaff
       ? [
           {
@@ -88,7 +96,7 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
     { key: "settings", icon: "settings", label: t("set_title"), onClick: pick(() => nav.go("settings")), active: nav.active === "settings" },
   ];
   const more: MenuItem[] = [
-    ...(nav.links.bot ? [{ key: "bot", icon: "send" as const, label: t("menu_write_us"), onClick: pick(() => nav.openTelegram(nav.links.bot)) }] : []),
+    ...(nav.links.bot ? [{ key: "bot", icon: "chat" as const, label: t("menu_write_us"), onClick: pick(() => nav.openTelegram(nav.links.bot)) }] : []),
     { key: "about", icon: "info", label: t("menu_about"), onClick: pick(() => nav.openLink(nav.links.about)) },
     ...(nav.links.terms ? [{ key: "terms", icon: "doc" as const, label: t("menu_terms"), onClick: pick(() => nav.openLink(nav.links.terms)) }] : []),
     ...(nav.links.privacy
@@ -234,17 +242,8 @@ function useNativeBack(onBack?: () => void): boolean {
   return !!button;
 }
 
-export function Header({
-  onBack,
-  title,
-  subtitle,
-  actions,
-}: {
-  onBack?: () => void;
-  title?: string;
-  subtitle?: string;
-  actions?: ReactNode;
-}) {
+/** Шапка однакова всюди: логотип, «Домовик», дзвіночок, меню. Назва сторінки — на самій сторінці. */
+export function Header({ onBack, actions }: { onBack?: () => void; actions?: ReactNode }) {
   const nav = useContext(NavContext);
   const [menu, setMenu] = useState(false);
   const art = useArt();
@@ -266,16 +265,7 @@ export function Header({
       ) : (
         logo
       )}
-      {title && subtitle ? (
-        <span className="appbar-titles">
-          <span className="appbar-title">{title}</span>
-          <span className="appbar-sub">{subtitle}</span>
-        </span>
-      ) : title ? (
-        <span className="appbar-title">{title}</span>
-      ) : (
-        <span className="brand">Домовик</span>
-      )}
+      <span className="brand">Домовик</span>
       {/* Дії сторінки (дзвіночок сповіщень тощо) — праворуч, перед меню. */}
       {(actions || nav) && (
         <span className="appbar-actions">
@@ -318,9 +308,9 @@ export function Screen({
 }: {
   children: ReactNode;
   onBack?: () => void;
-  /** Заголовок у верхній панелі (на внутрішніх екранах). */
+  /** Назва сторінки — першим рядком вмісту, не в шапці. */
   title?: string;
-  /** Другий рядок під заголовком (адреса, яку редагуємо). */
+  /** Рядок під назвою (адреса, яку редагуємо). */
   subtitle?: string;
   /** Іконки-дії сторінки в шапці. */
   actions?: ReactNode;
@@ -333,8 +323,16 @@ export function Screen({
 }) {
   return (
     <div className={`app${fill ? " fill" : ""}${hero ? " with-hero" : ""}`}>
-      {hero ? <Hero onBack={onBack} {...hero} /> : <Header onBack={onBack} title={title} subtitle={subtitle} actions={actions} />}
-      <main className={`screen${center ? " center" : ""}`}>{children}</main>
+      {hero ? <Hero onBack={onBack} {...hero} /> : <Header onBack={onBack} actions={actions} />}
+      <main className={`screen${center ? " center" : ""}`}>
+        {title && (
+          <div className="page-head">
+            <h1 className="page-title">{title}</h1>
+            {subtitle && <p className="page-lead">{subtitle}</p>}
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }
