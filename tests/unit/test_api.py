@@ -101,6 +101,20 @@ async def test_profile_endpoints(client: httpx.AsyncClient, now: datetime) -> No
     assert r.json()["display_name"] == "Соля"
 
 
+async def test_feedback_endpoint(client: httpx.AsyncClient, now: datetime) -> None:
+    await _register(client, now)
+    admin = _auth(now, user_id=ADMIN_TG, first_name="Олег")
+    r = await client.post("/api/v1/feedback", json={"text": "Привіт"}, headers=_auth(now))
+    assert r.status_code == 503  # адміна ще немає — не вдаємо, що передали
+    body = {"display_name": "Олег", "terms_version": TERMS_V, "privacy_version": PRIVACY_V}
+    assert (await client.post("/api/v1/register", json=body, headers=admin)).status_code == 201
+    await client.get("/api/v1/me", headers=admin)
+    r = await client.post("/api/v1/feedback", json={"text": "Привіт"}, headers=_auth(now))
+    assert r.status_code == 204
+    r = await client.post("/api/v1/feedback", json={"text": " "}, headers=_auth(now))
+    assert (r.status_code, r.json()["field"]) == (422, "text")
+
+
 async def test_delete_account(client: httpx.AsyncClient, now: datetime) -> None:
     await _register(client, now)
     assert (await client.delete("/api/v1/me", headers=_auth(now))).status_code == 204

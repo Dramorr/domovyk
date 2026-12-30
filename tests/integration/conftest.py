@@ -18,7 +18,13 @@ from domovyk.adapters.images.pillow import PillowImageProcessor
 from domovyk.adapters.receipts.pdf import PdfReceiptReader
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
 from domovyk.adapters.streets.bundled import BundledStreets
-from domovyk.container import Services, wire_contracts, wire_guards, wire_listings
+from domovyk.container import (
+    Services,
+    wire_applications,
+    wire_contracts,
+    wire_guards,
+    wire_listings,
+)
 from domovyk.core.clock import FixedClock
 from domovyk.core.crypto import Cipher
 from domovyk.core.db import make_engine, make_sessionmaker
@@ -31,6 +37,7 @@ from domovyk.modules.chat.repository import SqlChatRepository
 from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.repository import SqlContractsRepository
 from domovyk.modules.contracts.service import ContractsConfig, ContractsService
+from domovyk.modules.feedback.service import FeedbackConfig, FeedbackService
 from domovyk.modules.leases.repository import SqlLeasesRepository
 from domovyk.modules.leases.service import LeasesConfig, LeasesService
 from domovyk.modules.listings.repository import SqlListingsRepository
@@ -233,9 +240,7 @@ def services(engine: AsyncEngine, it_clock: FixedClock) -> Services:
     wire_listings(users, properties, leases, listings)
     listings.set_published_hook(search.on_published)
     leases.set_cancelled_hook(applications.on_lease_cancelled)
-    listings.set_rented_hook(applications.on_listings_rented)
-    listings.set_blocked_hook(applications.on_listings_blocked)
-    showings.set_cancelled_hook(applications.on_slot_cancelled)
+    wire_applications(listings, showings, applications)
     return Services(
         users=users,
         moderation=moderation,
@@ -251,6 +256,7 @@ def services(engine: AsyncEngine, it_clock: FixedClock) -> Services:
         search=search,
         showings=showings,
         applications=applications,
+        feedback=FeedbackService(tx, users, notifications, analytics, it_clock, FeedbackConfig()),
         overview=OverviewService(
             properties, listings, applications, leases, contracts, payments, utilities
         ),

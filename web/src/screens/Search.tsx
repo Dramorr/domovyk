@@ -548,10 +548,8 @@ export function ListingView({
 
       {!card.is_mine && card.actual && (
         <>
-          <p className="hint">{t("src_no_money")}</p>
           {!mine && (
             <>
-              <p className="hint">{t("src_address_hidden")}</p>
               <div className="sticky-spacer" />
               <div className="sticky-action">
                 <button className="button" disabled={mine === undefined} onClick={() => setApplying(true)}>

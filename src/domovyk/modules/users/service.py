@@ -214,6 +214,11 @@ class UsersService:
         async with self._tx.begin() as tx:
             return await self._repo(tx).list_staff_ids()
 
+    async def admin_ids(self) -> list[uuid.UUID]:
+        """Активні адміни — кому слати «Написати нам» (FR-BETA-3)."""
+        async with self._tx.begin() as tx:
+            return await self._repo(tx).list_admin_ids()
+
     async def get_tenant_profile(self, telegram_uid: int) -> TenantProfile:
         user = await self.require_active(telegram_uid)
         async with self._tx.begin() as tx:

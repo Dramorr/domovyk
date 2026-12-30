@@ -33,6 +33,10 @@ class NotificationsRepository(Protocol):
         """Скільки сповіщень цього типу людині поставлено в чергу від `since`."""
         ...
 
+    async def count_recent(self, user_id: uuid.UUID, key_prefix: str, since: datetime) -> int:
+        """Скільки сповіщень людині з таким початком dedupe_key пішло після `since` або ще чекає."""
+        ...
+
     async def prefs(
         self, user_id: uuid.UUID, lease_id: uuid.UUID
     ) -> dict[str, tuple[bool, dict[str, Any]]]: ...
@@ -212,6 +216,18 @@ class SqlNotificationsRepository:
                 NotificationRow.user_id == user_id,
                 NotificationRow.type == type_,
                 NotificationRow.created_at >= since,
+            )
+        )
+        return int(count or 0)
+
+    async def count_recent(self, user_id: uuid.UUID, key_prefix: str, since: datetime) -> int:
+        count = await self._s.scalar(
+            select(func.count())
+            .select_from(NotificationRow)
+            .where(
+                NotificationRow.user_id == user_id,
+                NotificationRow.dedupe_key.startswith(key_prefix, autoescape=True),
+                NotificationRow.send_after > since,
             )
         )
         return int(count or 0)

@@ -496,7 +496,7 @@ export function ApplicationScreen({
     { title: t("path_keys") },
   ];
 
-  const closedHint = !pending && !turn ? k(`ap_hint_${card.my_role}_${card.status}`, { reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "" }) : null;
+  const closedHint = !pending && !turn ? k(landlord && card.decline_reason === "closed" ? "ap_hint_landlord_closed" : `ap_hint_${card.my_role}_${card.status}`, { reason: card.decline_reason ? k(`ap_reason_${card.decline_reason}`) : "" }) : null;
   // Поки заявка без відповіді, власник відповідає на аркуші; далі передумати можна внизу сторінки.
   const no = card.can_withdraw ? "ap_withdraw" : landlord && card.can_decline && !pending ? "ap_decline" : null;
 

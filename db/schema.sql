@@ -395,7 +395,7 @@ CREATE TABLE applications (
     status                  application_status NOT NULL DEFAULT 'pending',
     message                 text CHECK (message IS NULL OR char_length(message) <= 500),
     decline_reason          text CHECK (decline_reason IS NULL
-                                        OR decline_reason IN ('rented', 'terms', 'other', 'removed')),
+                                        OR decline_reason IN ('rented', 'terms', 'other', 'removed', 'closed')),
     lease_id                uuid REFERENCES leases(id) ON DELETE SET NULL,  -- оренда із заявки
     slot_id                 uuid REFERENCES showing_slots(id) ON DELETE SET NULL,
     showing_tenant_answer   text CHECK (showing_tenant_answer IN ('done', 'no_show', 'moved')),

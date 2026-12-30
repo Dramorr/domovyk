@@ -387,6 +387,62 @@ async def test_slot_cancelled_frees_bookings(env: tuple[Services, FakeDb]) -> No
     assert len(board.slots) == 2 and all(not x.booked for x in board.slots)
 
 
+async def test_new_times_told_once(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    """Власник додав час: погоджений без запису дізнається, але не на кожну правку."""
+    s, db = env
+    prop_id, apps = await _approved(s, db, tenants=(TENANT, OTHER))
+    tenant, other = await _uid(s, TENANT), await _uid(s, OTHER)
+
+    def told(user_id: uuid.UUID) -> int:
+        return _events(db, user_id).count("times_opened")
+
+    slot = await _slot(s, prop_id)
+    assert (told(tenant), told(other), told(await _uid(s, OWNER))) == (1, 1, 0)
+    await s.applications.book(TENANT, apps[0], ShowingIn(slot_id=slot))
+    for days in range(1, 4):  # правки поспіль
+        clock.advance(timedelta(minutes=5))
+        day = TOMORROW + timedelta(days=days)
+        await s.showings.set_day(OWNER, prop_id, DayIn(day=day, first=time(9), last=time(12)))
+    assert (told(tenant), told(other)) == (1, 1)
+
+    clock.advance(timedelta(minutes=40))
+    fewer = DayIn(day=TOMORROW + timedelta(days=1), first=time(9), last=time(10))
+    await s.showings.set_day(OWNER, prop_id, fewer)  # годин поменшало — новини немає
+    assert (told(tenant), told(other)) == (1, 1)
+    more = DayIn(day=TOMORROW + timedelta(days=5), first=time(9), last=time(10))
+    await s.showings.set_day(OWNER, prop_id, more)  # записаному інший час не потрібен
+    assert (told(tenant), told(other)) == (1, 2)
+
+
+async def test_new_times_wait_for_morning(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    s, db = env
+    prop_id, _ = await _approved(s, db)
+    clock.advance(timedelta(hours=10, minutes=30))  # 22:30 за Києвом
+    for days in (1, 2):
+        day = TOMORROW + timedelta(days=days)
+        await s.showings.set_day(OWNER, prop_id, DayIn(day=day, first=time(9), last=time(9)))
+        clock.advance(timedelta(hours=1))
+    (one,) = [n for n in db.prop.notifications if n.payload.get("event") == "times_opened"]
+    assert one.send_after == datetime(2026, 11, 19, 6, tzinfo=UTC)  # 8:00
+
+
+async def test_group_opens_busy_hour(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    s, db = env
+    prop_id, apps = await _approved(s, db, tenants=(TENANT, OTHER))
+    other = await _uid(s, OTHER)
+    slot = await _slot(s, prop_id)
+    clock.advance(timedelta(hours=1))
+    for group in (True, False):  # усі години й так вільні — новини немає
+        await s.showings.set_group(OWNER, prop_id, GroupIn(group=group))
+    assert _events(db, other).count("times_opened") == 1
+    await s.applications.book(TENANT, apps[0], ShowingIn(slot_id=slot))
+    for _ in range(2):
+        await s.showings.set_group(OWNER, prop_id, GroupIn(group=True))
+        clock.advance(timedelta(hours=1))
+    assert _events(db, other).count("times_opened") == 2
+    assert _events(db, await _uid(s, TENANT)).count("times_opened") == 1
+
+
 def test_reminder_text_has_route() -> None:
     render = make_renderer("https://example.test/app/")
     aid = uuid.uuid4()

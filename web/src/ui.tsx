@@ -44,10 +44,11 @@ type Nav = {
   userName: string;
   go: (tab: Tab) => void;
   switchMode: () => void;
-  /** Зовнішнє посилання (правила, сайт) і посилання в Telegram (бот). */
+  /** «Написати нам»: шторка з відгуком. */
+  writeUs: () => void;
+  /** Зовнішнє посилання (правила, сайт). */
   openLink: (url: string) => void;
-  openTelegram: (url: string) => void;
-  links: { terms: string; privacy: string; about: string; bot: string };
+  links: { terms: string; privacy: string; about: string };
 };
 
 /** Меню й шапка зареєстрованого користувача (App дає контекст). */
@@ -155,12 +156,10 @@ function MenuSheet({ nav, onClose }: { nav: Nav; onClose: () => void }) {
               {main.map(row)}
             </nav>
             <div className="menu-foot">
-              {nav.links.bot && (
-                <button onClick={pick(() => nav.openTelegram(nav.links.bot))}>
-                  <Icon name="chat" size={20} />
-                  {t("menu_write_us")}
-                </button>
-              )}
+              <button onClick={pick(nav.writeUs)}>
+                <Icon name="chat" size={20} />
+                {t("menu_write_us")}
+              </button>
               <button onClick={() => setAbout(true)}>
                 <Icon name="info" size={20} />
                 {t("menu_about")}

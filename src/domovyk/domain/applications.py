@@ -34,7 +34,12 @@ class DeclineReason(StrEnum):
     RENTED = "rented"  # уже здано
     TERMS = "terms"  # не підходять умови
     OTHER = "other"
-    REMOVED = "removed"  # оголошення заблоковано (ставить система, не власник)
+    # Ставить система, а не власник у відмові:
+    REMOVED = "removed"  # оголошення заблоковано
+    CLOSED = "closed"  # власник зняв оголошення
+
+
+SYSTEM_REASONS = frozenset({DeclineReason.REMOVED, DeclineReason.CLOSED})
 
 
 OPEN = frozenset(

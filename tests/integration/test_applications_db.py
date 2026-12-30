@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, time
 
 import pytest
 from sqlalchemy import text
@@ -13,9 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from domovyk.container import Services
 from domovyk.domain.applications import ApplicationStatus, DeclineReason
 from domovyk.domain.leases import LeaseStatus, PayMethod
-from domovyk.modules.applications.schemas import ApplicationIn, DealAnswerIn
+from domovyk.modules.applications.schemas import ApplicationIn, DealAnswerIn, ShowingIn
 from domovyk.modules.leases.schemas import PayDetailsIn, ProposalIn, RentOfferIn
 from domovyk.modules.listings.schemas import ListingIn
+from domovyk.modules.showings.schemas import DayIn
 from tests.integration.test_leases_db import OWNER, ROOMMATE, TENANT, _setup
 from tests.unit.test_property_profile import FULL
 
@@ -133,3 +134,22 @@ async def test_application_to_lease_db(services: Services, engine: AsyncEngine) 
     assert rest.status is ApplicationStatus.DECLINED
     assert rest.decline_reason is DeclineReason.REMOVED
     assert len(await s.applications.incoming(OWNER, pid)) == 2
+
+    # Власник зняв оголошення: заявка із записаним оглядом закривається з причиною closed.
+    await s.listings.publish(OWNER, pid)
+    again = await s.applications.apply(ROOMMATE, listing_id, ApplicationIn())
+    await s.applications.approve(OWNER, again.id)
+    hour = DayIn(day=date(2026, 11, 7), first=time(11, 0), last=time(11, 0))
+    await s.showings.set_day(OWNER, pid, hour)
+    (slot,) = (await s.applications.calendar(ROOMMATE, again.id)).slots
+    await s.applications.book(ROOMMATE, again.id, ShowingIn(slot_id=slot.id))
+    await s.listings.close(OWNER, pid)
+    gone = await s.applications.card(ROOMMATE, again.id)
+    assert gone.status is ApplicationStatus.DECLINED and gone.showing is None
+    assert gone.decline_reason is DeclineReason.CLOSED
+    async with engine.connect() as conn:
+        starts = await conn.scalar(
+            text("SELECT payload->>'starts_at' FROM notifications WHERE dedupe_key LIKE :k"),
+            {"k": f"application:{again.id}:declined:%"},
+        )
+    assert starts == slot.starts_at.isoformat()

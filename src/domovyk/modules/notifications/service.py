@@ -81,6 +81,12 @@ class NotificationsService:
     ) -> int:
         return await self._repo(tx).count_since(user_id, type_.value, since)
 
+    async def count_recent(
+        self, tx: Tx, user_id: uuid.UUID, key_prefix: str, since: datetime
+    ) -> int:
+        """Скільки схожих сповіщень людина отримала після `since` або ще отримає."""
+        return await self._repo(tx).count_recent(user_id, key_prefix, since)
+
     def after_quiet_hours(self, at: datetime) -> datetime:
         """Момент `at` або кінець типових тихих годин (22–8 за Києвом), якщо він у них."""
         start, end = QUIET_HOURS_DEFAULT

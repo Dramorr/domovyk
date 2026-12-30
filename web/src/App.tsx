@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, setInitData, type Attention, type Invite, type Lease, type ListingSummary, type Me, type User } from "./api/client";
-import { BOT_USERNAME, botLink } from "./config";
+import { BOT_USERNAME } from "./config";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
 import { PropertyList } from "./screens/LandlordHome";
 import { LeaseCard, type LeaseNav, LeaseSectionScreen } from "./screens/LeaseCard";
 import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep } from "./screens/Leases";
+import { FeedbackSheet } from "./screens/Feedback";
 import { Explore, showForMe, type ExploreNav } from "./screens/Explore";
 import { PastLeases, TenantHome } from "./screens/TenantHome";
 import { ModerationCase, ModerationQueue, SignatureReview } from "./screens/Moderation";
@@ -22,7 +23,7 @@ import { NewProperty } from "./screens/Properties";
 import { RentTerms } from "./screens/RentTerms";
 import { PropertyCard, PropertySectionScreen } from "./screens/PropertyCard";
 import { LiveContext, usePulse } from "./live";
-import { getWebApp, openLink, openTelegramLink, startParam } from "./telegram";
+import { getWebApp, openLink, startParam } from "./telegram";
 import { errorText, Mascot, MeContext, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
 
 type State =
@@ -111,6 +112,9 @@ export function App() {
   const [unread, setUnread] = useState(0);
   // Що чекає дії в кожному режимі: крапка біля перемикача, коли щось є в іншому.
   const [attention, setAttention] = useState<Attention | null>(null);
+
+  // «Написати нам» відкрито — поверх будь-якого екрана.
+  const [writing, setWriting] = useState(false);
 
   // Чи є в орендаря жива оренда; null — ще не знаємо.
   const [renting, setRenting] = useState<boolean | null>(null);
@@ -236,12 +240,11 @@ export function App() {
       go: (tab: Tab) => setStack(tab === "home" ? [{ name: "home" }] : [{ name: "home" }, { name: tab }]),
       switchMode,
       openLink: (url: string) => openLink(webApp, url),
-      openTelegram: (url: string) => openTelegramLink(webApp, url),
+      writeUs: () => setWriting(true),
       links: {
         terms: state.kind === "ready" ? state.me.consent.terms_url : "",
         privacy: state.kind === "ready" ? state.me.consent.privacy_url : "",
         about: new URL(`${import.meta.env.BASE_URL}../`, window.location.href).href,
-        bot: botLink(),
       },
     }),
     [activeTab, mode, isStaff, modCount, renting, pastLeases, unread, attention, switchMode, user?.display_name, webApp, state],
@@ -557,6 +560,7 @@ export function App() {
       <MeContext.Provider value={person}>
         <LiveContext.Provider value={tick}>{screen}</LiveContext.Provider>
       </MeContext.Provider>
+      {writing && <FeedbackSheet onClose={() => setWriting(false)} />}
       <Toaster />
     </NavContext.Provider>
   );

@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Protocol
 
 from domovyk.core.clock import Clock, to_kyiv
 from domovyk.core.errors import Conflict, InvalidInput
@@ -38,6 +39,10 @@ __all__ = [
 _SLOT_LISTING = frozenset({ListingStatus.ACTIVE, ListingStatus.PAUSED})
 
 
+class TimesOpenedHook(Protocol):
+    async def __call__(self, listing_id: uuid.UUID, *, shared: bool) -> None: ...
+
+
 @dataclass(frozen=True)
 class ShowingsConfig:
     rules: SlotRules = field(default_factory=SlotRules)
@@ -60,10 +65,15 @@ class ShowingsService:
         self._clock = clock
         self._config = config
         self._cancelled_hook: Callable[[uuid.UUID], Awaitable[None]] | None = None
+        self._opened_hook: TimesOpenedHook | None = None
 
     def set_cancelled_hook(self, hook: Callable[[uuid.UUID], Awaitable[None]]) -> None:
         """Заявки, записані на скасований слот, повертаються до вибору часу."""
         self._cancelled_hook = hook
+
+    def set_opened_hook(self, hook: TimesOpenedHook) -> None:
+        """Погоджені орендарі без запису дізнаються, що з'явився час."""
+        self._opened_hook = hook
 
     # ------------------------------------------------------------- власник
 
@@ -100,7 +110,10 @@ class ShowingsService:
                 if locked is not None and locked.status is SlotStatus.OPEN:
                     await repo.set_status(slot.id, SlotStatus.CANCELLED)
                     closed.append(slot.id)
-            await repo.fill(listing.id, user.id, starts)
+            opened = await repo.fill(listing.id, user.id, starts)
+        # Спершу про новий час: записані на закриті години дізнаються своє з наступного кроку.
+        if opened and self._opened_hook is not None:
+            await self._opened_hook(listing.id, shared=False)
         if self._cancelled_hook is not None:
             for slot_id in closed:
                 await self._cancelled_hook(slot_id)
@@ -108,9 +121,16 @@ class ShowingsService:
     async def set_group(self, telegram_uid: int, property_id: uuid.UUID, data: GroupIn) -> None:
         """Кілька людей одразу чи по одному. Уже записаних не чіпає."""
         await self._users.require_active(telegram_uid)
-        await self._listings.state(telegram_uid, property_id)  # чужий об'єкт — NotFound
+        state = await self._listings.state(telegram_uid, property_id)  # чужий об'єкт — NotFound
         async with self._tx.begin() as tx:
-            await self._repo(tx).set_group(property_id, data.group)
+            repo = self._repo(tx)
+            before = await repo.group(property_id)
+            await repo.set_group(property_id, data.group)
+        listing = state.listing
+        if listing is None or listing.status not in _SLOT_LISTING:
+            return
+        if data.group and not before and self._opened_hook is not None:
+            await self._opened_hook(listing.id, shared=True)
 
     # ------------------------------------------------- для модуля applications
 

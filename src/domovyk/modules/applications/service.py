@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import uuid
 from collections.abc import Callable
@@ -106,6 +107,7 @@ class ApplicationsConfig:
     reminder_before_minutes: int = 120  # нагадування про огляд (FR-APP-4)
     check_after_minutes: int = 120  # «як пройшов огляд?» після початку (FR-APP-5)
     answer_window_hours: int = 48  # далі підсумок — з тих відповідей, що є
+    times_notify_minutes: int = 30  # «власник додав час» — не частіше
 
 
 @dataclass(frozen=True)
@@ -899,6 +901,42 @@ class ApplicationsService:
                     dedupe=f"application:{app.id}:slot_cancelled:{slot_id}",
                 )
 
+    async def on_times_opened(self, listing_id: uuid.UUID, *, shared: bool) -> None:
+        """Власник відкрив нові години: погоджені без запису дізнаються (FR-APP-4).
+
+        shared — нових годин немає, але зайняті тепер приймають ще когось. Календар правлять
+        день за днем, тож кілька правок поспіль — одне сповіщення, а вночі воно чекає ранку.
+        """
+        listing = next(iter(await self._listings.by_ids([listing_id])), None)
+        if listing is None:
+            return
+        prop = await self._prop(listing.property_id)
+        now = self._clock.now()
+        since = now - timedelta(minutes=self._config.times_notify_minutes)
+        slots = await self._showings.upcoming(listing_id) if shared else []
+        open_ids = [s.id for s in slots if s.status is SlotStatus.OPEN]
+        async with self._tx.begin() as tx:
+            repo = self._repo(tx)
+            if shared and not await repo.booked_on(open_ids):
+                return
+            for app in await repo.by_listings([listing_id]):
+                if app.status is not ApplicationStatus.APPROVED:
+                    continue
+                prefix = f"application:{app.id}:times_opened:"
+                if await self._notifications.count_recent(tx, app.tenant_user_id, prefix, since):
+                    continue
+                await self._notify(
+                    tx,
+                    app.tenant_user_id,
+                    "times_opened",
+                    app.id,
+                    prop,
+                    listing,
+                    {},
+                    dedupe=f"{prefix}{int(now.timestamp() // 60)}",
+                    send_after=self._notifications.after_quiet_hours(now),
+                )
+
     @staticmethod
     def _can_view(ctx: _Ctx) -> bool:
         return ctx.app.status in NEGOTIABLE or ctx.signing
@@ -1009,6 +1047,13 @@ class ApplicationsService:
         """Оголошення заблоковано: заявники дізнаються, що воно більше не дійсне."""
         await self._close_open(listing_ids, DeclineReason.REMOVED)
 
+    async def on_listings_closed(self, listing_ids: list[uuid.UUID]) -> None:
+        """Власник зняв оголошення: заявники дізнаються, записані огляди скасовано.
+
+        Заявку, з якої вже оформлюють договір, не чіпаємо: з нею живе оренда.
+        """
+        await self._close_open(listing_ids, DeclineReason.CLOSED)
+
     async def on_lease_cancelled(self, lease_id: uuid.UUID, actor: uuid.UUID) -> None:
         """Оренду скасовано до активації: заявка закривається разом з нею.
 
@@ -1036,20 +1081,30 @@ class ApplicationsService:
             await repo.add_history(app.id, app.status, target, actor, now)
 
     async def _close_open(self, listing_ids: list[uuid.UUID], reason: DeclineReason) -> None:
-        async with self._tx.begin() as tx:
-            open_apps = await self._repo(tx).open_on_listings(listing_ids)
         listings = {x.id: x for x in await self._listings.by_ids(listing_ids)}
-        for app in open_apps:
-            listing = listings.get(app.listing_id)
-            if listing is None:
-                continue
-            prop = await self._prop(listing.property_id)
-            ctx = _Ctx(app, listing, prop, "landlord")
-            await self._decline(ctx, reason, None)
+        # Друге коло — для заявок, які саме в цю мить змінила людина: їх перечитуємо.
+        for _ in range(2):
+            async with self._tx.begin() as tx:
+                open_apps = await self._repo(tx).open_on_listings(listing_ids)
+            for app in open_apps:
+                listing = listings.get(app.listing_id)
+                if listing is None:
+                    continue
+                prop = await self._prop(listing.property_id)
+                with contextlib.suppress(Conflict):
+                    await self._decline(_Ctx(app, listing, prop, "landlord"), reason, None)
 
     # --------------------------------------------------------------- службове
 
     async def _decline(self, ctx: _Ctx, reason: DeclineReason, actor: uuid.UUID | None) -> None:
+        params: dict[str, object] = {"reason": reason.value}
+        slot = await self._slot_of(ctx.app)
+        if (
+            slot is not None
+            and ctx.app.status is ApplicationStatus.SHOWING_SCHEDULED
+            and slot.starts_at > self._clock.now()
+        ):
+            params["starts_at"] = slot.starts_at.isoformat()  # разом із заявкою скасовано огляд
         await self._move(
             ctx,
             ApplicationStatus.DECLINED,
@@ -1065,7 +1120,7 @@ class ApplicationsService:
                 ctx.app.id,
                 ctx.prop,
                 ctx.listing,
-                {"reason": reason.value},
+                params,
             )
 
     async def _move(

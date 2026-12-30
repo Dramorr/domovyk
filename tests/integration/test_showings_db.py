@@ -64,6 +64,10 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     hour = DayIn(day=DAY, first=time(11, 0), last=time(11, 0))
     await asyncio.gather(*(s.showings.set_day(OWNER, pid, hour) for _ in range(3)))
     assert len((await s.applications.board(OWNER, pid)).slots) == 1
+    # Обом погодженим — по одному сповіщенню про новий час, скільки б разів власник не тапав.
+    told = text("SELECT count(*) FROM notifications WHERE payload->>'event' = 'times_opened'")
+    async with engine.connect() as conn:
+        assert await conn.scalar(told) == 2
     slot = (await s.applications.board(OWNER, pid)).slots[0].id
 
     # Одне місце, двоє записуються одночасно: FOR UPDATE пропускає лише одного.
@@ -118,6 +122,10 @@ async def test_showings_db(services: Services, engine: AsyncEngine, it_clock: Fi
     booked = next(x for x in (await s.applications.board(OWNER, pid)).slots if x.id == slot).booked
     assert len(booked) == 2
     await s.applications.cancel_showing(loser_tg, loser)
+
+    # Ширший проміжок і «кілька людей одразу» — у межах тих самих 30 хвилин: нових немає.
+    async with engine.connect() as conn:
+        assert await conn.scalar(told) == 2
 
     it_clock.advance(timedelta(hours=20))  # 6.11 08:00 UTC — огляд о 09:00 UTC
     stats = await s.applications.showings_tick()

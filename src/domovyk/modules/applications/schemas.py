@@ -9,7 +9,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from domovyk.domain.applications import ApplicationStatus, DealTurn, DeclineReason
+from domovyk.domain.applications import (
+    SYSTEM_REASONS,
+    ApplicationStatus,
+    DealTurn,
+    DeclineReason,
+)
 from domovyk.domain.listings import ListingStatus
 from domovyk.domain.showings import ShowingAnswer
 from domovyk.modules.leases.schemas import LeaseTerms, PayDisplay
@@ -29,7 +34,7 @@ class DeclineIn(BaseModel):
     @field_validator("reason")
     @classmethod
     def _by_landlord(cls, value: DeclineReason | None) -> DeclineReason | None:
-        if value is DeclineReason.REMOVED:
+        if value in SYSTEM_REASONS:
             raise ValueError("цю причину ставить лише система")
         return value
 

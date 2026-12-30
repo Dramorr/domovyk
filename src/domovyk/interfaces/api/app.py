@@ -892,6 +892,12 @@ def create_app(
         await svc.users.touch(auth.user.id)
         return PulseOut(version=await svc.notifications.pulse(auth.user.id))
 
+    @app.post("/api/v1/feedback", status_code=status.HTTP_204_NO_CONTENT)
+    async def send_feedback(auth: Auth, body: TextIn) -> Response:
+        """«Написати нам» (FR-BETA-3)."""
+        await svc.feedback.send(auth.user.id, body.text)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
     @app.get("/api/v1/applications/{application_id}/online")
     async def application_online(auth: Auth, application_id: uuid.UUID) -> PresenceOut:
         return PresenceOut(online=await svc.applications.other_online(auth.user.id, application_id))

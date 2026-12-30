@@ -34,9 +34,11 @@ class FakeShowingsRepository:
         self.db.slots[slot.id] = slot
         return slot
 
-    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> None:
+    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> int:
+        before = len(self.db.slots)
         for at in starts:
             await self.open(listing_id, host_id, at)
+        return len(self.db.slots) - before
 
     async def get(self, slot_id: uuid.UUID) -> SlotOut | None:
         return self.db.slots.get(slot_id)

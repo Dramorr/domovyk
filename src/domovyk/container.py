@@ -30,6 +30,7 @@ from domovyk.modules.chat.repository import SqlChatRepository
 from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.repository import SqlContractsRepository
 from domovyk.modules.contracts.service import ContractsConfig, ContractsService
+from domovyk.modules.feedback.service import FeedbackConfig, FeedbackService
 from domovyk.modules.leases.repository import SqlLeasesRepository
 from domovyk.modules.leases.service import LeasesConfig, LeasesService
 from domovyk.modules.listings.repository import SqlListingsRepository
@@ -69,6 +70,7 @@ class Services:
     search: SearchService
     showings: ShowingsService
     applications: ApplicationsService
+    feedback: FeedbackService
     overview: OverviewService
 
 
@@ -135,6 +137,17 @@ def wire_listings(
     users.set_ban_hooks(listings.on_author_banned, listings.on_author_unbanned)
     leases.set_offer_hook(listings.on_offer_changed)
     properties.set_listing_guard(listings.guard_property_delete)
+
+
+def wire_applications(
+    listings: ListingsService, showings: ShowingsService, applications: ApplicationsService
+) -> None:
+    """Здане, заблоковане чи зняте оголошення закриває заявки; календар повідомляє орендарів."""
+    listings.set_rented_hook(applications.on_listings_rented)
+    listings.set_blocked_hook(applications.on_listings_blocked)
+    listings.set_closed_hook(applications.on_listings_closed)
+    showings.set_cancelled_hook(applications.on_slot_cancelled)
+    showings.set_opened_hook(applications.on_times_opened)
 
 
 def make_geocoder(settings: Settings) -> Geocoder:
@@ -289,9 +302,7 @@ class Container:
         wire_listings(users, properties, leases, listings)
         listings.set_published_hook(search.on_published)
         leases.set_cancelled_hook(applications.on_lease_cancelled)
-        listings.set_rented_hook(applications.on_listings_rented)
-        listings.set_blocked_hook(applications.on_listings_blocked)
-        showings.set_cancelled_hook(applications.on_slot_cancelled)
+        wire_applications(listings, showings, applications)
         self.services = Services(
             users=users,
             moderation=moderation,
@@ -307,6 +318,7 @@ class Container:
             search=search,
             showings=showings,
             applications=applications,
+            feedback=FeedbackService(tx, users, notifications, analytics, clock, FeedbackConfig()),
             overview=OverviewService(
                 properties, listings, applications, leases, contracts, payments, utilities
             ),

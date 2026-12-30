@@ -1746,7 +1746,8 @@
           "rented",
           "terms",
           "other",
-          "removed"
+          "removed",
+          "closed"
         ],
         "title": "DeclineReason",
         "type": "string"
@@ -11021,6 +11022,56 @@
           }
         },
         "summary": "Add Favorite"
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "description": "«Написати нам» (FR-BETA-3).",
+        "operationId": "send_feedback_api_v1_feedback_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Feedback"
       }
     },
     "/api/v1/files/contract/{token}": {
