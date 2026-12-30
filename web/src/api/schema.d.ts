@@ -605,6 +605,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Feedback
+         * @description «Написати нам» (FR-BETA-3).
+         */
+        post: operations["send_feedback_api_v1_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/contract/{token}": {
         parameters: {
             query?: never;
@@ -2941,7 +2961,7 @@ export interface components {
          * DeclineReason
          * @enum {string}
          */
-        DeclineReason: "rented" | "terms" | "other" | "removed";
+        DeclineReason: "rented" | "terms" | "other" | "removed" | "closed";
         /**
          * DistrictOut
          * @description Район міста — для фільтра пошуку (FR-SRC-2).
@@ -6641,6 +6661,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_feedback_api_v1_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TextIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

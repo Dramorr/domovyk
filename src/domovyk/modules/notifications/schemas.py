@@ -28,6 +28,7 @@ class NotificationType(StrEnum):
     METER_REMINDER = "meter_reminder"  # час подати показники лічильників (FR-UTL-2)
     NEW_MATCH = "new_match"  # нове оголошення під збережений пошук (FR-SRC-3)
     APPLICATION = "application"  # заявки: нова, схвалено, відхилено, без відповіді, чат
+    FEEDBACK = "feedback"  # «Написати нам»: адмінам (FR-BETA-3)
 
 
 # Типи, які людина може вимкнути для своєї оренди (NTF-LEASE, FR-NTF-1).

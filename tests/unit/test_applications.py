@@ -41,6 +41,7 @@ from domovyk.modules.notifications.service import PendingNotification
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from domovyk.modules.showings.schemas import DayIn, SlotIn
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
+from tests.fakes_applications import FakeApplicationsRepository
 from tests.unit.test_property_profile import FULL
 
 OWNER, TENANT, OTHER, STRANGER = 42, 43, 44, 45
@@ -96,6 +97,10 @@ def _events(db: FakeDb, user_id: uuid.UUID) -> list[str]:
         for n in db.prop.notifications
         if n.type == "application" and n.user_id == user_id
     ]
+
+
+async def _scheduled(db: FakeDb) -> list[uuid.UUID]:
+    return [a.id for a in await FakeApplicationsRepository(db.application).scheduled()]
 
 
 async def _uid(s: Services, tg: int) -> uuid.UUID:
@@ -313,6 +318,55 @@ async def test_blocked_listing_closes_applications(env: tuple[Services, FakeDb])
     assert card.decline_reason is DeclineReason.REMOVED
     with pytest.raises(ValidationError):  # власник таку причину не ставить
         DeclineIn(reason=DeclineReason.REMOVED)
+
+
+async def test_closed_listing_closes_applications(env: tuple[Services, FakeDb]) -> None:
+    """Власник зняв оголошення: заявки закрито, огляд скасовано, усі дізнались."""
+    s, db = env
+    pid, listing = await _listing(s, db)
+    waiting = await s.applications.apply(TENANT, listing, HELLO)
+    booked = await s.applications.apply(OTHER, listing, HELLO)
+    await s.applications.approve(OWNER, booked.id)
+    hour = DayIn(day=date(2026, 11, 20), first=time(11, 0), last=time(11, 0))
+    await s.showings.set_day(OWNER, pid, hour)
+    (slot,) = (await s.applications.calendar(OTHER, booked.id)).slots
+    await s.applications.book(OTHER, booked.id, ShowingIn(slot_id=slot.id))
+
+    await s.listings.pause(OWNER, pid)  # пауза заявок не чіпає
+    assert await _scheduled(db) == [booked.id]
+    assert (await s.applications.card(TENANT, waiting.id)).status is ApplicationStatus.PENDING
+    await s.listings.close(OWNER, pid)
+
+    render = make_renderer("https://example.test/app/")
+    for tg, app, text in (
+        (TENANT, waiting.id, "Заявку закрито"),
+        (OTHER, booked.id, "Огляд <b>20.11 о 11:00</b> скасовано"),
+    ):
+        card = await s.applications.card(tg, app)
+        assert card.status is ApplicationStatus.DECLINED
+        assert card.decline_reason is DeclineReason.CLOSED and card.showing is None
+        uid = await _uid(s, tg)
+        last = [n for n in db.prop.notifications if n.user_id == uid][-1]
+        message = render(PendingNotification(last.id, uid, last.type, last.payload))
+        assert message is not None and text in message.text
+        assert "передоплат" not in message.text  # власник чесний, лякати нема чим
+    # Нагадувати про скасований огляд нема кому.
+    assert await _scheduled(db) == []
+    with pytest.raises(ValidationError):  # причину ставить система
+        DeclineIn(reason=DeclineReason.CLOSED)
+
+
+async def test_closed_listing_keeps_lease_being_signed(env: tuple[Services, FakeDb]) -> None:
+    s, db = env
+    pid, listing = await _listing(s, db)
+    chosen = await s.applications.apply(TENANT, listing, HELLO)
+    other = await s.applications.apply(OTHER, listing, HELLO)
+    await _agreed(s, chosen.id)
+    await s.applications.create_lease(OWNER, chosen.id)
+    await s.listings.close(OWNER, pid)
+    card = await s.applications.card(TENANT, chosen.id)
+    assert card.status is ApplicationStatus.LEASE_CREATED
+    assert (await s.applications.card(OTHER, other.id)).status is ApplicationStatus.DECLINED
 
 
 async def test_terms_follow_offer_until_agreed(env: tuple[Services, FakeDb]) -> None:

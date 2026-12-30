@@ -246,6 +246,8 @@ export const api = {
   saveLeaseAsOffer: (id: string) => request<RentOffer>("POST", `${l(id)}/save-as-offer`),
   publishListing: (id: string) => request<ListingState>("POST", `${p(id)}/listing/publish`),
   pauseListing: (id: string) => request<ListingState>("POST", `${p(id)}/listing/pause`),
+  /** «Написати нам» (FR-BETA-3). */
+  sendFeedback: (text: string) => request<void>("POST", "/api/v1/feedback", { text }),
   closeListing: (id: string) => request<ListingState>("POST", `${p(id)}/listing/close`),
 
   addPhoto: (id: string, data: Blob) => {

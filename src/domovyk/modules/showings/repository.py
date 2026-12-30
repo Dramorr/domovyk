@@ -30,8 +30,8 @@ class ShowingsRepository(Protocol):
         """Відкрита година, заблокована до кінця транзакції. Уже відкрита — повертає її ж."""
         ...
 
-    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> None:
-        """Відкрити кілька годин; уже відкриті лишаються як є."""
+    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> int:
+        """Відкрити кілька годин; уже відкриті лишаються як є. Повертає, скільки нових."""
         ...
 
     async def get(self, slot_id: uuid.UUID) -> SlotOut | None: ...
@@ -53,10 +53,10 @@ class SqlShowingsRepository:
     def __init__(self, tx: Tx) -> None:
         self._s = session_of(tx)
 
-    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> None:
+    async def fill(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts: list[datetime]) -> int:
         if not starts:
-            return
-        await self._s.execute(
+            return 0
+        opened = await self._s.scalars(
             insert(SlotRow)
             .values(
                 [
@@ -73,7 +73,9 @@ class SqlShowingsRepository:
                 index_elements=[SlotRow.listing_id, SlotRow.starts_at],
                 index_where=text("status = 'open'"),
             )
+            .returning(SlotRow.id)
         )
+        return len(opened.all())
 
     async def open(self, listing_id: uuid.UUID, host_id: uuid.UUID, starts_at: datetime) -> SlotOut:
         await self.fill(listing_id, host_id, [starts_at])

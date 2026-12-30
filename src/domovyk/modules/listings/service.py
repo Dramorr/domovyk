@@ -100,6 +100,7 @@ class ListingsService:
         self._published_hook: Callable[[uuid.UUID], Awaitable[int]] | None = None
         self._rented_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
         self._blocked_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
+        self._closed_hook: Callable[[list[uuid.UUID]], Awaitable[None]] | None = None
 
     # ----------------------------------------------------------------- власник
 
@@ -202,7 +203,10 @@ class ListingsService:
         return await self._move(telegram_uid, property_id, ListingStatus.PAUSED)
 
     async def close(self, telegram_uid: int, property_id: uuid.UUID) -> ListingState:
-        """Зняти оголошення. Чернетка просто видаляється — історії в неї немає."""
+        """Зняти оголошення: відкриті заявки закриваються (FR-LST-3).
+
+        Чернетка просто видаляється — історії в неї немає.
+        """
         prop = await self._properties.get_mine(telegram_uid, property_id)
         listing = await self._live(prop)
         if listing.status is ListingStatus.DRAFT:
@@ -211,7 +215,10 @@ class ListingsService:
                 await repo.delete(listing.id)
                 latest = await repo.latest_on_units(_unit_ids(prop))
             return await self._state(prop, latest)
-        return await self._move(telegram_uid, property_id, ListingStatus.ARCHIVED)
+        state = await self._move(telegram_uid, property_id, ListingStatus.ARCHIVED)
+        if self._closed_hook is not None:
+            await self._closed_hook([listing.id])
+        return state
 
     # ------------------------------------------------------- для інших модулів
 
@@ -252,6 +259,10 @@ class ListingsService:
     def set_blocked_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
         """Заявки на заблоковане оголошення закриваються."""
         self._blocked_hook = hook
+
+    def set_closed_hook(self, hook: Callable[[list[uuid.UUID]], Awaitable[None]]) -> None:
+        """Заявки на зняте власником оголошення закриваються."""
+        self._closed_hook = hook
 
     async def on_units_opened(self, unit_ids: list[uuid.UUID]) -> None:
         """Оренду створено, але ще не підписано: ховаємо з пошуку, заявки живуть (ADR 0035)."""

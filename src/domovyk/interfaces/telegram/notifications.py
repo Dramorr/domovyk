@@ -140,8 +140,10 @@ def make_renderer(base_url: str) -> Renderer:
                 )
             case NotificationType.APPLICATION:
                 event = str(p.get("event") or "")
-                if event == "declined" and p.get("reason") in ("rented", "removed"):
+                if event == "declined" and p.get("reason") in ("rented", "removed", "closed"):
                     event = f"declined_{p['reason']}"
+                    if p["reason"] == "closed" and p.get("starts_at"):
+                        event = "declined_closed_showing"
                 template = uk.APPLICATION_EVENTS.get(event)
                 if template is None:
                     return None
@@ -168,6 +170,14 @@ def make_renderer(base_url: str) -> Renderer:
                         address=escape(address),
                     ),
                     buttons,
+                )
+            case NotificationType.FEEDBACK:
+                return RenderedMessage(
+                    uk.NOTIFY_FEEDBACK.format(
+                        name=escape(str(p.get("name") or "")),
+                        tg_id=escape(str(p.get("telegram_uid") or "—")),
+                        text=escape(str(p.get("text") or "")),
+                    )
                 )
             case NotificationType.NEW_MATCH:
                 if p.get("digest"):

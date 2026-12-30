@@ -573,6 +573,13 @@ class FakeNotificationsRepository:
             if n.user_id == user_id and n.type == type_ and n.created_at >= since
         )
 
+    async def count_recent(self, user_id: uuid.UUID, key_prefix: str, since: datetime) -> int:
+        return sum(
+            1
+            for n in self.db.notifications
+            if n.user_id == user_id and n.dedupe_key.startswith(key_prefix) and n.send_after > since
+        )
+
     async def claim_next(self, now: datetime, max_attempts: int) -> PendingNotification | None:
         for n in self.db.notifications:
             if n.sent_at is None and n.send_after <= now and n.attempts < max_attempts:
