@@ -534,7 +534,7 @@ class PropertiesService:
             return await repo.get_property(property_id, include_archived=True)
 
     async def verified_owner_name(self, property_id: uuid.UUID) -> str | None:
-        """ПІБ власника з довідки (owner_name_in_doc) — для звірки з підписом договору.
+        """ПІБ власника(ів) з довідки (owner_name_in_doc) — для звірки з підписом договору.
 
         None — власність не підтверджено модератором (наприклад, dev-обхід).
         """

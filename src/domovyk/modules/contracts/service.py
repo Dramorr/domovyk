@@ -46,6 +46,7 @@ from domovyk.domain.contracts import (
     contract_kept_until,
     looks_like_pdf,
     names_match,
+    owner_matches,
     sha256_hex,
 )
 from domovyk.domain.leases import LeaseStatus, add_months, months_between
@@ -408,7 +409,7 @@ class ContractsService:
             else None
         )
         contract_ok = names_match(signer.full_name, expected)
-        doc_ok = None if owner_doc is None else names_match(signer.full_name, owner_doc)
+        doc_ok = None if owner_doc is None else owner_matches(signer.full_name, owner_doc)
         name_ok = contract_ok and doc_ok is not False
         if not name_ok:
             check = SignatureCheck.MISMATCH
@@ -1033,7 +1034,9 @@ class ContractsService:
             uploaded_at=sig.uploaded_at,
             notes=list(d.get("notes") or []),
             contract_name_match=names_match(sig.signer_name, names.get(sig.user_id)),
-            owner_doc_match=None if owner_doc is None else names_match(sig.signer_name, owner_doc),
+            owner_doc_match=None
+            if owner_doc is None
+            else owner_matches(sig.signer_name, owner_doc),
         )
 
     def _check_live(self, contract: ContractRecord, info: LeaseForContract) -> None:

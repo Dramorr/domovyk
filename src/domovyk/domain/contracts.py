@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date
 from enum import StrEnum
 from typing import Any
@@ -95,6 +96,18 @@ def names_match(a: str | None, b: str | None) -> bool:
         return True
     short, long_ = (ta, tb) if len(ta) < len(tb) else (tb, ta)
     return len(short) >= 2 and len(long_) - len(short) == 1 and set(short) <= set(long_)
+
+
+# Модератор вписує співвласників одним рядком: «Коваль Ірина Петрівна, Коваль Олег Іванович».
+_OWNERS_SEPARATOR = re.compile(r"[,;/&]|\s(?:і|й|та)\s", re.IGNORECASE)
+
+
+def owner_matches(name: str | None, owners: str | None) -> bool:
+    """Чи є людина серед власників з довідки: досить збігу з одним із них (FR-PRP-4, п. 5)."""
+    if not owners:
+        return False
+    # Увесь рядок теж пробуємо: «Коваль, Ірина Петрівна» — це одна людина.
+    return any(names_match(name, o) for o in (owners, *_OWNERS_SEPARATOR.split(owners)))
 
 
 # ----------------------------------------------------------- відбиток умов
