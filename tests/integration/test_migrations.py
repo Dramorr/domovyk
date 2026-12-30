@@ -24,7 +24,13 @@ def test_upgrade_downgrade_upgrade(migrated_url: str, pg_url: str) -> None:
         assert conn.execute(text("SELECT to_regclass('public.users')")).scalar() is None
     command.upgrade(cfg, "0027")
     _seed_before_0028(engine)
+    command.upgrade(cfg, "0038")
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET legal_name = 'Ірина Петрівна Коваль'"))
     command.upgrade(cfg, "head")
+    with engine.connect() as conn:  # ПІБ одним рядком стало трьома полями
+        names = conn.execute(text("SELECT last_name, first_name, middle_name FROM users")).one()
+    assert tuple(names) == ("Коваль", "Ірина", "Петрівна")
     with engine.connect() as conn:
         comfort = conn.execute(text("SELECT details -> 'comfort' FROM properties")).scalar()
         status = conn.execute(text("SELECT status FROM listings")).scalar()
@@ -38,6 +44,10 @@ def test_upgrade_downgrade_upgrade(migrated_url: str, pg_url: str) -> None:
         app = conn.execute(text("SELECT status FROM applications")).scalar()
         last = conn.execute(text("SELECT to_status FROM application_status_history")).scalar()
     assert app == "withdrawn" and last == "withdrawn"
+    command.downgrade(cfg, "0038")
+    with engine.connect() as conn:
+        legal = conn.execute(text("SELECT legal_name FROM users")).scalar()
+    assert legal == "Коваль Ірина Петрівна"
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     engine.dispose()

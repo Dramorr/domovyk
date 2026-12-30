@@ -55,6 +55,18 @@ def normalize_display_name(raw: str) -> str:
     return name
 
 
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
+EMAIL_MAX = 254
+
+
+def clean_email(raw: str) -> str:
+    email = raw.strip()
+    if len(email) > EMAIL_MAX or not _EMAIL_RE.fullmatch(email):
+        raise InvalidInput("Некоректна пошта", field="recovery_email")
+    name, _, host = email.rpartition("@")
+    return f"{name}@{host.lower()}"
+
+
 BIRTH_MIN = date(1900, 1, 1)
 
 

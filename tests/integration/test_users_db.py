@@ -124,9 +124,16 @@ async def test_personal_data_and_avatar_columns(users: UsersService, engine: Asy
     await _register(users, 42)
     await users.add_phone(42, PHONE)
     out = await users.update_personal(
-        42, PersonalIn(legal_name="Шевченко Тарас", birth_date=date(1990, 3, 9), city_code="lviv")
+        42,
+        PersonalIn(
+            last_name="Шевченко",
+            first_name="Тарас",
+            birth_date=date(1990, 3, 9),
+            city_code="lviv",
+            recovery_email="taras@example.test",
+        ),
     )
-    assert (out.legal_name, out.city_code, out.phone) == ("Шевченко Тарас", "lviv", PHONE)
+    assert (out.last_name, out.city_code, out.phone) == ("Шевченко", "lviv", PHONE)
     assert (await users.personal(42)).birth_date == date(1990, 3, 9)
 
     async with engine.connect() as conn:
@@ -147,10 +154,13 @@ async def test_personal_data_and_avatar_columns(users: UsersService, engine: Asy
     async with engine.connect() as conn:
         row = (
             await conn.execute(
-                text("SELECT legal_name, birth_date, city_code, avatar_key FROM users")
+                text(
+                    "SELECT last_name, first_name, recovery_email, birth_date, city_code, "
+                    "avatar_key FROM users"
+                )
             )
         ).one()
-    assert tuple(row) == (None, None, None, None)
+    assert tuple(row) == (None,) * 6
 
 
 async def test_online_mark(users: UsersService, engine: AsyncEngine) -> None:

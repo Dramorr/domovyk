@@ -366,6 +366,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Logout */
+        post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Password */
+        post: operations["reset_password_api_v1_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register */
+        post: operations["register_api_v1_auth_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Auth State */
+        get: operations["auth_state_api_v1_auth_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/charges/{charge_id}": {
         parameters: {
             query?: never;
@@ -458,7 +543,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Cities */
+        /**
+         * List Cities
+         * @description Довідник міст — без входу: місто обирають ще на реєстрації.
+         */
         get: operations["list_cities_api_v1_cities_get"];
         put?: never;
         post?: never;
@@ -808,23 +896,6 @@ export interface paths {
         put?: never;
         /** Contract Generate */
         post: operations["contract_generate_api_v1_leases__lease_id__contract_generate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/leases/{lease_id}/contract/name": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Contract Name */
-        put: operations["contract_name_api_v1_leases__lease_id__contract_name_put"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1315,6 +1386,23 @@ export interface paths {
         get?: never;
         /** Set Mode */
         put: operations["set_mode_api_v1_me_mode_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Password */
+        put: operations["change_password_api_v1_me_password_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2173,23 +2261,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Register */
-        post: operations["register_api_v1_register_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -2545,6 +2616,30 @@ export interface components {
             tenant: number;
         };
         /**
+         * AuthState
+         * @description Що показати людині без сесії, яка відкрила застосунок із Telegram.
+         */
+        AuthState: {
+            /**
+             * Account
+             * @enum {string}
+             */
+            account: "none" | "no_password" | "password";
+            /**
+             * Banned
+             * @default false
+             */
+            banned: boolean;
+            consent: components["schemas"]["ConsentInfo"];
+            /** Phone */
+            phone?: string | null;
+            /**
+             * Phone Taken
+             * @default false
+             */
+            phone_taken: boolean;
+        };
+        /**
          * BathroomType
          * @enum {string}
          */
@@ -2666,6 +2761,19 @@ export interface components {
             amount: number | string;
             /** Note */
             note?: string | null;
+        };
+        /** ChangePasswordIn */
+        ChangePasswordIn: {
+            /**
+             * Current
+             * Format: password
+             */
+            current: string;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
         };
         /** ChargeOut */
         ChargeOut: {
@@ -2847,8 +2955,6 @@ export interface components {
             contract: components["schemas"]["ContractOut"] | null;
             /** Diia Sign Url */
             diia_sign_url: string;
-            /** Landlord Name Hint */
-            landlord_name_hint: string | null;
             /**
              * Lease Id
              * Format: uuid
@@ -3401,11 +3507,6 @@ export interface components {
              */
             visits_notice_hours: number;
         };
-        /** LegalNameIn */
-        LegalNameIn: {
-            /** Full Name */
-            full_name: string;
-        };
         /**
          * LifeOut
          * @description Жива оренда одним поглядом: підписи в рядках «Оплати», «Лічильники», «Договір» (ADR 0036).
@@ -3700,6 +3801,16 @@ export interface components {
             /** Utilities Included */
             utilities_included: boolean;
         };
+        /** LoginIn */
+        LoginIn: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+            /** Phone */
+            phone: string;
+        };
         /**
          * MapPin
          * @description Позначка на карті (ADR 0038): точка будинку й ціна. Решту бере картка за id.
@@ -3720,10 +3831,7 @@ export interface components {
         /** MeOut */
         MeOut: {
             consent: components["schemas"]["ConsentInfo"];
-            /** Start Param */
-            start_param: string | null;
-            telegram: components["schemas"]["TelegramUserOut"];
-            user: components["schemas"]["UserOut"] | null;
+            user: components["schemas"]["UserOut"];
         };
         /** MemberOut */
         MemberOut: {
@@ -3879,6 +3987,14 @@ export interface components {
         NameIn: {
             /** Display Name */
             display_name: string;
+        };
+        /** NewPasswordIn */
+        NewPasswordIn: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
         };
         /**
          * NowCode
@@ -4185,8 +4301,14 @@ export interface components {
             birth_date?: string | null;
             /** City Code */
             city_code?: string | null;
-            /** Legal Name */
-            legal_name?: string | null;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Middle Name */
+            middle_name?: string | null;
+            /** Recovery Email */
+            recovery_email?: string | null;
         };
         /** PersonalOut */
         PersonalOut: {
@@ -4194,10 +4316,16 @@ export interface components {
             birth_date?: string | null;
             /** City Code */
             city_code?: string | null;
-            /** Legal Name */
-            legal_name?: string | null;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Middle Name */
+            middle_name?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Recovery Email */
+            recovery_email?: string | null;
         };
         /**
          * PetsPolicy
@@ -4580,14 +4708,27 @@ export interface components {
             meter: components["schemas"]["MeterOut"];
             reading: components["schemas"]["ReadingOut"];
         };
-        /** RegisterIn */
-        RegisterIn: {
-            /** Birth Date */
-            birth_date?: string | null;
-            /** Display Name */
-            display_name?: string | null;
-            /** Legal Name */
-            legal_name?: string | null;
+        /** RegistrationIn */
+        RegistrationIn: {
+            /**
+             * Birth Date
+             * Format: date
+             */
+            birth_date: string;
+            /** City Code */
+            city_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /** Middle Name */
+            middle_name?: string | null;
+            mode: components["schemas"]["AppMode"];
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
             /** Privacy Version */
             privacy_version: string;
             /** Terms Version */
@@ -4777,6 +4918,19 @@ export interface components {
         SentOut: {
             /** Sent */
             sent: number;
+        };
+        /**
+         * SessionOut
+         * @description Токен показуємо один раз: у БД лишається тільки його хеш.
+         */
+        SessionOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Token */
+            token: string;
         };
         /**
          * Shelter
@@ -5014,15 +5168,6 @@ export interface components {
          * @enum {string}
          */
         Target: "none" | "ownership" | "profile" | "listing" | "applications" | "overview" | "contract" | "invite";
-        /** TelegramUserOut */
-        TelegramUserOut: {
-            /** First Name */
-            first_name: string;
-            /** Id */
-            id: number;
-            /** Username */
-            username: string | null;
-        };
         /**
          * TenantCard
          * @description Картка орендаря для власника: номер — лише поки оренда чинна.
@@ -5171,6 +5316,11 @@ export interface components {
             created_at: string;
             /** Display Name */
             display_name: string;
+            /**
+             * Has Name
+             * @default false
+             */
+            has_name: boolean;
             /** Has Phone */
             has_phone: boolean;
             /**
@@ -6165,6 +6315,169 @@ export interface operations {
             };
         };
     };
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_api_v1_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPasswordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_api_v1_auth_register_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    auth_state_api_v1_auth_state_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cancel_charge_api_v1_charges__charge_id__delete: {
         parameters: {
             query?: never;
@@ -6345,9 +6658,7 @@ export interface operations {
     list_cities_api_v1_cities_get: {
         parameters: {
             query?: never;
-            header?: {
-                authorization?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -6360,15 +6671,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CityOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7125,43 +7427,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContractState"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    contract_name_api_v1_leases__lease_id__contract_name_put: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                lease_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LegalNameIn"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8327,6 +8592,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_api_v1_me_password_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -10381,41 +10679,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadingResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    register_api_v1_register_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegisterIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserOut"];
                 };
             };
             /** @description Validation Error */

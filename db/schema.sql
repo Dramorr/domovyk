@@ -92,7 +92,10 @@ END $$;
 CREATE TABLE users (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     display_name    text        NOT NULL,
-    legal_name      text CHECK (legal_name IS NULL OR length(legal_name) BETWEEN 3 AND 150),  -- ПІБ як у документах (для договору)
+    last_name       text,                   -- прізвище, ім'я, по батькові — для договору (ADR 0054)
+    first_name      text,
+    middle_name     text,                   -- необов'язкове
+    recovery_email  text,                   -- необов'язкова, не підтверджена
     birth_date      date CONSTRAINT ck_users_birth_date CHECK (birth_date IS NULL OR birth_date >= DATE '1900-01-01'),  -- 18+ перевіряє сервіс (ADR 0016)
     city_code       text,                   -- FK на cities — нижче, після довідника
     avatar_key      text,                   -- файл аватара в сховищі
@@ -120,6 +123,38 @@ CREATE TABLE auth_identities (
     UNIQUE (provider, provider_uid)
 );
 CREATE INDEX idx_auth_identities_user ON auth_identities(user_id);
+
+-- Власний вхід Домовика (ADR 0054). Пароль — лише scrypt-хеш, токен сесії — лише HMAC.
+CREATE TABLE user_credentials (
+    user_id         uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    password_hash   text NOT NULL,
+    updated_at      timestamptz NOT NULL
+);
+
+CREATE TABLE user_sessions (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id         uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash      text NOT NULL UNIQUE,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    last_used_at    timestamptz NOT NULL,
+    expires_at      timestamptz NOT NULL
+);
+CREATE INDEX idx_user_sessions_user ON user_sessions(user_id);
+
+-- Невдалі спроби входу за вікно: ключ — HMAC від номера, акаунта чи адреси мережі.
+CREATE TABLE login_attempts (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    key_hash        text NOT NULL,
+    at              timestamptz NOT NULL
+);
+CREATE INDEX idx_login_attempts_key ON login_attempts(key_hash, at);
+
+-- Номер із контакту Telegram чекає, поки людина закінчить реєстрацію.
+CREATE TABLE phone_confirmations (
+    telegram_uid    bigint PRIMARY KEY,
+    phone           text NOT NULL,
+    confirmed_at    timestamptz NOT NULL
+);
 
 CREATE TABLE tenant_profiles (
     user_id         uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

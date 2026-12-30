@@ -26,6 +26,8 @@ from domovyk.modules.analytics.repository import SqlEventsRepository
 from domovyk.modules.analytics.service import AnalyticsService
 from domovyk.modules.applications.repository import SqlApplicationsRepository
 from domovyk.modules.applications.service import ApplicationsConfig, ApplicationsService
+from domovyk.modules.auth.repository import SqlAuthRepository
+from domovyk.modules.auth.service import AuthConfig, AuthService
 from domovyk.modules.chat.repository import SqlChatRepository
 from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.repository import SqlContractsRepository
@@ -57,6 +59,7 @@ from domovyk.modules.utilities.service import UtilitiesConfig, UtilitiesService
 @dataclass
 class Services:
     users: UsersService
+    auth: AuthService
     moderation: ModerationService
     analytics: AnalyticsService
     notifications: NotificationsService
@@ -87,6 +90,18 @@ def users_config(settings: Settings) -> UsersConfig:
     )
 
 
+def auth_config(settings: Settings) -> AuthConfig:
+    return AuthConfig(
+        hmac_secret=settings.hmac_secret.get_secret_value(),
+        password_min_length=settings.password_min_length,
+        session_ttl_days=settings.session_ttl_days,
+        login_max_attempts=settings.login_max_attempts,
+        login_ip_max_attempts=settings.login_ip_max_attempts,
+        login_window_minutes=settings.login_window_minutes,
+        phone_confirmation_hours=settings.phone_confirmation_hours,
+    )
+
+
 def properties_config(settings: Settings) -> PropertiesConfig:
     return PropertiesConfig(
         dev_skip_ownership_check=settings.dev_skip_ownership_check and settings.is_dev,
@@ -112,8 +127,14 @@ def contracts_config(settings: Settings) -> ContractsConfig:
     )
 
 
-def wire_contracts(leases: LeasesService, contracts: ContractsService) -> None:
-    """Видалення оренди прибирає файли договорів (FR-LSE-9); погоджені умови — формують договір."""
+def wire_auth(users: UsersService, auth: AuthService) -> None:
+    """Видалений акаунт лишається без пароля й сесій (FR-USR-5)."""
+    users.set_deleted_hook(auth.forget)
+
+
+def wire_contracts(users: UsersService, leases: LeasesService, contracts: ContractsService) -> None:
+    """Договір формується з погоджених умов, йде за ПІБ із профілю і зникає разом з орендою."""
+    users.set_renamed_hook(contracts.on_renamed)
     leases.set_purge_hook(contracts.delete_files_for_lease)
     leases.set_agreed_hook(contracts.form_if_ready)
 
@@ -183,6 +204,7 @@ class Container:
             storage=storage,
             images=images,
         )
+        auth = AuthService(tx, SqlAuthRepository, users, clock, auth_config(settings))
         notifications = NotificationsService(tx, SqlNotificationsRepository, users, clock)
         properties = PropertiesService(
             tx,
@@ -298,13 +320,15 @@ class Container:
             ApplicationsConfig(),
         )
         wire_guards(users, properties, leases)
-        wire_contracts(leases, contracts)
+        wire_auth(users, auth)
+        wire_contracts(users, leases, contracts)
         wire_listings(users, properties, leases, listings)
         listings.set_published_hook(search.on_published)
         leases.set_cancelled_hook(applications.on_lease_cancelled)
         wire_applications(listings, showings, applications)
         self.services = Services(
             users=users,
+            auth=auth,
             moderation=moderation,
             analytics=analytics,
             notifications=notifications,

@@ -7,16 +7,17 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Personal, type User } from "../api/client";
 import { BirthDateInput } from "../birthDate";
 import { t } from "../i18n";
+import { badNamePart, nameError, NameFields, toNameForm, type NameForm } from "../nameFields";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
-import { Field, Avatar, Divider, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
+import { Avatar, Divider, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
 
 const AVATAR_MAX_MB = 15; // як avatar_max_bytes на бекенді
 
-type Form = { legal_name: string; birth_date: string };
+type Form = NameForm & { birth_date: string };
 
 function toForm(p: Personal | null): Form {
-  return { legal_name: p?.legal_name ?? "", birth_date: p?.birth_date ?? "" };
+  return { ...toNameForm(p), birth_date: p?.birth_date ?? "" };
 }
 
 export function Profile({
@@ -53,8 +54,7 @@ export function Profile({
   }, []);
 
   const saved = toForm(personal);
-  const personalChanged = !!personal && (form.legal_name.trim() !== saved.legal_name || form.birth_date !== saved.birth_date);
-  const dirty = personalChanged;
+  const dirty = !!personal && (Object.keys(saved) as (keyof Form)[]).some((key) => form[key].trim() !== saved[key]);
 
   function edit(patch: Partial<Form>) {
     setForm((f) => ({ ...f, ...patch }));
@@ -65,26 +65,23 @@ export function Profile({
   function saveError(e: unknown): string {
     if (errorCode(e) === "too_young") return t("prof_too_young");
     const field = errorField(e);
-    if (field === "legal_name") return t("prof_bad_legal_name");
     if (field === "birth_date") return t("prof_bad_birth_date");
-    return errorText(e);
+    return nameError(field ?? "") ?? errorText(e);
   }
 
   async function save() {
+    const bad = badNamePart(form);
+    if (bad) return setError(nameError(bad));
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const p = await api.savePersonal({
-        legal_name: form.legal_name.trim() || null,
-        birth_date: form.birth_date || null,
-        city_code: personal?.city_code ?? null,
-      });
+      const p = await api.savePersonal({ ...personal, ...form, birth_date: form.birth_date || null });
       setPersonal(p);
       setForm(toForm(p));
-      // Відображуване ім'я могло піти за новим ПІБ.
+      // Ім'я, яке бачать інші, могло піти за новим.
       const me = await api.me().catch(() => null);
-      if (me?.user) onUserChange(me.user);
+      if (me) onUserChange(me.user);
       setMessage(t("prof_saved"));
       window.setTimeout(() => setMessage(null), 2500);
     } catch (e) {
@@ -182,17 +179,7 @@ export function Profile({
       {!personal && !error && <div className="skeleton" />}
       {personal && (
         <>
-          <Field label={t("prof_legal_name")}>
-            <input
-              className="input"
-              value={form.legal_name}
-              maxLength={150}
-              autoComplete="name"
-              placeholder={t("prof_legal_name_placeholder")}
-              onChange={(e) => edit({ legal_name: e.target.value })}
-            />
-          </Field>
-          <p className="hint small">{t("prof_legal_name_hint")}</p>
+          <NameFields value={form} onChange={edit} />
           <div className="field">
             {t("prof_birth_date")}
             <BirthDateInput value={form.birth_date} onChange={(iso) => edit({ birth_date: iso })} />

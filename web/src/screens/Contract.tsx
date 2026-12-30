@@ -9,7 +9,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLive } from "../live";
 import { downloadFile, openLink, type WebApp, confirm } from "../telegram";
-import { Field, errorCode, errorText, formatDate, Mascot } from "../ui";
+import { errorCode, errorText, formatDate, Mascot } from "../ui";
 
 const FRESH_SIGNED_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -61,39 +61,6 @@ function SignatureLine({ party }: { party: ContractParty }) {
   );
 }
 
-function NameForm({
-  initial,
-  fromDoc,
-  busy,
-  onSave,
-}: {
-  initial: string | null;
-  /** ПІБ підставлено з довідки про власність. */
-  fromDoc: boolean;
-  busy: boolean;
-  onSave: (name: string) => void;
-}) {
-  const [name, setName] = useState(initial ?? "");
-  return (
-    <div className="field">
-      <Field label={t("ct_name_label")}>
-        <input
-          className="input"
-          value={name}
-          maxLength={120}
-          autoComplete="name"
-          placeholder={t("ct_name_placeholder")}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </Field>
-      {fromDoc && <p className="hint small">{t("ct_name_hint_doc")}</p>}
-      <button className="button secondary" disabled={busy || name.trim().split(/\s+/).length < 2} onClick={() => onSave(name)}>
-        {t("ct_name_save")}
-      </button>
-    </div>
-  );
-}
-
 /** Те, що вміють дії аркуша «Договір»: показати цей блок і сформувати договір. */
 export type ContractHandle = { show: () => void; generate: () => Promise<boolean> };
 
@@ -124,7 +91,6 @@ export function ContractBlock({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [editName, setEditName] = useState(false);
 
   const box = useRef<HTMLElement>(null);
   const runs = useRef(0);
@@ -291,45 +257,21 @@ export function ContractBlock({
     );
   }
 
-  const myName = me?.legal_name ?? null;
-  const nameForm = (
-    <NameForm
-      initial={myName ?? s.landlord_name_hint}
-      fromDoc={!myName && !!s.landlord_name_hint}
-      busy={busy}
-      onSave={(name) =>
-        run(async () => {
-          const r = await api.setLegalName(leaseId, name);
-          setEditName(false);
-          return r;
-        })
-      }
-    />
-  );
-  const showNameForm = me && (!myName || editName) && !(live && me.signature);
-
   return (
     <section className="card" ref={box}>
       {heading && <h2>{t("ct_title")}</h2>}
 
       {s.stale && <p className="hint">{t("ct_stale")}</p>}
 
-      {/* Крок 1: ПІБ сторін для тексту договору */}
+      {/* Сторони: ПІБ договір бере з профілів (ADR 0054) */}
       {!live && (
         <>
-          <p className="hint">{t("ct_names_tip")}</p>
           {s.parties.map((p) => (
             <div key={p.user_id} className="unit">
-              <span>{p.legal_name ?? (p.is_me ? t("ct_name_missing_me") : t("ct_name_missing", { name: p.display_name }))}</span>
+              <span>{p.legal_name ?? t("ct_name_missing", { name: p.display_name })}</span>
               <span className="hint small">{k(`ct_party_${p.role}`)}</span>
             </div>
           ))}
-          {showNameForm && nameForm}
-          {me && myName && !editName && (
-            <button className="link" onClick={() => setEditName(true)}>
-              {t("ct_name_edit")}
-            </button>
-          )}
         </>
       )}
 
@@ -374,15 +316,6 @@ export function ContractBlock({
           {me?.signature?.state === "review" && s.require_moderator && (
             <p className="hint small">{t("ct_review_tip")}</p>
           )}
-          {/* Договір формується сам, щойно вписано обидва ПІБ: помилку виправляють, доки ніхто не підписав. */}
-          {me && s.parties.every((p) => !p.signature) &&
-            (editName ? (
-              nameForm
-            ) : (
-              <button className="link" onClick={() => setEditName(true)}>
-                {t("ct_name_edit")}
-              </button>
-            ))}
           {s.can_sign && (
             <>
               <button className="button secondary" disabled={busy} onClick={() => download("pdf")}>

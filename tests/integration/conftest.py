@@ -21,6 +21,7 @@ from domovyk.adapters.streets.bundled import BundledStreets
 from domovyk.container import (
     Services,
     wire_applications,
+    wire_auth,
     wire_contracts,
     wire_guards,
     wire_listings,
@@ -33,6 +34,8 @@ from domovyk.modules.analytics.repository import SqlEventsRepository
 from domovyk.modules.analytics.service import AnalyticsService
 from domovyk.modules.applications.repository import SqlApplicationsRepository
 from domovyk.modules.applications.service import ApplicationsConfig, ApplicationsService
+from domovyk.modules.auth.repository import SqlAuthRepository
+from domovyk.modules.auth.service import AuthConfig, AuthService
 from domovyk.modules.chat.repository import SqlChatRepository
 from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.repository import SqlContractsRepository
@@ -99,6 +102,7 @@ async def engine(migrated_url: str) -> AsyncIterator[AsyncEngine]:
                 "notifications, risk_signals, verification_documents, "
                 "user_verifications, units, properties, buildings, "
                 "events, audit_log, bans, user_consents, tenant_profiles, "
+                "login_attempts, phone_confirmations, "
                 "auth_identities, users RESTART IDENTITY CASCADE"
             )
         )
@@ -236,13 +240,18 @@ def services(engine: AsyncEngine, it_clock: FixedClock) -> Services:
         ApplicationsConfig(),
     )
     wire_guards(users, properties, leases)
-    wire_contracts(leases, contracts)
+    auth = AuthService(
+        tx, SqlAuthRepository, users, it_clock, AuthConfig(hmac_secret="test-hmac-secret")
+    )
+    wire_auth(users, auth)
+    wire_contracts(users, leases, contracts)
     wire_listings(users, properties, leases, listings)
     listings.set_published_hook(search.on_published)
     leases.set_cancelled_hook(applications.on_lease_cancelled)
     wire_applications(listings, showings, applications)
     return Services(
         users=users,
+        auth=auth,
         moderation=moderation,
         analytics=analytics,
         notifications=notifications,

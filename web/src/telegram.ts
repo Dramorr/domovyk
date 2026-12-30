@@ -2,7 +2,7 @@
 
 interface WebApp {
   initData: string;
-  initDataUnsafe: { start_param?: string };
+  initDataUnsafe: { start_param?: string; user?: { id: number } };
   version: string;
   /** "unknown" — сторінку відкрито не в клієнті Telegram (звичайний браузер). */
   platform?: string;
@@ -40,6 +40,18 @@ export function getWebApp(): WebApp | null {
   // Поза Telegram скрипт теж створює об'єкт, але initData порожній.
   return app && app.initData ? app : null;
 }
+
+/** Звичайний браузер: ті самі екрани без можливостей Telegram — усе йде запасним шляхом. */
+export const BROWSER_APP: WebApp = {
+  initData: "",
+  initDataUnsafe: {},
+  version: "0",
+  platform: "unknown",
+  ready: () => undefined,
+  expand: () => undefined,
+  isVersionAtLeast: () => false,
+  openLink: (url) => void window.open(url, "_blank", "noopener"),
+};
 
 export function startParam(app: WebApp | null): string | null {
   return app?.initDataUnsafe.start_param ?? new URLSearchParams(location.search).get("start");
@@ -79,7 +91,7 @@ export function openLink(app: WebApp | null, url: string): void {
  *  у звичайному браузері — посилання з Content-Disposition: attachment.
  *  false — старий Telegram без downloadFile: хай викликач пропонує інший шлях (файл у чат). */
 export function downloadFile(app: WebApp | null, url: string, fileName: string): boolean {
-  if (app) {
+  if (app?.initData) {
     if (!app.downloadFile || !app.isVersionAtLeast("8.0")) return false;
     app.downloadFile({ url, file_name: fileName });
     return true;

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
-
 import httpx
 import pytest
 
 from domovyk.config import Settings
 from domovyk.core.clock import FixedClock
 from domovyk.interfaces.api.app import create_app
-from tests.conftest import make_init_data
-from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, FakeDb, make_fake_services
+from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, FakeDb, make_fake_services, session_headers
 from tests.fakes_properties import PDF
 
 OWNER = 42
@@ -32,11 +29,6 @@ async def client(settings: Settings, clock: FixedClock, db: FakeDb) -> httpx.Asy
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api.test")
 
 
-def _auth(now: datetime, user_id: int = OWNER) -> dict[str, str]:
-    data = make_init_data(now - timedelta(seconds=30), user_id=user_id, first_name="Тарас")
-    return {"Authorization": f"tma {data}"}
-
-
 FLAT = {
     "kind": "apartment",
     "address": {"street": "вул. Шевченка", "house_number": "12"},
@@ -46,8 +38,8 @@ FLAT = {
 }
 
 
-async def test_property_lifecycle(client: httpx.AsyncClient, now: datetime) -> None:
-    h = _auth(now)
+async def test_property_lifecycle(client: httpx.AsyncClient, db: FakeDb) -> None:
+    h = session_headers(db)
     r = await client.get("/api/v1/addresses", params={"q": "Шевченка 12"}, headers=h)
     assert r.status_code == 200 and r.json()[0]["house_number"] == "12"
 
@@ -73,8 +65,8 @@ async def test_property_lifecycle(client: httpx.AsyncClient, now: datetime) -> N
     assert r.status_code == 204
 
 
-async def test_ownership_flow_with_moderation(client: httpx.AsyncClient, now: datetime) -> None:
-    h, admin = _auth(now), _auth(now, ADMIN_TG)
+async def test_ownership_flow_with_moderation(client: httpx.AsyncClient, db: FakeDb) -> None:
+    h, admin = session_headers(db), session_headers(db, ADMIN_TG)
     pid = (await client.post("/api/v1/properties", json=FLAT, headers=h)).json()["id"]
 
     r = await client.post(
@@ -125,20 +117,26 @@ async def test_ownership_flow_with_moderation(client: httpx.AsyncClient, now: da
     assert r.json()["ownership_status"] == "verified"
 
 
-async def test_foreign_property_is_404(client: httpx.AsyncClient, now: datetime) -> None:
-    pid = (await client.post("/api/v1/properties", json=FLAT, headers=_auth(now))).json()["id"]
-    r = await client.get(f"/api/v1/properties/{pid}", headers=_auth(now, ADMIN_TG))
+async def test_foreign_property_is_404(client: httpx.AsyncClient, db: FakeDb) -> None:
+    pid = (await client.post("/api/v1/properties", json=FLAT, headers=session_headers(db))).json()[
+        "id"
+    ]
+    r = await client.get(f"/api/v1/properties/{pid}", headers=session_headers(db, ADMIN_TG))
     assert r.status_code == 404
 
 
-async def test_dev_verify_disabled_by_default(client: httpx.AsyncClient, now: datetime) -> None:
-    pid = (await client.post("/api/v1/properties", json=FLAT, headers=_auth(now))).json()["id"]
-    r = await client.post(f"/api/v1/properties/{pid}/ownership/dev-verify", headers=_auth(now))
+async def test_dev_verify_disabled_by_default(client: httpx.AsyncClient, db: FakeDb) -> None:
+    pid = (await client.post("/api/v1/properties", json=FLAT, headers=session_headers(db))).json()[
+        "id"
+    ]
+    r = await client.post(
+        f"/api/v1/properties/{pid}/ownership/dev-verify", headers=session_headers(db)
+    )
     assert r.status_code == 403
 
 
-async def test_profile_endpoint(client: httpx.AsyncClient, now: datetime) -> None:
-    h = _auth(now)
+async def test_profile_endpoint(client: httpx.AsyncClient, db: FakeDb) -> None:
+    h = session_headers(db)
     pid = (await client.post("/api/v1/properties", json=FLAT, headers=h)).json()["id"]
     r = await client.put(
         f"/api/v1/properties/{pid}/details",
@@ -154,10 +152,10 @@ async def test_profile_endpoint(client: httpx.AsyncClient, now: datetime) -> Non
     assert r.status_code == 422
 
 
-async def test_lease_endpoints(client: httpx.AsyncClient, now: datetime, db: FakeDb) -> None:
+async def test_lease_endpoints(client: httpx.AsyncClient, db: FakeDb) -> None:
     from domovyk.domain.properties import OwnershipStatus
 
-    h = _auth(now)
+    h = session_headers(db)
     pid = (await client.post("/api/v1/properties", json=FLAT, headers=h)).json()["id"]
     lease_body = {
         "property_id": pid,
@@ -177,7 +175,7 @@ async def test_lease_endpoints(client: httpx.AsyncClient, now: datetime, db: Fak
     assert r.status_code == 201, r.text
     lease_id, token = r.json()["lease"]["id"], r.json()["invite"]["token"]
 
-    tenant = _auth(now, ADMIN_TG)
+    tenant = session_headers(db, ADMIN_TG)
     r = await client.get(f"/api/v1/invites/{token}", headers=tenant)
     assert r.json()["valid"] is True
     r = await client.post(f"/api/v1/invites/{token}/accept", headers=tenant)

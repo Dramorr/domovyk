@@ -38,7 +38,7 @@
 ## Стек
 
 - Python 3.12, `uv` для залежностей.
-- aiogram 3 (бот), FastAPI (API для Mini App/сайту; автентифікація через перевірку `initData`), Pydantic v2, pydantic-settings.
+- aiogram 3 (бот), FastAPI (API для Mini App/сайту; вхід — номер і пароль, сесія `Bearer`; `initData` — лише доказ свого Telegram до входу, [ADR 0054](docs/decisions/0054-own-login.md)), Pydantic v2, pydantic-settings.
 - Mini App: React + TypeScript + Vite, `pnpm`; типи API генеруються з OpenAPI-схеми FastAPI.
 - SQLAlchemy 2 (async) + asyncpg, Alembic, PostgreSQL 16 + PostGIS.
 - Redis: FSM бота + черга задач arq (воркер).
@@ -53,7 +53,7 @@ src/domovyk/
   core/                  # спільне: crypto (HMAC/Fernet), clock, ids, помилки, логування
   domain/                # чиста логіка без I/O: enum-и, правила, машини станів
   modules/
-    users/  properties/  listings/  search/  applications/  showings/
+    auth/  users/  properties/  listings/  search/  applications/  showings/
     leases/  contracts/  payments/  utilities/  chat/  maintenance/
     reviews/  moderation/  notifications/  analytics/
       ├── service.py     # ПУБЛІЧНИЙ інтерфейс модуля

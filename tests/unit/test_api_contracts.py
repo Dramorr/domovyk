@@ -13,8 +13,7 @@ from domovyk.core.clock import FixedClock
 from domovyk.domain.properties import OwnershipStatus
 from domovyk.interfaces.api.app import create_app
 from domovyk.interfaces.api.download_links import DownloadLinks
-from tests.conftest import make_init_data
-from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, FakeDb, make_fake_services
+from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, FakeDb, make_fake_services, session_headers
 from tests.signing_fixtures import cades
 
 OWNER, TENANT = 42, 43
@@ -35,13 +34,12 @@ async def client(settings: Settings, clock: FixedClock, db: FakeDb) -> httpx.Asy
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api.test")
 
 
-def _auth(now: datetime, user_id: int) -> dict[str, str]:
-    data = make_init_data(now - timedelta(seconds=30), user_id=user_id, first_name="Тарас")
-    return {"Authorization": f"tma {data}"}
-
-
-async def test_contract_flow(client: httpx.AsyncClient, db: FakeDb, now: datetime) -> None:
-    owner, tenant, admin = _auth(now, OWNER), _auth(now, TENANT), _auth(now, ADMIN_TG)
+async def test_contract_flow(client: httpx.AsyncClient, db: FakeDb) -> None:
+    owner, tenant, admin = (
+        session_headers(db, OWNER),
+        session_headers(db, TENANT),
+        session_headers(db, ADMIN_TG),
+    )
     flat = {"kind": "apartment", "address": {"street": "вул. Шевченка", "house_number": "12"}}
     r = await client.post(
         "/api/v1/properties", json={**flat, "apartment": "5", "rooms": 2}, headers=owner
@@ -67,14 +65,12 @@ async def test_contract_flow(client: httpx.AsyncClient, db: FakeDb, now: datetim
 
     r = await client.post(f"/api/v1/leases/{lease_id}/contract/generate", headers=owner)
     assert (r.status_code, r.json()["field"]) == (422, "full_name")
-    r = await client.put(
-        f"/api/v1/leases/{lease_id}/contract/name", json={"full_name": "Іван"}, headers=owner
-    )
-    assert r.status_code == 422
-    for h, name in ((owner, "Коваль Ірина Петрівна"), (tenant, "Петренко Андрій")):
-        r = await client.put(
-            f"/api/v1/leases/{lease_id}/contract/name", json={"full_name": name}, headers=h
-        )
+    for h, last, first, middle in (
+        (owner, "Коваль", "Ірина", "Петрівна"),
+        (tenant, "Петренко", "Андрій", None),
+    ):
+        body = {"last_name": last, "first_name": first, "middle_name": middle}
+        r = await client.put("/api/v1/me/personal", json=body, headers=h)
         assert r.status_code == 200, r.text
     r = await client.post(f"/api/v1/leases/{lease_id}/contract/generate", headers=owner)
     contract_id = r.json()["contract"]["id"]
@@ -146,7 +142,7 @@ def test_download_link_expires() -> None:
 
 
 async def test_unexpected_error_is_json_with_cors(
-    settings: Settings, clock: FixedClock, db: FakeDb, now: datetime
+    settings: Settings, clock: FixedClock, db: FakeDb
 ) -> None:
     """Несподівана помилка → 500 JSON з CORS: інакше Mini App пише «немає зв'язку»."""
     services, _ = make_fake_services(db, clock=clock)
@@ -159,6 +155,8 @@ async def test_unexpected_error_is_json_with_cors(
     app = create_app(settings, clock=clock, services=services)
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api.test")
     origin = settings.cors_origins[0]
-    r = await client.get("/api/v1/properties", headers={**_auth(now, OWNER), "Origin": origin})
+    r = await client.get(
+        "/api/v1/properties", headers={**session_headers(db, OWNER), "Origin": origin}
+    )
     assert (r.status_code, r.json()) == (500, {"error": "internal"})
     assert r.headers.get("access-control-allow-origin") == origin
