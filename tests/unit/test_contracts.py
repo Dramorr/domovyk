@@ -34,6 +34,7 @@ from domovyk.domain.contracts import (
     ContractStatus,
     SignatureCheck,
     names_match,
+    owner_matches,
     sha256_hex,
 )
 from domovyk.domain.leases import LeaseOrigin, LeaseStatus, MemberRole, PayMethod
@@ -65,6 +66,21 @@ def test_names_match() -> None:
     assert not names_match("Коваль Олена Петрівна", "Коваль Ірина Петрівна")
     assert not names_match("Коваль", "Коваль Ірина Петрівна")
     assert not names_match(None, "Коваль Ірина")
+
+
+@pytest.mark.parametrize("separator", [", ", ",", "; ", " / ", " і ", " та ", " й "])
+def test_owner_matches_any_of_owners(separator: str) -> None:
+    owners = separator.join(("Коваль Ірина Петрівна", "Гнатюк Олег Іванович"))
+    assert owner_matches("КОВАЛЬ ІРИНА ПЕТРІВНА", owners)
+    assert owner_matches("Гнатюк Олег Іванович", owners)
+    assert not owner_matches("Гнатюк Ірина Петрівна", owners)  # слова з різних людей
+    assert not owner_matches("Мельник Олег Іванович", owners)
+
+
+def test_owner_matches_single_owner() -> None:
+    assert owner_matches("Коваль Ірина Петрівна", "Коваль, Ірина Петрівна")  # кома в одному імені
+    assert not owner_matches("Коваль Ірина", None)
+    assert not owner_matches(None, "Коваль Ірина")
 
 
 def test_months_word() -> None:
@@ -752,6 +768,18 @@ async def test_mismatch_only_with_ownership_doc(env: tuple[Services, FakeDb]) ->
     assert sig.check_details["owner_doc_match"] is False
     case = (await s.contracts.review_queue(ADMIN_TG))[0]
     assert (case.contract_name_match, case.owner_doc_match) == (True, False)
+
+
+async def test_signed_by_one_of_co_owners(env: tuple[Services, FakeDb]) -> None:
+    """У довідці двоє, підписує один із них — збіг і в підписі, і в справі модератора."""
+    s, db = env
+    owners = f"Гнатюк Олег Іванович, {OWNER_NAME}"
+    _, contract_id, pdf = await _generated(s, db, owner_doc=owners)
+    await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, OWNER_NAME))
+    sig = next(iter(db.contract.signatures.values()))
+    assert sig.check_status is SignatureCheck.AUTO_OK
+    case = (await s.contracts.review_queue(ADMIN_TG))[0]
+    assert (case.contract_name_match, case.owner_doc_match) == (True, True)
 
 
 async def test_preview_draft_then_real_file(env: tuple[Services, FakeDb]) -> None:
