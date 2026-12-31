@@ -218,7 +218,8 @@ export function ApplicationStack({
       <section className="path-desk heap">
         <div ref={stack} className="path-stack" {...handlers}>
           {people.length > 2 && <span className="path-sheet far" aria-hidden />}
-          {under && sheet(under, false)}
+          {/* У мережі — той, чий аркуш зверху; про наступного ще не знаємо. */}
+          {under && <OnlineContext.Provider value={null}>{sheet(under, false)}</OnlineContext.Provider>}
           {sheet(item, true)}
         </div>
         {people.length > 1 && (

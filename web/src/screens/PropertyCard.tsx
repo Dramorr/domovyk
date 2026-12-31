@@ -16,6 +16,7 @@ import {
   type RentOffer,
   type TenantCard,
 } from "../api/client";
+import { whoLeft } from "../dealCache";
 import { t, tn } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import {
@@ -40,6 +41,7 @@ import { PhotoSheet, PhotoSlider } from "./Photos";
 import { OwnershipSheet } from "./Properties";
 import { listingError } from "./RentTerms";
 import { ShowingsRow } from "./Showings";
+import { TenantLeft } from "./TenantLeft";
 
 type Nav = {
   onProfile: () => void;
@@ -111,6 +113,8 @@ export function PropertyCard({
   const [photoSheet, setPhotoSheet] = useState(false);
   const [menu, setMenu] = useState(false);
   const [person, setPerson] = useState(false);
+  /** Орендар закрив заявку, з якої оформлювали оренду. */
+  const [left, setLeft] = useState<string | null>(null);
   const [ownership, setOwnership] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,6 +141,7 @@ export function PropertyCard({
           fresh(({ o, l }) => {
             setLease(l);
             setOv(o);
+            if (!l) whoLeft(id).then(setLeft).catch(() => undefined);
           }),
         )
         .catch(fail);
@@ -420,6 +425,7 @@ export function PropertyCard({
       {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}
       {ownership && <OwnershipSheet id={id} onChange={() => reload()} onClose={() => setOwnership(false)} />}
       {person && <TenantSheet leaseId={leaseId} onClose={() => setPerson(false)} />}
+      {left && <TenantLeft name={left} onProperty={() => setLeft(null)} onClose={() => setLeft(null)} />}
       {menu && (
         <Sheet label={t("prp_more")} onClose={() => setMenu(false)}>
           {(close) => (

@@ -69,6 +69,7 @@ export function ContractBlock({
   webApp,
   onActivated,
   onState,
+  initial = null,
   heading = true,
   handle,
 }: {
@@ -76,11 +77,13 @@ export function ContractBlock({
   webApp: WebApp;
   onActivated: () => void;
   onState?: (state: ContractState) => void;
+  /** Стан, який уже показано на аркуші: блок з'являється одразу з ним. */
+  initial?: ContractState | null;
   /** false — блок під аркушем «Договір»: заголовок і «Сформувати» — на самому аркуші. */
   heading?: boolean;
   handle?: MutableRefObject<ContractHandle | null>;
 }) {
-  const [s, setRaw] = useState<ContractState | null>(null);
+  const [s, setRaw] = useState<ContractState | null>(initial);
   const setS = useCallback(
     (state: ContractState) => {
       setRaw(state);

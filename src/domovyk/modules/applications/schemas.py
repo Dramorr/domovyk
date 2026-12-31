@@ -183,6 +183,7 @@ class ApplicationOut(BaseModel):
     proposed_at: datetime | None = None  # час, який пропонує орендар; минулий не показуємо
     deal_turn: DealTurn | None = None  # чий хід в умовах; None — зараз не домовляються
     signing: bool = False  # оренду створено, договір ще підписують
+    rent_amount: int | None = None  # ціна, про яку домовились; None — діє ціна оголошення
 
 
 class ApplicationCard(ApplicationOut):

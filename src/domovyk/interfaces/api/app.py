@@ -769,7 +769,7 @@ def create_app(
 
     @app.post("/api/v1/applications/{application_id}/lease", status_code=status.HTTP_201_CREATED)
     async def lease_from_application(uid: Auth, application_id: uuid.UUID) -> LeaseOut:
-        """«До договору»: оренда з умовами, погодженими в заявці (ADR 0043)."""
+        """«Сформувати договір»: оренда з умовами, погодженими в заявці (ADR 0043)."""
         return await svc.applications.create_lease(uid, application_id)
 
     @app.put("/api/v1/applications/{application_id}/terms")

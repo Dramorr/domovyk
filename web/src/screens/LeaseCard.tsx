@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 
 import { api, type ApplicationCard, type Charge, type ContractState, type Invite, type Lease, type LeaseOverview } from "../api/client";
+import { keepLease, knownDeal } from "../dealCache";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLiveData, useOnline } from "../live";
@@ -13,9 +14,9 @@ import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, 
 import { Avatar, Divider, errorText, formatDate, Screen } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
 import { ContractBlock, type ContractHandle } from "./Contract";
-import { contactCells } from "./Applications";
 import {
   applicationHead,
+  contactCells,
   applicationKind,
   ApplicationPage,
   applicationSides,
@@ -82,7 +83,9 @@ export function LeaseBody({
   /** Рядки розділів — між кроками й небезпечною кнопкою внизу. */
   children?: ReactNode;
 }) {
-  const [contract, setContract] = useState<ContractState | null>(null);
+  const [seen] = useState(() => knownDeal(l.application_id));
+  const [contract, setContract] = useState<ContractState | null>(seen?.lease?.id === l.id ? (seen.contract ?? null) : null);
+  useEffect(() => keepLease(l, contract), [l, contract]);
   const block = useRef<ContractHandle>(null) as MutableRefObject<ContractHandle | null>;
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -153,6 +156,7 @@ export function LeaseBody({
   const appId = path && l.my_role !== "co_tenant" ? l.application_id : null;
   const { data: app, set: setApp, reload: reloadApp } = useLiveData<ApplicationCard>(
     useMemo(() => (appId ? () => api.application(appId) : null), [appId]),
+    (appId && seen?.card) || null,
   );
   // Під час підписання стан договору дає сам блок договору, після — питаємо раз.
   const keysOnly = path && !beforeActive && l.my_role !== "co_tenant";
@@ -210,7 +214,7 @@ export function LeaseBody({
           next={l.proposal ?? l}
           news={(l.my_role === "landlord" ? l.proposal : l.before) && `terms:${l.id}`}
           pay={pay}
-          people={<LeasePeople l={l} />}
+          people={l.my_role === "landlord" ? null : <LeasePeople l={l} />}
           sides={sides}
           cells={cells}
           busy={busy}
@@ -281,6 +285,7 @@ export function LeaseBody({
                     heading={false}
                     handle={block}
                     onState={setContract}
+                    initial={contract}
                     onActivated={() => onChange()}
                   />
                 )}
@@ -506,18 +511,34 @@ function leaseLead(l: Lease): string {
   return l.my_role === "co_tenant" ? t("lv_co_tenant", { lead }) : lead;
 }
 
-export function LeaseView({ id, webApp, nav, onGone }: { id: string; webApp: WebApp; nav: LeaseNav; onGone: () => void }) {
-  const { data: l, error: failed, set: setL, reload: reloadLease } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]));
+export function LeaseView({
+  id,
+  webApp,
+  nav,
+  onGone,
+  onCancelled,
+  initial = null,
+}: {
+  id: string;
+  webApp: WebApp;
+  nav: LeaseNav;
+  onGone: () => void;
+  /** Власник сам скасував оренду. */
+  onCancelled?: () => void;
+  initial?: Lease | null;
+}) {
+  const { data: l, error: failed, set: setL, reload: reloadLease } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]), initial);
   const { data: ov, reload: reloadOv } = useLiveData<LeaseOverview>(useCallback(() => api.leaseOverview(id), [id]));
   const [paying, setPaying] = useState<Charge | null>(null);
 
   const reload = useCallback(
     (lease?: Lease) => {
+      if (lease?.status === "cancelled" && onCancelled) return onCancelled();
       if (lease) setL(lease);
       else void reloadLease();
       void reloadOv();
     },
-    [setL, reloadLease, reloadOv],
+    [setL, reloadLease, reloadOv, onCancelled],
   );
 
   if (!l) return failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 200 }} />;

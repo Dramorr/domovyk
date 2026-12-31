@@ -407,6 +407,34 @@ async def test_terms_follow_offer_until_agreed(env: tuple[Services, FakeDb]) -> 
     assert kept.deal is not None and kept.deal.now.rent_amount == 16000
 
 
+async def test_agreed_rent_follows_application(env: tuple[Services, FakeDb]) -> None:
+    """Погоджена ціна видна всюди, де є заявка: у списках обох сторін, в оренді й договорі."""
+    s, db = env
+    pid, listing = await _listing(s, db)
+    app = await s.applications.apply(TENANT, listing, HELLO)
+    assert app.rent_amount is None  # про ціну ще не говорили — діє оголошення
+    await s.applications.approve(OWNER, app.id)
+    base = _seen(await s.applications.card(TENANT, app.id))
+    asked = await s.applications.change_terms(
+        TENANT, app.id, base.model_copy(update={"rent_amount": 13})
+    )
+    assert asked.rent_amount == 15000  # власник ще не погодив
+    assert asked.deal is not None and asked.deal.proposed_at is not None
+    await s.applications.answer_terms(
+        OWNER, app.id, DealAnswerIn(accept=True, proposed_at=asked.deal.proposed_at)
+    )
+    assert [x.rent_amount for x in await s.applications.mine(TENANT)] == [13]
+
+    lease = await s.applications.create_lease(OWNER, app.id)
+    assert lease.rent_amount == 13
+    assert [x.rent_amount for x in await s.applications.mine(TENANT)] == [13]
+    assert [x.rent_amount for x in await s.applications.incoming(OWNER, pid)] == [13]
+    assert (await s.overview.property(OWNER, pid)).price_amount == 13
+
+    await s.leases.decline(TENANT, lease.id)
+    assert (await s.applications.card(OWNER, app.id)).rent_amount is None
+
+
 async def test_terms_proposal_and_owner_change(
     env: tuple[Services, FakeDb], clock: FixedClock
 ) -> None:

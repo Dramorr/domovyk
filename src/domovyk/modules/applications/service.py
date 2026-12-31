@@ -70,7 +70,13 @@ from domovyk.modules.applications.schemas import (
     SlotChoice,
 )
 from domovyk.modules.chat.service import ChatService, MessageOut, MessagesPage
-from domovyk.modules.leases.service import LeaseOut, LeasesService, OfferedDeal, ProposalIn
+from domovyk.modules.leases.service import (
+    LeaseDeal,
+    LeaseOut,
+    LeasesService,
+    OfferedDeal,
+    ProposalIn,
+)
 from domovyk.modules.listings.service import ListingOut, ListingsService
 from domovyk.modules.notifications.service import NotificationsService, NotificationType
 from domovyk.modules.properties.service import PropertiesService, PropertyOut
@@ -116,7 +122,21 @@ class _Ctx:
     listing: ListingOut
     prop: PropertyOut
     role: str  # "tenant" | "landlord"
-    signing: bool = False  # оренду створено, договір ще не підписано
+    lease: LeaseDeal | None = None  # оренда, що виросла із заявки
+
+    @property
+    def signing(self) -> bool:
+        """Оренду створено, договір ще не підписано."""
+        return self.lease is not None and self.lease.signing
+
+    @property
+    def rent_amount(self) -> int | None:
+        """Погоджена ціна: з оренди, а доти — з умов заявки. Умов не чіпали — діє оголошення."""
+        if self.lease is not None:
+            return self.lease.rent_amount
+        if self.app.status in NEGOTIABLE and self.app.deal is not None:
+            return ProposalIn.model_validate(self.app.deal).rent_amount
+        return None
 
 
 class ApplicationsService:
@@ -267,7 +287,7 @@ class ApplicationsService:
         return await self.card(telegram_uid, application_id)
 
     async def create_lease(self, telegram_uid: int, application_id: uuid.UUID) -> LeaseOut:
-        """FR-APP-6: «До договору» — умови погоджено, заявник стає відповідальним орендарем."""
+        """FR-APP-6: «Сформувати договір» — заявник стає відповідальним орендарем."""
         user = await self._users.require_active(telegram_uid)
         ctx = await self._landlord_ctx(user, application_id)
         APPLICATION.transition(ctx.app.status, ApplicationStatus.LEASE_CREATED)
@@ -1159,10 +1179,12 @@ class ApplicationsService:
             role = "landlord"
         else:
             raise NotFound("Заявку не знайдено")
-        signing = app.status is ApplicationStatus.LEASE_CREATED and (
-            app.lease_id is not None and await self._leases.is_signing(app.lease_id)
-        )
-        return _Ctx(app, listing, prop, role, signing)
+        return _Ctx(app, listing, prop, role, await self._lease_deal(app))
+
+    async def _lease_deal(self, app: ApplicationRecord) -> LeaseDeal | None:
+        if app.status is not ApplicationStatus.LEASE_CREATED or app.lease_id is None:
+            return None
+        return await self._leases.lease_deal(app.lease_id)
 
     async def _landlord_ctx(self, user: UserOut, application_id: uuid.UUID) -> _Ctx:
         ctx = await self._ctx(user, application_id)
@@ -1199,10 +1221,8 @@ class ApplicationsService:
             if prop is None:
                 continue
             role = "tenant" if app.tenant_user_id == user.id else "landlord"
-            signing = app.status is ApplicationStatus.LEASE_CREATED and (
-                app.lease_id is not None and await self._leases.is_signing(app.lease_id)
-            )
-            out.append(await self._out(user, _Ctx(app, listing, prop, role, signing)))
+            lease = await self._lease_deal(app)
+            out.append(await self._out(user, _Ctx(app, listing, prop, role, lease)))
         return out
 
     async def _deal(self, ctx: _Ctx) -> DealOut | None:
@@ -1300,6 +1320,7 @@ class ApplicationsService:
             proposed_at=self._proposal(ctx.app),
             deal_turn=await self._turn(ctx),
             signing=ctx.signing,
+            rent_amount=ctx.rent_amount,
         )
 
     async def _notify(

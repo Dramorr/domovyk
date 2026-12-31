@@ -35,11 +35,14 @@ export type Head = {
   sub?: string | null;
   /** Марка: фото квартири чи портрет орендаря. */
   pic?: ReactNode;
+  /** На фото людина, а не квартира: кругле, з крапкою «у мережі». */
+  face?: boolean;
   /** Куди веде марка: `name` — що там, для читача екрана. */
   onPic?: { name: string; go: () => void };
 };
 
-export function PaperHead({ kind, title, sub, pic, onPic }: Head & { kind: string }) {
+export function PaperHead({ kind, title, sub, pic, face, onPic }: Head & { kind: string }) {
+  const online = useContext(OnlineContext);
   const picture = <span>{pic}</span>;
   return (
     <header className="deal-head">
@@ -49,7 +52,7 @@ export function PaperHead({ kind, title, sub, pic, onPic }: Head & { kind: strin
         {sub && <p>{sub}</p>}
       </div>
       {pic && (
-        <span className="deal-stamp">
+        <span className={face ? "deal-portrait" : "deal-stamp"}>
           {onPic ? (
             <button type="button" aria-label={onPic.name} onClick={onPic.go}>
               {picture}
@@ -57,6 +60,7 @@ export function PaperHead({ kind, title, sub, pic, onPic }: Head & { kind: strin
           ) : (
             picture
           )}
+          {face && online === "tenant" && <OnlineDot />}
         </span>
       )}
     </header>
@@ -103,6 +107,8 @@ export function Value({ now, next }: { now: string; next?: string }) {
 /** Чия роль зараз у застосунку (ADR 0048): на її аватарі — зелена крапка. */
 export const OnlineContext = createContext<Role | null>(null);
 
+const OnlineDot = () => <u role="img" aria-label={t("dp_online")} />;
+
 /** Перші рядки аркуша: кого він стосується. */
 export function People({ landlord, tenant }: Partial<Record<Role, Person | null>>) {
   const online = useContext(OnlineContext);
@@ -116,7 +122,8 @@ export function People({ landlord, tenant }: Partial<Record<Role, Person | null>
                 {p.legal_name ?? p.display_name}
                 <span className="deal-face">
                   <Avatar userId={p.user_id} version={p.avatar_version} name={p.display_name} size={26} />
-                  {online === role && <u role="img" aria-label={t("dp_online")} />}
+                  {/* Орендар у мережі — крапка на його фото в шапці. */}
+                  {online === "landlord" && role === "landlord" && <OnlineDot />}
                 </span>
               </span>
             </Row>

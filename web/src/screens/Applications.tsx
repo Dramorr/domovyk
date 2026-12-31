@@ -2,24 +2,27 @@
 // «Заявка» й «Умови»; усе потрібне й відповіді — на самому аркуші (ADR 0045). До схвалення сторони бачать
 // одна одну (ім'я, вік), але не контакти, квартиру й поверх (правило 9).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiFailure, type Application, type ApplicationCard } from "../api/client";
 import { loadDraft, saveDraft } from "../applyDraft";
+import { keepCard, knownDeal, loadSigning, toldLeft } from "../dealCache";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLiveData, useOnline } from "../live";
 import { confirm, type WebApp } from "../telegram";
-import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead } from "../ui";
+import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, roomsText, Screen, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
 import { AllApplications, takeNear, useActiveApplications } from "./AllApplications";
 import { type ApplicationGroup, applicationState, GROUP_TITLE, groupApplications, LIVE_APPLICATIONS } from "./applicationState";
 import { ApplicationStack, DeclineSheet, freshApplications } from "./ApplicationStack";
-import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, ApplicationPeople, applicationSides, dealSides, DealPath, payText, type PathPage } from "./DealPath";
-import { INK_MS, Sides, type Cell } from "./Paper";
-import { canSend, TermsPage, toDraft, type Draft } from "./PaperTerms";
+import { ApplicationDraft, applicationHead, applicationKind, ApplicationPage, applicationSides, contactCells, dealMoves, DealPage, dealSides, DealPath, type PathPage } from "./DealPath";
+import { LeaseView, onPath, type LeaseNav } from "./LeaseCard";
+import { INK_MS } from "./Paper";
+import { canSend, toDraft, type Draft } from "./PaperTerms";
 import { PhotoImage } from "./Photos";
-import { ShowingAsk, showingCell, ShowingSheet } from "./Showings";
+import { ShowingAsk, ShowingSheet } from "./Showings";
+import { TenantLeft } from "./TenantLeft";
 import { leaseError } from "./TermsForm";
 
 const k = (key: string, vars?: Record<string, string>) => t(key as TextKey, vars);
@@ -149,7 +152,7 @@ export function ApplicationRow({ item, onOpen }: { item: Application; onOpen: ()
       <span className="obj-body">
         <span className="obj-title">{formatAddress(item.listing)}</span>
         <span className="obj-price">
-          {k("ls_rent_month", { rent: money(item.listing.price_amount) })} · {roomsText(item.listing.rooms)}
+          {k("ls_rent_month", { rent: money(item.rent_amount ?? item.listing.price_amount) })} · {roomsText(item.listing.rooms)}
         </span>
         <span className={`obj-state tone-${state.tone ?? "quiet"}`}>{state.text}</span>
       </span>
@@ -334,19 +337,11 @@ function ApplicationList({ items, onOpen }: { items: Application[]; onOpen: (id:
 
 // ------------------------------------------------------------- APP-CARD
 
-/** Рядок «Огляд, Чат, Дзвінок» унизу аркуша. */
-export function contactCells(
-  card: ApplicationCard | null,
-  { onShowing, chat }: { onShowing: () => void; chat: { unread: number; open: () => void } | null },
-): Cell[] {
-  const showing = card && showingCell(card);
-  const phone = card?.contacts?.phone;
-  return [
-    ...(showing ? [{ icon: "calendar" as const, ...showing, onClick: onShowing }] : []),
-    ...(chat ? [{ icon: "chat" as const, label: t("ls_tab_chat"), mark: chat.unread, onClick: chat.open }] : []),
-    ...(phone ? [{ icon: "phone" as const, label: t("ap_call"), name: t("person_call", { phone: formatPhone(phone) }), href: `tel:${phone}` }] : []),
-  ];
-}
+/** Оренда з цієї заявки, показана раніше: повернулись із чату — вона вже на екрані. */
+const knownLease = (id: string, leaseId?: string | null) => {
+  const full = knownDeal(id);
+  return leaseId && full?.contract && full.lease?.id === leaseId && onPath(full.lease) ? full.lease : null;
+};
 
 export function ApplicationScreen({
   id,
@@ -356,6 +351,8 @@ export function ApplicationScreen({
   onListing,
   onApplication,
   onRentOffer,
+  leaseNav,
+  onProperty,
   onLease,
 }: {
   id: string;
@@ -367,15 +364,18 @@ export function ApplicationScreen({
   onApplication: (id: string) => void;
   /** Умови квартири ще не задано. */
   onRentOffer: (propertyId: string) => void;
-  /** Договір уже оформлюють: далі шлях — на сторінці оренди. */
+  /** Куди ведуть дії аркушів «Договір» і «Ключі». */
+  leaseNav: LeaseNav;
+  onProperty: (propertyId: string) => void;
+  /** Оренда вже триває: далі вона — на своїй сторінці. */
   onLease: (leaseId: string) => void;
 }) {
-  const { data: card, error: failed, set: setCard, reload } = useLiveData<ApplicationCard>(
+  const { data: loaded, error: failed, set: setCard, reload } = useLiveData<ApplicationCard>(
     useCallback(() => api.application(id), [id]),
-    useState(() => takeNear(id))[0],
+    useState(() => takeNear(id) ?? (knownLease(id, knownDeal(id)?.card?.lease_id) && (knownDeal(id)?.card ?? null)))[0],
   );
   const online = useOnline(useCallback(() => api.applicationOnline(id), [id]));
-  const others = useActiveApplications(card?.my_role === "landlord" ? card.listing.property_id : null, !!card);
+  const others = useActiveApplications(loaded?.my_role === "landlord" ? loaded.listing.property_id : null, !!loaded);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Обирають причину відмови. */
@@ -384,13 +384,57 @@ export function ApplicationScreen({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showing, setShowing] = useState(false);
 
-  const leaseId = card?.lease_id;
   useEffect(() => {
-    if (leaseId) onLease(leaseId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leaseId]);
+    if (loaded) keepCard(loaded);
+  }, [loaded]);
 
-  if (!card || leaseId) {
+  // Сформували договір — шлях триває на цій самій сторінці. Доки оренда вантажиться, лежить попередній аркуш.
+  const leaseId = loaded?.lease_id;
+  const [lease, setLease] = useState(() => knownLease(id, leaseId));
+  const signing = !!leaseId && lease?.id === leaseId;
+  useEffect(() => {
+    if (!leaseId || signing) return;
+    let alive = true;
+    loadSigning(id, leaseId)
+      .then(({ lease: next }) => {
+        if (!alive) return;
+        if (next && onPath(next)) setLease(next);
+        else onLease(leaseId);
+      })
+      .catch(() => alive && onLease(leaseId));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, leaseId, signing]);
+  const [before, setBefore] = useState<ApplicationCard | null>(null);
+  if (loaded && !leaseId && loaded !== before) setBefore(loaded);
+
+  // Орендар закрив заявку просто на очах у власника — пояснюємо.
+  const [left, setLeft] = useState(false);
+  const status = loaded?.status;
+  const was = useRef(status);
+  useEffect(() => {
+    const prev = was.current;
+    was.current = status;
+    if (loaded?.my_role !== "landlord" || status !== "withdrawn" || !prev || prev === status) return;
+    toldLeft(loaded.listing.property_id);
+    setDraft(null);
+    setDeclining(false);
+    setShowing(false);
+    setLeft(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
+  if (loaded && signing) {
+    return (
+      <Screen onBack={onBack}>
+        <LeaseView id={leaseId} initial={lease} webApp={webApp} nav={leaseNav} onGone={onBack} onCancelled={() => onProperty(loaded.listing.property_id)} />
+      </Screen>
+    );
+  }
+  const card = leaseId ? before : loaded;
+  if (!card) {
     return <Screen onBack={onBack}>{failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 268 }} />}</Screen>;
   }
 
@@ -417,7 +461,7 @@ export function ApplicationScreen({
   const { listing, deal, deal_turn: turn } = card;
   const pending = card.status === "pending";
 
-  const mayEdit = !!deal && (landlord ? !deal.proposal : true);
+  const may = dealMoves(card);
   // Свою ще не погоджену пропозицію орендар править далі, а не починає з чинних умов.
   const mine = deal ? toDraft(landlord ? deal.now : (deal.proposal ?? deal.now)) : null;
   const withdraw = async () => {
@@ -425,15 +469,17 @@ export function ApplicationScreen({
   };
 
   // Відповісти на пропозицію й погодити умови може лише той, чий хід; решта бачить стан.
-  const proposedAt = landlord && turn === "landlord" ? deal?.proposed_at : null;
+  const proposedAt = deal?.proposed_at;
   const sides = dealSides(card, {
-    yes: proposedAt
-      ? () => void run(() => api.answerTerms(card.id, proposedAt, true))
-      : !landlord && turn === "tenant" && deal
-        ? () => void run(() => api.agreeTerms(card.id, deal.now))
-        : undefined,
-    no: proposedAt ? () => void run(() => api.answerTerms(card.id, proposedAt, false)) : undefined,
-    edit: mayEdit ? () => setDraft(mine) : undefined,
+    yes: !may.yes
+      ? undefined
+      : landlord
+        ? proposedAt
+          ? () => void run(() => api.answerTerms(card.id, proposedAt, true))
+          : undefined
+        : () => void run(() => api.agreeTerms(card.id, deal!.now)),
+    no: may.no && proposedAt ? () => void run(() => api.answerTerms(card.id, proposedAt, false)) : undefined,
+    edit: may.edit ? () => setDraft(mine) : undefined,
     editing:
       draft && deal && mine
         ? {
@@ -447,8 +493,15 @@ export function ApplicationScreen({
             },
           }
         : undefined,
-    setup: landlord && turn === "setup" ? () => onRentOffer(listing.property_id) : undefined,
-    contract: card.can_create_lease ? () => void act(async () => onLease((await api.leaseFromApplication(card.id)).id)) : undefined,
+    setup: may.setup ? () => onRentOffer(listing.property_id) : undefined,
+    contract: may.contract
+      ? () =>
+          void act(async () => {
+            const next = await api.leaseFromApplication(card.id);
+            await loadSigning(card.id, next.id).catch(() => undefined);
+            setCard({ ...card, status: "lease_created", lease_id: next.id });
+          })
+      : undefined,
   });
   const cells = contactCells(card, { onShowing: () => setShowing(true), chat: card.can_chat ? { unread: card.unread, open: onChat } : null });
   const pages: PathPage[] = [
@@ -459,7 +512,7 @@ export function ApplicationScreen({
       body: (
         <ApplicationPage
           card={card}
-          busy={busy}
+          busy={busy || !!leaseId}
           sides={applicationSides(card, {
             approve: card.can_approve ? () => void run(() => api.approveApplication(card.id)) : undefined,
             decline: card.can_decline ? () => setDeclining(true) : undefined,
@@ -471,26 +524,7 @@ export function ApplicationScreen({
       title: t("path_terms"),
       kind: t("dp_terms"),
       mark: JSON.stringify([turn, card.status, deal?.now, deal?.proposal]),
-      body: deal ? (
-        <TermsPage
-          now={(!deal.proposal && deal.before) || deal.now}
-          next={deal.proposal ?? deal.now}
-          news={(landlord ? deal.proposal : deal.before) && `terms:${card.id}`}
-          pay={deal.pay ? payText(deal.pay) : null}
-          people={<ApplicationPeople card={card} />}
-          sides={sides}
-          cells={cells}
-          busy={busy}
-          edit={draft && { draft, set: (patch) => setDraft({ ...draft, ...patch }) }}
-        />
-      ) : (
-        <>
-          <p className="deal-quote">
-            <span>{t("ap_no_terms")}</span>
-          </p>
-          <Sides sides={sides} cells={cells} busy={busy} />
-        </>
-      ),
+      body: <DealPage card={card} sides={sides} cells={cells} busy={busy || !!leaseId} edit={draft && { draft, set: (patch) => setDraft({ ...draft, ...patch }) }} />,
     },
     { title: t("path_contract") },
     { title: t("path_keys") },
@@ -527,7 +561,7 @@ export function ApplicationScreen({
           <button
             type="button"
             className="link danger"
-            disabled={busy}
+            disabled={busy || !!leaseId}
             onClick={() => (no === "ap_decline" ? setDeclining(true) : void withdraw())}
           >
             {t(no)}
@@ -535,6 +569,7 @@ export function ApplicationScreen({
         </>
       )}
 
+      {left && <TenantLeft name={card.other.display_name} onProperty={() => onProperty(listing.property_id)} onClose={() => setLeft(false)} />}
       {declining && <DeclineSheet onPick={(reason) => void run(() => api.declineApplication(card.id, reason))} onClose={() => setDeclining(false)} />}
       {showing && (
         <ShowingSheet
