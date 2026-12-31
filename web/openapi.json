@@ -397,6 +397,17 @@
             ],
             "title": "Proposed At"
           },
+          "rent_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Amount"
+          },
           "showing": {
             "anyOf": [
               {
@@ -564,6 +575,17 @@
               }
             ],
             "title": "Proposed At"
+          },
+          "rent_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Amount"
           },
           "showing": {
             "anyOf": [
@@ -9429,7 +9451,7 @@
     },
     "/api/v1/applications/{application_id}/lease": {
       "post": {
-        "description": "«До договору»: оренда з умовами, погодженими в заявці (ADR 0043).",
+        "description": "«Сформувати договір»: оренда з умовами, погодженими в заявці (ADR 0043).",
         "operationId": "lease_from_application_api_v1_applications__application_id__lease_post",
         "parameters": [
           {

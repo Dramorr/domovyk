@@ -71,6 +71,7 @@ from domovyk.modules.leases.schemas import (
     InvitePreview,
     LeaseConditions,
     LeaseCreate,
+    LeaseDeal,
     LeaseForContract,
     LeaseOut,
     LeaseSummary,
@@ -109,6 +110,7 @@ __all__ = [
     "InvitePreview",
     "LeaseConditions",
     "LeaseCreate",
+    "LeaseDeal",
     "LeaseForContract",
     "LeaseNotificationPrefs",
     "LeaseOut",
@@ -440,11 +442,13 @@ class LeasesService:
             pay=_pay_display(offer.pay_method, offer.pay_details),
         )
 
-    async def is_signing(self, lease_id: uuid.UUID) -> bool:
-        """Договір ще не підписано (огляд можна призначити до цього моменту)."""
+    async def lease_deal(self, lease_id: uuid.UUID) -> LeaseDeal | None:
+        """Те, що видно в заявці, з якої виросла оренда: чи ще підписують і за скільки."""
         async with self._tx.begin() as tx:
             lease = await self._repo(tx).get(lease_id)
-        return lease is not None and lease.status in EDITABLE_STATUSES
+        if lease is None:
+            return None
+        return LeaseDeal(signing=lease.status in EDITABLE_STATUSES, rent_amount=lease.rent_amount)
 
     async def create_from_application(
         self,

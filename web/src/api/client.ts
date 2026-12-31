@@ -460,7 +460,7 @@ export const api = {
   declineApplication: (id: string, reason: DeclineReason | null) =>
     request<ApplicationCard>("POST", `${a(id)}/decline`, { reason }),
   withdrawApplication: (id: string) => request<ApplicationCard>("POST", `${a(id)}/withdraw`),
-  /** «До договору»: умови вже погоджено в заявці (ADR 0043). */
+  /** «Сформувати договір»: умови вже погоджено в заявці (ADR 0043). */
   leaseFromApplication: (id: string) => request<Lease>("POST", `${a(id)}/lease`),
   changeTerms: (id: string, body: S["ProposalIn"]) => request<ApplicationCard>("PUT", `${a(id)}/terms`, body),
   agreeTerms: (id: string, seen: S["ProposalIn"]) => request<ApplicationCard>("POST", `${a(id)}/terms/agree`, seen),

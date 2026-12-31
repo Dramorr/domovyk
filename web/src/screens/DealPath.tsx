@@ -13,11 +13,12 @@ import { useStackHeight } from "../stackHeight";
 import { pulled, useSwipe } from "../swipe";
 import { moveDots } from "../sheetMotion";
 import { tintChrome } from "../telegram";
-import { Avatar, formatAddress, MeContext, roomsText, ScatterText } from "../ui";
+import { Avatar, formatAddress, formatPhone, MeContext, roomsText, ScatterText } from "../ui";
 import { writeSheet } from "../writing";
 import { PhotoImage } from "./Photos";
 import { Big, INK_MS, OnlineContext, PaperHead, People, Row, Sides, type Action, type Cell, type Head, type Role, type Side } from "./Paper";
-import { periodText } from "./PaperTerms";
+import { periodText, TermsPage, type Editing } from "./PaperTerms";
+import { showingCell } from "./Showings";
 
 export type PathPage = { title: string; /** Рядок над заголовком; без нього — назва етапу. */ kind?: string; /** Збережений стан аркуша: змінився — аркуш пишеться наново. */ mark?: string; body?: ReactNode };
 
@@ -59,6 +60,8 @@ export function DealPath({
   const [now, setNow] = useState(() => Math.min(lastAt.get(id) ?? at, at));
   const [view, setView] = useState(now);
   const stack = useStackHeight(view);
+  // Прийшли сюди від дії, яка веде далі: відповідь пишеться в графі, тоді гортаємо.
+  const [arrived] = useState(now < at);
   // Щойно відкритий етап пишеться на очах; далі аркуш лежить уже написаний.
   const opened = useRef(now);
   useLayoutEffect(() => {
@@ -111,7 +114,7 @@ export function DealPath({
   return (
     <OnlineContext.Provider value={online ? other : null}>
       <section className="path-desk">
-        <div ref={stack} className="path-stack" {...handlers}>
+        <div ref={stack} className={`path-stack${arrived ? " arrived" : ""}`} {...handlers}>
           {pages.map((p, i) => (
             <article
               key={p.title}
@@ -170,7 +173,7 @@ export function applicationHead(card: Application & Partial<Pick<ApplicationCard
   // Номер квартири, під'їзд і поверх сервер віддає лише після схвалення (правило 9).
   const address = formatAddress({ ...listing, apartment: c?.apartment });
   if (card.my_role !== "tenant")
-    return { title: personTitle(other.display_name, other.age), sub: address, pic: <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} /> };
+    return { title: personTitle(other.display_name, other.age), sub: address, face: true, pic: <Avatar userId={other.user_id} version={other.avatar_version} name={other.display_name} size={64} /> };
   // Поки умов немає, ціна — з оголошення; далі вона в умовах і може бути вже інша.
   const where = [c?.entrance ? t("ap_entrance", { n: c.entrance }) : null, c?.floor != null ? t("ap_floor", { n: String(c.floor) }) : null];
   return {
@@ -189,7 +192,7 @@ export function applicationHead(card: Application & Partial<Pick<ApplicationCard
 export function leaseHead(l: Lease): Head {
   const address = formatAddress(l);
   const tenant = l.my_role === "landlord" ? l.members.find((m) => m.role === "responsible") : null;
-  if (tenant) return { title: tenant.display_name, sub: address, pic: <Avatar userId={tenant.user_id} name={tenant.display_name} /> };
+  if (tenant) return { title: tenant.display_name, sub: address, face: true, pic: <Avatar userId={tenant.user_id} name={tenant.display_name} size={64} /> };
   return { title: address, pic: <Facade id={l.property_id} house={false} /> };
 }
 
@@ -283,10 +286,10 @@ export function applicationKind(card: Application): string {
   return `${t("path_app")} · ${dayMonth(card.created_at)}`;
 }
 
-/** Обидві сторони заявки: я й той, хто навпроти. */
+/** Обидві сторони заявки. Власникові — ні: себе він знає, а орендар — у шапці аркуша. */
 export function ApplicationPeople({ card }: { card: Application }) {
   const me = useContext(MeContext);
-  return card.my_role === "tenant" ? <People landlord={card.other} tenant={me} /> : <People landlord={me} tenant={card.other} />;
+  return card.my_role === "tenant" ? <People landlord={card.other} tenant={me} /> : null;
 }
 
 /** Сторони оренди; у договорі — під повними іменами, щойно їх вписано. */
@@ -301,9 +304,11 @@ export function LeasePeople({ l, contract }: { l: Lease; contract?: ContractStat
 export function ApplicationPage({ card, sides, busy }: { card: Application; sides: Side[]; busy?: boolean }) {
   return (
     <>
-      <div className="deal-rows">
-        <ApplicationPeople card={card} />
-      </div>
+      {card.my_role === "tenant" && (
+        <div className="deal-rows">
+          <ApplicationPeople card={card} />
+        </div>
+      )}
       {card.message && (
         <p className="deal-quote">
           <span>«{card.message}»</span>
@@ -382,6 +387,61 @@ export function dealSides(card: ApplicationCard, acts: TermsActs & { setup?: () 
     else if (acts.contract) sides[0] = { ...landlord, acts: [{ label: t("ap_to_contract"), icon: "doc", onClick: acts.contract }, ...(landlord.also ? [landlord.also] : [])], also: undefined };
   }
   return sides;
+}
+
+/** Що зі сторін умов може зробити саме той, хто дивиться. */
+export function dealMoves(card: ApplicationCard) {
+  const { deal, deal_turn: turn } = card;
+  const landlord = card.my_role === "landlord";
+  const answers = landlord && turn === "landlord" && !!deal?.proposed_at;
+  return {
+    yes: answers || (!landlord && turn === "tenant" && !!deal),
+    no: answers,
+    edit: !!deal && (!landlord || !deal.proposal),
+    setup: landlord && turn === "setup",
+    contract: card.can_create_lease,
+  };
+}
+
+/** Рядок «Огляд, Чат, Дзвінок» унизу аркуша. */
+export function contactCells(
+  card: ApplicationCard | null,
+  { onShowing, chat }: { onShowing: () => void; chat: { unread: number; open: () => void } | null },
+): Cell[] {
+  const showing = card && showingCell(card);
+  const phone = card?.contacts?.phone;
+  return [
+    ...(showing ? [{ icon: "calendar" as const, ...showing, onClick: onShowing }] : []),
+    ...(chat ? [{ icon: "chat" as const, label: t("ls_tab_chat"), mark: chat.unread, onClick: chat.open }] : []),
+    ...(phone ? [{ icon: "phone" as const, label: t("ap_call"), name: t("person_call", { phone: formatPhone(phone) }), href: `tel:${phone}` }] : []),
+  ];
+}
+
+/** Аркуш «Умови» заявки. */
+export function DealPage({ card, sides, cells, busy, edit }: { card: ApplicationCard; sides: Side[]; cells: Cell[]; busy?: boolean; edit?: Editing | null }) {
+  const { deal } = card;
+  if (!deal)
+    return (
+      <>
+        <p className="deal-quote">
+          <span>{t("ap_no_terms")}</span>
+        </p>
+        <Sides sides={sides} cells={cells} busy={busy} />
+      </>
+    );
+  return (
+    <TermsPage
+      now={(!deal.proposal && deal.before) || deal.now}
+      next={deal.proposal ?? deal.now}
+      news={(card.my_role === "landlord" ? deal.proposal : deal.before) && `terms:${card.id}`}
+      pay={deal.pay ? payText(deal.pay) : null}
+      people={<ApplicationPeople card={card} />}
+      sides={sides}
+      cells={cells}
+      busy={busy}
+      edit={edit}
+    />
+  );
 }
 
 /** Графи умов оренди, створеної без заявки (за запрошенням). */

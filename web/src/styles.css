@@ -6755,10 +6755,6 @@ div.sec-row:active {
   .path-sheet {
     transition: none;
   }
-
-  .deal-ink.fresh {
-    animation: none;
-  }
 }
 
 .deal-quote {
@@ -6893,10 +6889,19 @@ div.sec-row:active {
   object-fit: cover;
 }
 
-.deal-stamp .avatar {
-  width: 100% !important;
-  height: 100% !important;
-  border-radius: 0;
+/* Людина, а не квартира: кругле фото. */
+.deal-portrait {
+  position: relative;
+  flex: none;
+}
+
+.deal-portrait button {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
 }
 
 .deal-price {
@@ -7021,7 +7026,8 @@ div.sec-row:active {
 }
 
 /* Людина зараз у застосунку. */
-.deal-face u {
+.deal-face u,
+.deal-portrait u {
   position: absolute;
   right: -2px;
   bottom: -2px;
@@ -7030,6 +7036,14 @@ div.sec-row:active {
   border: 2px solid var(--surface);
   border-radius: 50%;
   background: #2fa862;
+}
+
+.deal-portrait u {
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  border-width: 3px;
 }
 
 /* Згин аркуша: під ним решта умов. */
@@ -7289,8 +7303,31 @@ div.sec-row:active {
   color: var(--danger);
 }
 
-.deal-ink.fresh {
+.deal-ink.fresh,
+.path-stack.arrived .deal-side:first-child .deal-ink {
   animation: ink 0.5s ease-out;
+}
+
+/* Під аркушем щось з'явилось чи змінилось — проступає, а не вискакує. Нульова вага: своя анімація головніша. */
+:where(.path-desk ~ *) {
+  animation: under-paper 0.35s ease-out;
+}
+
+@keyframes under-paper {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deal-ink.fresh,
+  .path-stack.arrived .deal-side:first-child .deal-ink {
+    animation: none;
+  }
+
+  :where(.path-desk ~ *) {
+    animation: none;
+  }
 }
 
 @keyframes ink {
@@ -7377,11 +7414,20 @@ div.sec-row:active {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Довгій назві — більше місця, ніж короткій. */
+  flex: 1 1 auto;
   gap: 8px;
   min-height: 56px;
   padding: 0 6px;
   font: 700 16px/1.2 Manrope, sans-serif;
   white-space: nowrap;
+}
+
+@media (max-width: 365px) {
+  .deal-acts > * {
+    gap: 5px;
+    font-size: 14px;
+  }
 }
 
 .deal-acts .no {
@@ -7502,22 +7548,34 @@ div.sec-row:active {
   overflow: hidden;
 }
 
-.overview .appbar,
-.overview .page-title {
-  transition: opacity 0.2s;
+/* Під шапкою проїжджають аркуші: розмивати їх щокадру дорого, та й не видно. */
+.overview .appbar {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .overview .page-title {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 560px;
   margin: 0 auto;
   padding: 18px 16px 0;
   font: 600 28px/1.2 var(--font-head);
+  transition: opacity 0.2s;
 }
 
+.overview.leaving .page-title {
+  opacity: 0;
+}
+
+/* Вікно стрічки — і під шапкою теж: наближений аркуш вищий за своє місце, край не має різати його. */
 .overview-strip {
   flex: 1;
   min-height: 0;
+  margin-top: -160px;
+  padding-top: 160px;
   display: flex;
   align-items: center;
   overflow: auto hidden;
@@ -7540,6 +7598,7 @@ div.sec-row:active {
   align-items: center;
   gap: 30px;
   transform-origin: 0 0;
+  will-change: transform;
 }
 
 .pile {
@@ -7548,10 +7607,12 @@ div.sec-row:active {
   scroll-snap-align: center;
 }
 
+/* Аркуш — готовий шар у повний розмір: наближення рухає його, а не малює наново. */
 .pile-paper > div {
   position: relative;
   isolation: isolate;
   transform-origin: 0 0;
+  will-change: transform;
 }
 
 .pile-paper .path-sheet {
@@ -8182,4 +8243,20 @@ div.sec-row:active {
   .sheet-opened {
     animation: none;
   }
+}
+
+/* ------------------------------------------------ орендар закрив заявку */
+
+.tenant-left {
+  text-align: center;
+}
+
+.tenant-left h2 {
+  margin: 8px 0 6px;
+}
+
+.tenant-left p {
+  margin: 0 0 20px;
+  text-align: center;
+  text-align-last: center;
 }

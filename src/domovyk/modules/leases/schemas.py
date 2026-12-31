@@ -124,6 +124,13 @@ class PayDisplay(BaseModel):
     masks: dict[str, str] = Field(default_factory=dict)
 
 
+class LeaseDeal(BaseModel):
+    """Оренда очима заявки: договір ще підписують (огляд можна призначити) і чинна ціна."""
+
+    signing: bool
+    rent_amount: int
+
+
 class OfferedDeal(BaseModel):
     """Умови квартири як умови майбутньої оренди: звідси починають домовлятись (ADR 0043)."""
 

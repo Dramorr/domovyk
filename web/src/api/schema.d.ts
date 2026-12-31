@@ -134,7 +134,7 @@ export interface paths {
         put?: never;
         /**
          * Lease From Application
-         * @description «До договору»: оренда з умовами, погодженими в заявці (ADR 0043).
+         * @description «Сформувати договір»: оренда з умовами, погодженими в заявці (ADR 0043).
          */
         post: operations["lease_from_application_api_v1_applications__application_id__lease_post"];
         delete?: never;
@@ -2544,6 +2544,8 @@ export interface components {
             other: components["schemas"]["PartyProfile"];
             /** Proposed At */
             proposed_at?: string | null;
+            /** Rent Amount */
+            rent_amount?: number | null;
             showing?: components["schemas"]["ShowingOut"] | null;
             /**
              * Signing
@@ -2598,6 +2600,8 @@ export interface components {
             other: components["schemas"]["PartyProfile"];
             /** Proposed At */
             proposed_at?: string | null;
+            /** Rent Amount */
+            rent_amount?: number | null;
             showing?: components["schemas"]["ShowingOut"] | null;
             /**
              * Signing

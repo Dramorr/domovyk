@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiFailure, type Attention, type AuthState, endSession, type Invite, type Lease, type ListingSummary, type Me, restoreSession, type User } from "./api/client";
+import { forgetDeals } from "./dealCache";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
 import { PropertyList } from "./screens/LandlordHome";
@@ -343,6 +344,13 @@ export function App() {
     onApplications: () => push({ name: "applications" }),
   };
 
+  /** До сторінки об'єкта: вона вже є в стосі — повертаємось до неї, а не відкриваємо другу. */
+  const toProperty = (id: string) =>
+    setStack((s) => {
+      const at = s.map((r) => r.name === "property" && r.id === id).lastIndexOf(true);
+      return at >= 0 ? s.slice(0, at + 1) : [...s.slice(0, -1), { name: "property", id }];
+    });
+
   let screen: JSX.Element;
   switch (route.name) {
     case "profile":
@@ -367,6 +375,7 @@ export function App() {
           onLogout={() => {
             // Сервер міг і не почути: на цьому пристрої все одно виходимо.
             void api.logout().catch(() => undefined).finally(() => {
+              forgetDeals();
               endSession();
               askLogin();
             });
@@ -415,6 +424,8 @@ export function App() {
           onListing={(id) => push({ name: "listing-view", id })}
           onApplication={(id) => push({ name: "application", id })}
           onRentOffer={(id) => push({ name: "rent-offer", id })}
+          leaseNav={leaseNav}
+          onProperty={toProperty}
           onLease={(id) => replace({ name: "lease", id })}
         />
       );
@@ -499,14 +510,8 @@ export function App() {
           webApp={webApp}
           onBack={back}
           nav={leaseNav}
-          onLandlord={(propertyId) =>
-            // Власник живої оренди бачить її на сторінці квартири (ADR 0023).
-            setStack((s) => {
-              const rest = s.slice(0, -1);
-              const prev = rest[rest.length - 1];
-              return prev?.name === "property" && prev.id === propertyId ? rest : [...rest, { name: "property", id: propertyId }];
-            })
-          }
+          // Власник живої оренди бачить її на сторінці квартири (ADR 0023).
+          onLandlord={toProperty}
         />
       );
       break;
