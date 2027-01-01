@@ -8245,17 +8245,17 @@ div.sec-row:active {
   }
 }
 
-/* ------------------------------------------------ орендар закрив заявку */
+/* ------------------------------------------------ Домовик пояснює у шторці */
 
-.tenant-left {
+.mascot-note {
   text-align: center;
 }
 
-.tenant-left h2 {
+.mascot-note h2 {
   margin: 8px 0 6px;
 }
 
-.tenant-left p {
+.mascot-note p {
   margin: 0 0 20px;
   text-align: center;
   text-align-last: center;

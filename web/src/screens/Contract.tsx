@@ -13,6 +13,8 @@ import { errorCode, errorText, formatDate, Mascot } from "../ui";
 
 const FRESH_SIGNED_MS = 7 * 24 * 60 * 60 * 1000;
 
+export const isJustSigned = (signedAt: string) => Date.now() - new Date(signedAt).getTime() < FRESH_SIGNED_MS;
+
 const k = (key: string) => t(key as TextKey);
 
 /** Спершу читаємо файл повністю: на телефонах потокове читання може обірватися. */
@@ -194,7 +196,7 @@ export function ContractBlock({
   // ------------------------------------------------------ підписано
   if (signed && c) {
     // Перший тиждень після підписання Домовик радіє разом з усіма.
-    const fresh = c.signed_at !== null && c.signed_at !== undefined && Date.now() - new Date(c.signed_at).getTime() < FRESH_SIGNED_MS;
+    const fresh = !!c.signed_at && isJustSigned(c.signed_at);
     return (
       <section className="card">
         {fresh && <Mascot pose="celebrate" size="sm" />}

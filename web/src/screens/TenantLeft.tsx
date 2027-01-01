@@ -7,7 +7,7 @@ export function TenantLeft({ name, onProperty, onClose }: { name: string; onProp
   return (
     <Sheet label={t("ap_left_title")} onClose={onClose}>
       {() => (
-        <div className="tenant-left">
+        <div className="mascot-note">
           <Mascot pose="lantern" size="md" />
           <h2>{t("ap_left_title")}</h2>
           <p>{t("ap_left_text", { name })}</p>
