@@ -95,7 +95,7 @@ class ProposalOut(TermsSnapshot):
 
 class TerminationIn(BaseModel):
     date: date
-    reason: str = Field(max_length=600)
+    reason: str | None = Field(default=None, max_length=600)
 
 
 class TerminationOut(BaseModel):

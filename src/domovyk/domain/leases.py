@@ -102,10 +102,13 @@ def validate_termination(when: date, today: date, end: date, notice_days: int) -
         raise InvalidInput("Дата розірвання — не пізніше кінця договору", field="date")
 
 
-def clean_reason(raw: str) -> str:
-    text = " ".join(raw.split())
+def clean_reason(raw: str | None) -> str | None:
+    """Причина розірвання необов'язкова (ADR 0058): порожня — її просто немає."""
+    text = " ".join((raw or "").split())
+    if not text:
+        return None
     if not TERMINATION_REASON_MIN <= len(text) <= TERMINATION_REASON_MAX:
-        raise InvalidInput("Вкажи причину розірвання", field="reason")
+        raise InvalidInput("Причина розірвання — від 3 до 500 символів", field="reason")
     return text
 
 

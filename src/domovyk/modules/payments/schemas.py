@@ -47,8 +47,17 @@ class ChargeOut(BaseModel):
     can_cancel: bool = False  # власник може скасувати своє нарахування КП без оплат
 
 
+class PlannedRent(BaseModel):
+    """Місячна плата за договором: і вже нарахована, і майбутня."""
+
+    period_month: date
+    due_date: date
+    amount: Decimal
+    status: ChargeStatus
+
+
 class PaymentsOverview(BaseModel):
-    """Блок «Оплати» в картці оренди (PAY-LIST)."""
+    """Розділ «Платежі» в картці оренди (PAY-LIST)."""
 
     lease_id: uuid.UUID
     my_role: Literal["landlord", "responsible", "co_tenant"]
@@ -58,6 +67,8 @@ class PaymentsOverview(BaseModel):
     next_charge: ChargeOut | None
     charges: list[ChargeOut]
     awaiting_my_decision: int
+    # Увесь графік оренди за договором (ADR 0058), за датою.
+    schedule: list[PlannedRent] = Field(default_factory=list)
 
 
 class PayInfo(BaseModel):

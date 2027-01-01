@@ -3031,7 +3031,7 @@
         "type": "object"
       },
       "LifeOut": {
-        "description": "Жива оренда одним поглядом: підписи в рядках «Оплати», «Лічильники», «Договір» (ADR 0036).",
+        "description": "Жива оренда одним поглядом: підписи в рядках «Платежі», «Комунальні платежі» (ADR 0036).",
         "properties": {
           "contract_signed_at": {
             "anyOf": [
@@ -3088,6 +3088,18 @@
                 "type": "null"
               }
             ]
+          },
+          "next_rent_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Rent On"
           },
           "to_confirm": {
             "default": 0,
@@ -5289,7 +5301,7 @@
         "type": "string"
       },
       "PaymentsOverview": {
-        "description": "Блок «Оплати» в картці оренди (PAY-LIST).",
+        "description": "Розділ «Платежі» в картці оренди (PAY-LIST).",
         "properties": {
           "awaiting_my_decision": {
             "title": "Awaiting My Decision",
@@ -5334,6 +5346,13 @@
               "$ref": "#/components/schemas/PayMethod"
             },
             "title": "Pay Methods",
+            "type": "array"
+          },
+          "schedule": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedRent"
+            },
+            "title": "Schedule",
             "type": "array"
           }
         },
@@ -5574,6 +5593,37 @@
           "height"
         ],
         "title": "PhotoOut",
+        "type": "object"
+      },
+      "PlannedRent": {
+        "description": "Місячна плата за договором: і вже нарахована, і майбутня.",
+        "properties": {
+          "amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "due_date": {
+            "format": "date",
+            "title": "Due Date",
+            "type": "string"
+          },
+          "period_month": {
+            "format": "date",
+            "title": "Period Month",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ChargeStatus"
+          }
+        },
+        "required": [
+          "period_month",
+          "due_date",
+          "amount",
+          "status"
+        ],
+        "title": "PlannedRent",
         "type": "object"
       },
       "PresenceOut": {
@@ -8382,14 +8432,20 @@
             "type": "string"
           },
           "reason": {
-            "maxLength": 600,
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "required": [
-          "date",
-          "reason"
+          "date"
         ],
         "title": "TerminationIn",
         "type": "object"

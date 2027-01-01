@@ -211,6 +211,7 @@ class OverviewService:
         contract = (await self._contracts.state(telegram_uid, lease.id)).contract
         return LifeOut(
             next_charge=min(unpaid, key=lambda c: c.due_date, default=None),
+            next_rent_on=next((x.due_date for x in pays.schedule if x.status in _UNPAID), None),
             to_confirm=len(wait),
             to_confirm_amount=sum((p.amount for p in wait), Decimal(0)) if wait else None,
             to_confirm_method=methods.pop() if len(methods) == 1 else None,

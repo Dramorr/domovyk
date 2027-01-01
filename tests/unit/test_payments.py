@@ -22,7 +22,7 @@ from domovyk.domain.payments import (
     sniff_receipt,
 )
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
-from domovyk.modules.leases.schemas import LeaseCreate, PayDetailsIn
+from domovyk.modules.leases.schemas import LeaseCreate, PayDetailsIn, TerminationIn
 from domovyk.modules.payments.schemas import CashIn, DecisionIn
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
 from tests.fakes import PRIVACY_V, TERMS_V, FakeDb, make_fake_services
@@ -265,3 +265,24 @@ async def test_overview_life_follows_payment(
     await s.payments.decide(OWNER, payment.id, DecisionIn(accept=True))
     life = (await s.overview.property(OWNER, prop_id)).life
     assert life is not None and life.to_confirm == 0 and life.last_payment_at is not None
+
+
+async def test_schedule_lists_every_month(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    """ADR 0058: графік показує всі місяці договору, нараховані — з їхнім станом."""
+    s, db = env
+    lease_id = await _active(s, db)  # 1.12.2026, 11 місяців, оплата до 5-го
+    planned = (await s.payments.overview(TENANT, lease_id)).schedule
+    assert len(planned) == 11
+    assert (planned[0].due_date, planned[-1].due_date) == (date(2026, 12, 5), date(2027, 10, 5))
+    assert {x.status for x in planned} == {ChargeStatus.UPCOMING}
+
+    clock.advance(timedelta(days=30))  # 6.12 — перший місяць прострочено
+    await s.payments.run_daily()
+    planned = (await s.payments.overview(TENANT, lease_id)).schedule
+    assert [x.status for x in planned[:2]] == [ChargeStatus.OVERDUE, ChargeStatus.UPCOMING]
+    assert len(planned) == 11
+
+    # Розірвали раніше — зайвих місяців у графіку немає.
+    await s.leases.request_termination(TENANT, lease_id, TerminationIn(date=date(2027, 1, 31)))
+    planned = (await s.payments.overview(OWNER, lease_id)).schedule
+    assert [x.due_date for x in planned] == [date(2026, 12, 5), date(2027, 1, 5)]

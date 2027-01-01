@@ -7,11 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { api, type ApplicationCard, type Charge, type ContractState, type Invite, type Lease, type LeaseOverview } from "../api/client";
 import { keepLease, knownDeal } from "../dealCache";
 import { t, type TextKey } from "../i18n";
-import { Icon } from "../icons";
 import { useLiveData, useOnline } from "../live";
 import { confirm, type WebApp } from "../telegram";
 import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
-import { Avatar, Divider, errorText, formatDate, Screen } from "../ui";
+import { Divider, errorText, formatDate, Screen } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
 import { ContractBlock, type ContractHandle } from "./Contract";
 import {
@@ -30,9 +29,10 @@ import {
   payText,
   type PathPage,
 } from "./DealPath";
-import { canSend, leaseDraft, periodText, TermsPage, toDraft, type Draft } from "./PaperTerms";
+import { canSend, leaseDraft, TermsPage, toDraft, type Draft } from "./PaperTerms";
 import { AllApplications, useActiveApplications } from "./AllApplications";
-import { leaseAddress, offerToKeep, TerminationBlock, termsLines } from "./Leases";
+import { LeaseContract, LeasePaper } from "./LeasePaper";
+import { leaseAddress, offerToKeep, termsLines } from "./Leases";
 import { PaymentsBlock, PaySheet } from "./Payments";
 import { dayOf } from "./ShowingDays";
 import { ShowingAsk, ShowingSheet } from "./Showings";
@@ -159,10 +159,10 @@ export function LeaseBody({
     (appId && seen?.card) || null,
   );
   // Під час підписання стан договору дає сам блок договору, після — питаємо раз.
-  const keysOnly = path && !beforeActive && l.my_role !== "co_tenant";
+  const askContract = (section === "contract" || (path && !beforeActive)) && l.my_role !== "co_tenant";
   useEffect(() => {
-    if (keysOnly) api.contract(l.id).then(setContract).catch(() => undefined);
-  }, [keysOnly, l.id]);
+    if (askContract) api.contract(l.id).then(setContract).catch(() => undefined);
+  }, [askContract, l.id, l.status]);
 
   const online = useOnline(useMemo(() => (path ? () => api.leaseOnline(l.id) : null), [path, l.id]));
   const others = useActiveApplications(l.my_role === "landlord" ? l.property_id : null, path && !!l.application_id && l.my_role !== "co_tenant");
@@ -366,117 +366,23 @@ export function LeaseBody({
     </>
   );
 
-  // ---------------------------------------------------------- розділ «Договір»: умови
-  const terms = (
-    <>
-      <section className="card">
-        <h2>{t("ls_sec_money")}</h2>
-        <dl className="facts-list">
-          <div>
-            <dt>{t("lf_rent")}</dt>
-            <dd>{money(l.rent_amount)}</dd>
-          </div>
-          <div>
-            <dt>{t("lf_due")}</dt>
-            <dd>{t("lf_due_value", { day: String(l.rent_due_day) })}</dd>
-          </div>
-          {!!l.deposit_amount && (
-            <div>
-              <dt>{t("lf_deposit")}</dt>
-              <dd>{money(l.deposit_amount)}</dd>
-            </div>
-          )}
-          <div>
-            <dt>{t("lf_pay")}</dt>
-            <dd>{pay}</dd>
-          </div>
-          <div>
-            <dt>{t("lf_period")}</dt>
-            <dd>{periodText(l.start_date, l.end_date)}</dd>
-          </div>
-        </dl>
-      </section>
-      <section className="card">
-        <h2>{t("ls_terms_title")}</h2>
-        <ul className="lines">
-          {termsLines(l.terms).map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </section>
-      {responsible && (
-        <button className="button secondary" onClick={() => setSheet(true)}>
-          <Icon name="doc" size={20} />
-          {t("ls_view_contract")}
-        </button>
-      )}
-      {l.can_edit && (
-        <button className="button secondary" onClick={() => onEdit(l)}>
-          <Icon name="edit" size={20} />
-          {t("ls_edit")}
-        </button>
-      )}
-    </>
-  );
-
-  // ---------------------------------------------------------- розділ «Договір»: люди
-  const people = (
-    <>
-      <section className="card">
-        <h2>{t("ls_sec_people")}</h2>
-        {l.members.map((m) => (
-          <div key={m.user_id} className="person">
-            <Avatar userId={m.user_id} name={m.display_name} size={40} />
-            <span className="person-body">
-              <b>{m.display_name}</b>
-              <span className="hint small">{k(`ls_member_${m.role}`)}</span>
-            </span>
-          </div>
-        ))}
-        {l.pending_invites.map((i) => (
-          <p key={i.role} className="hint small">
-            {t("ls_pending_invite", { role: k(`ls_member_${i.role}`), date: formatDate(i.expires_at) })}
-          </p>
-        ))}
-      </section>
-      {l.my_role === "landlord" && open && !responsible && (
-        <button className="button secondary" disabled={busy} onClick={inviteResponsible}>
-          {t("ls_invite_again")}
-        </button>
-      )}
-      {inviteCo && (
-        <button
-          className="button secondary"
-          disabled={busy}
-          onClick={inviteCo}
-        >
-          <Icon name="plus" size={20} />
-          {t("ls_invite_co")}
-        </button>
-      )}
-      {l.my_role === "co_tenant" && open && (
-        <>
-          <Divider />
-          {leave}
-        </>
-      )}
-    </>
-  );
-
   return (
     <>
       {error && <p className="error">{error}</p>}
       {section === "main" && main}
       {section === "payments" && <PaymentsBlock leaseId={l.id} address={leaseAddress(l)} webApp={webApp} live={isLive} />}
       {section === "contract" && (
-        <>
-          {isLive && l.my_role !== "co_tenant" && (
-            <ContractBlock key={`${l.id}:${l.status}`} leaseId={l.id} webApp={webApp} onState={setContract} onActivated={() => undefined} />
-          )}
-          {terms}
-          {people}
-          {isLive && l.my_role !== "co_tenant" && <TerminationBlock l={l} webApp={webApp} busy={busy} run={run} />}
-        </>
+        <LeaseContract
+          l={l}
+          contract={contract}
+          webApp={webApp}
+          busy={busy}
+          run={run}
+          onOpen={() => setSheet(true)}
+          onInviteCo={inviteCo}
+          onInviteAgain={l.my_role === "landlord" && open && !responsible ? () => void inviteResponsible() : undefined}
+          leave={l.my_role === "co_tenant" && open ? leave : undefined}
+        />
       )}
       {sheet && <AgreementSheet lease={l} contract={contract} termsLines={termsLines} webApp={webApp} onClose={() => setSheet(false)} />}
     </>
@@ -494,22 +400,6 @@ export type LeaseNav = {
   onListing: (listingId: string) => void;
   onApplication: (id: string) => void;
 };
-
-/** Коротко під адресою: до якого дня оренда або на якому вона етапі. */
-function leaseLead(l: Lease): string {
-  const date = formatDate(l.termination?.date ?? l.end_date);
-  const lead =
-    l.status === "active"
-      ? t("lv_until", { date })
-      : l.status === "ending"
-        ? t("lv_ending", { date })
-        : l.status === "ended"
-          ? t("lv_ended", { date })
-          : l.status === "cancelled"
-            ? t("lv_cancelled")
-            : t("home_st_signing");
-  return l.my_role === "co_tenant" ? t("lv_co_tenant", { lead }) : lead;
-}
 
 export function LeaseView({
   id,
@@ -565,11 +455,9 @@ export function LeaseView({
 
   return (
     <>
-      {/* Поки триває шлях оренди, адреса й стан — на аркуші, двічі не пишемо. */}
-      {!path && <h1 className="page-title address">{leaseAddress(l)}</h1>}
-      {(!path || l.my_role === "co_tenant") && <p className="page-lead">{leaseLead(l)}</p>}
       {failed && <p className="error">{failed}</p>}
-      {charge && (
+      {!path && <LeasePaper l={l} life={life} onChat={() => nav.onChat(id)} onPay={setPaying} onPayments={payRow.onClick} />}
+      {path && charge && (
         <Strip
           title={chargeTitle(charge)}
           sub={money(charge.remaining)}
@@ -597,15 +485,6 @@ export function LeaseView({
                 line={ended ? null : paymentsLine(life, who)}
                 {...payRow}
                 mark={!!paid && payRow.mark}
-              />
-            )}
-            {/* На шляху чат — на самому аркуші. */}
-            {l.status !== "cancelled" && !path && (
-              <SectionRow
-                icon="chat"
-                label={t(who === "tenant" ? "row_chat_landlord" : "ls_tab_chat")}
-                mark={l.unread}
-                onClick={() => nav.onChat(id)}
               />
             )}
             {(live || ended) && (
@@ -665,7 +544,7 @@ export function LeaseCard({
   );
 }
 
-/** Розділ оренди окремим екраном: «Оплати» чи «Договір» — і власнику, і орендарю. */
+/** Розділ оренди окремим екраном: «Платежі» чи «Договір» — і власнику, і орендарю. */
 export function LeaseSectionScreen({
   id,
   section,
@@ -681,9 +560,9 @@ export function LeaseSectionScreen({
 }) {
   const { data: l, error, set: setL, reload: read } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]));
   const reload = (lease?: Lease) => (lease ? setL(lease) : void read());
-  const title = t(section === "payments" ? "pay_section" : "ls_tab_contract");
   return (
-    <Screen onBack={onBack} title={title} subtitle={l ? leaseAddress(l) : undefined}>
+    // «Договір» — аркуш: назва й адреса вже на ньому.
+    <Screen onBack={onBack} title={section === "payments" ? t("pay_section") : undefined} subtitle={section === "payments" && l ? leaseAddress(l) : undefined}>
       {error && <p className="error">{error}</p>}
       {l ? (
         <LeaseBody

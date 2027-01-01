@@ -1355,7 +1355,7 @@ class LeasesService:
     async def request_termination(
         self, telegram_uid: int, lease_id: uuid.UUID, data: TerminationIn
     ) -> LeaseOut:
-        """Сторона ініціює розірвання: дата (з попередженням за договором) і причина."""
+        """Розірвання однією стороною: дата з попередженням, причина — за бажанням."""
         user = await self._users.require_active(telegram_uid)
         reason = clean_reason(data.reason)
         now = self._clock.now()

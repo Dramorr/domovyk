@@ -1,0 +1,386 @@
+// Чинна оренда й договір на аркушах (ADR 0058): на першому — найближча оплата, чат і дзвінок,
+// на другому — розділи договору, підписи й сам документ. Розірвання — під аркушем, у шторці.
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { api, type Charge, type ContractState, type Lease, type LeaseOverview, type PaymentsOverview } from "../api/client";
+import { t, type TextKey } from "../i18n";
+import { Icon, type IconName } from "../icons";
+import { useLiveData, useOnline } from "../live";
+import { confirm, type WebApp } from "../telegram";
+import { dayMonth, money, StateLine } from "../sections";
+import { Avatar, Divider, errorText, formatDate, Sheet, toast } from "../ui";
+import { downloadContract } from "./Contract";
+import { contractSide, leaseHead, LeasePeople, payText, phoneCell, ROLES, useDeskTint } from "./DealPath";
+import { termsLines } from "./Leases";
+import { Big, OnlineContext, PaperHead, Row, Sides, type Action, type Cell } from "./Paper";
+import { periodText } from "./PaperTerms";
+
+const k = (key: string) => t(key as TextKey);
+
+/** «7 листопада 2027»: строк оренди може бути й через рік. */
+const fullDate = (iso: string) => `${dayMonth(iso)} ${iso.slice(0, 4)}`;
+
+/** Один аркуш на столі — без стосу під ним. */
+function Desk({ children }: { children: ReactNode }) {
+  useDeskTint();
+  return (
+    <section className="path-desk">
+      <div className="path-stack">
+        <article className="path-sheet">{children}</article>
+      </div>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------ оренда
+
+const isLive = (l: Lease) => l.status === "active" || l.status === "ending";
+
+/** Номер іншої сторони: власникові — з картки орендаря, орендареві — із заявки. */
+function usePhone(l: Lease): string | null {
+  const [phone, setPhone] = useState<string | null>(null);
+  const { id, my_role: role, application_id: appId } = l;
+  const live = isLive(l);
+  useEffect(() => {
+    if (!live) return;
+    let alive = true;
+    const ask =
+      role === "landlord"
+        ? api.leaseTenant(id).then((x) => x.phone)
+        : role === "responsible" && appId
+          ? api.application(appId).then((x) => x.contacts?.phone)
+          : null;
+    // Без номера на аркуші лишається сам чат.
+    ask?.then((x) => alive && setPhone(x ?? null)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [id, role, appId, live]);
+  return phone;
+}
+
+/** До якого дня оренда або коли вона скінчилась. */
+function term(l: Lease): string {
+  const date = fullDate(l.termination?.date ?? l.end_date);
+  const lead =
+    l.status === "cancelled" ? t("lv_cancelled") : l.status === "ended" ? t("lv_ended", { date }) : l.status === "ending" ? t("lv_ending", { date }) : t("lv_until", { date });
+  return l.my_role === "co_tenant" ? t("lv_co_tenant", { lead }) : lead;
+}
+
+const DUE = { rent: "lp_due_rent", deposit: "lp_due_deposit", utilities: "lp_due_utilities", other: "lp_due_rent" } as const;
+
+export function LeasePaper({
+  l,
+  life,
+  onChat,
+  onPay,
+  onPayments,
+  onPerson,
+}: {
+  l: Lease;
+  life: LeaseOverview["life"] | undefined;
+  onChat: () => void;
+  onPay?: (charge: Charge) => void;
+  /** Власник вирішує щодо оплати в «Платежах»: там і квитанція. */
+  onPayments: () => void;
+  onPerson?: () => void;
+}) {
+  const live = isLive(l);
+  const landlord = l.my_role === "landlord";
+  const phone = usePhone(l);
+  const online = useOnline(useMemo(() => (live ? () => api.leaseOnline(l.id) : null), [live, l.id]));
+  const head = leaseHead(l);
+  const waits = landlord && life?.to_confirm && life.to_confirm_amount;
+  const charge = life?.next_charge;
+
+  const sum = !live ? null : waits ? (
+    <Big small={t("lp_to_confirm")}>{money(waits)}</Big>
+  ) : charge ? (
+    <Big small={t(charge.status === "overdue" ? "lp_overdue" : DUE[charge.kind], { date: dayMonth(charge.due_date) })} bad={charge.status === "overdue"}>
+      {money(charge.remaining)}
+    </Big>
+  ) : (
+    <Big small={life?.next_rent_on ? t("lp_due_rent", { date: dayMonth(life.next_rent_on) }) : t("dp_per_month")}>{money(l.rent_amount)}</Big>
+  );
+  const acts: Action[] = waits
+    ? [{ label: t("lp_see_payment"), icon: "wallet", onClick: onPayments }]
+    : live && !landlord && charge && onPay
+      ? [{ label: t("pay_pay"), icon: "wallet", onClick: () => onPay(charge) }]
+      : [];
+  const cells: Cell[] = l.status === "cancelled" ? [] : [{ icon: "chat", label: t("ls_tab_chat"), mark: l.unread, onClick: onChat }, ...phoneCell(phone)];
+
+  return (
+    <OnlineContext.Provider value={online ? (landlord ? "tenant" : "landlord") : null}>
+      <Desk>
+        <PaperHead {...head} sub={term(l)} kind={t("lp_kind")} onPic={landlord && onPerson ? { name: t("person_title"), go: onPerson } : undefined} />
+        {sum}
+        {!landlord && (
+          <div className="deal-rows">
+            <LeasePeople l={l} only={l.my_role === "co_tenant" ? undefined : "landlord"} />
+          </div>
+        )}
+        <Sides sides={[]} cells={cells} acts={acts} />
+      </Desk>
+    </OnlineContext.Provider>
+  );
+}
+
+// ------------------------------------------------------------ договір
+
+/** Розділ договору: рядок на всю ширину паперу, що розгортається на місці. */
+function Fold({ icon, label, start = false, children }: { icon: IconName; label: string; start?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <div className="paper-fold">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={icon} size={20} />
+        <span>{label}</span>
+        <Icon name="chevron" size={18} />
+      </button>
+      {open && <div className="paper-fold-body">{children}</div>}
+    </div>
+  );
+}
+
+const Tick = () => (
+  <span className="paper-tick" role="img" aria-label={t("pay_c_paid")}>
+    <Icon name="check" size={14} />
+  </span>
+);
+
+type Planned = NonNullable<PaymentsOverview["schedule"]>[number];
+const closed = (x: Planned) => x.status === "paid" || x.status === "waived";
+
+/** Усі місячні плати за договором: оплачені — з галочкою, найближча — жирна. */
+function Schedule({ items }: { items: Planned[] }) {
+  const now = items.find((x) => !closed(x));
+  return (
+    <ul className="paper-dues">
+      {items.map((x) => (
+        <li key={x.period_month} className={closed(x) ? "paid" : `${x === now ? "now" : ""}${x.status === "overdue" ? " bad" : ""}`}>
+          <span>{t("lp_due_rent", { date: formatDate(x.due_date) })}</span>
+          <i aria-hidden="true" />
+          <b>{money(x.amount)}</b>
+          {x.status === "paid" ? <Tick /> : <span className="paper-tick empty" role="img" aria-label={k(`pay_c_${x.status}`)} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Payments({ l }: { l: Lease }) {
+  const { data } = useLiveData<PaymentsOverview>(useCallback(() => api.payments(l.id), [l.id]));
+  const [open, setOpen] = useState(false);
+  const schedule = data?.schedule ?? [];
+  const paid = data?.charges.find((c) => c.kind === "deposit")?.status === "paid";
+  const monthly = (
+    <>
+      <span>{t("lp_monthly")}</span>
+      <i aria-hidden="true" />
+      <b>{money(l.rent_amount)}</b>
+    </>
+  );
+  return (
+    <>
+      {schedule.length > 0 ? (
+        <button type="button" className="paper-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {monthly}
+          <Icon name="chevron" size={16} />
+        </button>
+      ) : (
+        <div className="paper-line">{monthly}</div>
+      )}
+      {open && <Schedule items={schedule} />}
+      {!!l.deposit_amount && (
+        <div className="paper-line">
+          <span>{t("lf_deposit")}</span>
+          <i aria-hidden="true" />
+          <b>{money(l.deposit_amount)}</b>
+          {paid && <Tick />}
+        </div>
+      )}
+      <Row label={t("lf_pay")}>{payText(l.pay)}</Row>
+    </>
+  );
+}
+
+export function LeaseContract({
+  l,
+  contract,
+  webApp,
+  busy,
+  run,
+  onOpen,
+  onInviteCo,
+  onInviteAgain,
+  leave,
+}: {
+  l: Lease;
+  contract: ContractState | null;
+  webApp: WebApp;
+  busy: boolean;
+  run: (action: () => Promise<Lease | void>) => Promise<void>;
+  /** Переглянути документ. */
+  onOpen: () => void;
+  onInviteCo?: () => void;
+  onInviteAgain?: () => void;
+  /** Співмешканець виходить з оренди сам. */
+  leave?: ReactNode;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const c = contract?.contract;
+  const signed = c?.status === "signed";
+  const generated = c?.source === "generated";
+  const hasTenant = l.members.some((m) => m.role === "responsible");
+
+  async function save() {
+    if (!c) return;
+    setSaving(true);
+    try {
+      const note = await downloadContract(webApp, c.id, generated ? "package" : "pdf");
+      if (note) toast(note);
+    } catch {
+      toast(t("ct_err_unavailable"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const cells: Cell[] = c?.files_deleted
+    ? []
+    : [
+        ...(hasTenant ? [{ icon: "eye" as const, label: t("lp_view"), onClick: onOpen }] : []),
+        ...(signed ? [{ icon: "doc" as const, label: t("ct_download_package"), onClick: () => void (saving || save()) }] : []),
+      ];
+  // За попередженням договір скінчиться не раніше, ніж сам — розривати вже нічого.
+  const until = l.can_terminate && l.termination_earliest && l.termination_earliest < l.end_date ? l.termination_earliest : null;
+
+  return (
+    <>
+      <Desk>
+        <PaperHead {...leaseHead(l)} kind={t("ls_tab_contract")} />
+        <div className="deal-rows">
+          <Row>{periodText(l.start_date, l.end_date)}</Row>
+        </div>
+        <div className="paper-folds">
+          <Fold icon="wallet" label={t("pay_section")} start>
+            {/* Розірвали чи передумали — графік інший. */}
+            <Payments key={l.status} l={l} />
+          </Fold>
+          <Fold icon="list" label={t("ls_terms_title")}>
+            <ul className="paper-terms">
+              {termsLines(l.terms).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Fold>
+          <Fold icon="users" label={t("ls_sec_people")}>
+            {l.members.map((m) => (
+              <div key={m.user_id} className="person">
+                <Avatar userId={m.user_id} name={m.display_name} size={40} />
+                <span className="person-body">
+                  <b>{m.display_name}</b>
+                  <span className="hint small">{k(`ls_member_${m.role}`)}</span>
+                </span>
+              </div>
+            ))}
+            {l.pending_invites.map((i) => (
+              <p key={i.role} className="hint small">
+                {t("ls_pending_invite", { role: k(`ls_member_${i.role}`), date: formatDate(i.expires_at) })}
+              </p>
+            ))}
+            {(onInviteCo || onInviteAgain) && (
+              <button type="button" className="link with-icon" disabled={busy} onClick={onInviteAgain ?? onInviteCo}>
+                <Icon name="plus" size={18} />
+                {t(onInviteAgain ? "ls_invite_again" : "ls_invite_co")}
+              </button>
+            )}
+          </Fold>
+        </div>
+        {c?.files_deleted ? (
+          <p className="deal-note">{t("ct_files_deleted")}</p>
+        ) : (
+          signed && c?.kept_until && <p className="deal-note">{t("ct_kept_until", { date: formatDate(c.kept_until) })}</p>
+        )}
+        {/* Підписаний поза Домовиком договір підтверджували цілком — граф для підписів немає. */}
+        <Sides sides={contract && signed && generated ? ROLES.map((role) => contractSide(contract, role)) : []} cells={cells} busy={busy} />
+      </Desk>
+
+      {l.status === "ending" && l.termination && (
+        <>
+          <StateLine text={t("ls_term_ending_title", { date: formatDate(l.termination.date) })} tone="action">
+            {k(`ls_term_by_${l.termination.by}`)}
+            {l.termination.reason && `: «${l.termination.reason}»`}. {t("ls_term_ending_tip")}
+          </StateLine>
+          {l.termination.by === l.my_role && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={async () => {
+                if (!(await confirm(webApp, t("ls_term_withdraw_confirm")))) return;
+                await run(() => api.withdrawTermination(l.id));
+              }}
+            >
+              {t("ls_term_withdraw")}
+            </button>
+          )}
+        </>
+      )}
+      {(until || leave) && (
+        <>
+          <Divider />
+          {leave ?? (
+            <button type="button" className="link danger" disabled={busy} onClick={() => setEnding(true)}>
+              {t("ls_term_start")}
+            </button>
+          )}
+        </>
+      )}
+      {ending && until && <EndSheet l={l} until={until} run={run} onClose={() => setEnding(false)} />}
+    </>
+  );
+}
+
+/** «Розірвати договір?»: з якого дня його вже не буде і що до того дня (FR-LSE-7). */
+function EndSheet({ l, until, run, onClose }: { l: Lease; until: string; run: (action: () => Promise<Lease | void>) => Promise<void>; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Sheet label={t("ls_term_title")} onClose={onClose}>
+      {(close) => (
+        <>
+          <h2>{t("ls_term_title")}</h2>
+          <p>{t(l.my_role === "landlord" ? "ls_term_text_landlord" : "ls_term_text_tenant", { date: fullDate(until) })}</p>
+          {error && <p className="error">{error}</p>}
+          <div className="buttons">
+            <button type="button" className="button secondary" disabled={busy} onClick={close}>
+              {t("cancel")}
+            </button>
+            <button
+              type="button"
+              className="button danger solid"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  const next = await api.requestTermination(l.id, until);
+                  close();
+                  await run(async () => next);
+                } catch (e) {
+                  setError(errorText(e));
+                  setBusy(false);
+                }
+              }}
+            >
+              {t("ls_term_send")}
+            </button>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}
