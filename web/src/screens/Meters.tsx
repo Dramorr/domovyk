@@ -21,6 +21,8 @@ import { useLiveData } from "../live";
 import { EmptyState, Field, errorText, formatAddress, formatDate, Screen, Sheet } from "../ui";
 import { Cells } from "../choice";
 import { leaseAddress } from "./Leases";
+import { recall, remember } from "../memory";
+import { Details } from "../unfold";
 
 const k = (key: string) => t(key as TextKey);
 const KINDS: MeterKind[] = ["electricity", "water_cold", "water_hot", "gas", "heat"];
@@ -480,11 +482,15 @@ function MeterCard({
       </div>
 
       {m.readings.length > 0 && (
-        <details className="meter-history">
-          <summary>
-            {t("mt_history")}
-            <Icon name="chevron" size={18} />
-          </summary>
+        <Details
+          className="meter-history"
+          summary={
+            <>
+              {t("mt_history")}
+              <Icon name="chevron" size={18} />
+            </>
+          }
+        >
           {m.readings.map((r) => (
             <div key={r.id} className="meter-row">
               <span>{formatDate(r.reading_date)}</span>
@@ -522,7 +528,7 @@ function MeterCard({
               </span>
             </div>
           ))}
-        </details>
+        </Details>
       )}
       {error && <p className="error">{error}</p>}
       {photo && <PhotoSheet reading={photo} onClose={() => setPhoto(null)} />}
@@ -545,8 +551,11 @@ export function MetersScreen({
 }) {
   const { data: o, error, set: setO, reload: load } = useLiveData<MetersOverview>(
     useCallback(() => (leaseId ? api.leaseMeters(leaseId) : api.propertyMeters(propertyId ?? "")), [leaseId, propertyId]),
+    null,
+    `meters:${leaseId ?? propertyId}`,
   );
-  const [place, setPlace] = useState<string | undefined>(undefined);
+  const placeKey = `place:${leaseId ?? propertyId}`;
+  const [place, setPlace] = useState<string | undefined>(recall<string>(placeKey) ?? undefined);
   const [submitting, setSubmitting] = useState<Meter | null>(null);
   const [editing, setEditing] = useState<Meter | "new" | null>(null);
 
@@ -555,6 +564,7 @@ export function MetersScreen({
     if (leaseId) api.lease(leaseId).then((l) => setPlace(leaseAddress(l))).catch(() => undefined);
     else if (propertyId) api.property(propertyId).then((p) => setPlace(formatAddress(p))).catch(() => undefined);
   }, [leaseId, propertyId]);
+  useEffect(() => void (place && remember(placeKey, place)), [place, placeKey]);
 
   if (!o) {
     return (

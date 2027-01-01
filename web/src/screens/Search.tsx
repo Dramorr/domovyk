@@ -21,6 +21,7 @@ import { digestSections, FactSet, ProfileDigest, utilityLines, type Fact } from 
 import { OptionIcon } from "../optionIcons";
 import { formatMoneyInput, MoneyInput } from "../money";
 import { DualSlider, Slider } from "../range";
+import { recall, remember } from "../memory";
 
 const OPEN_APP: Application["status"][] = ["pending", "approved", "showing_scheduled"];
 
@@ -453,7 +454,8 @@ export function ListingView({
   onApplication: (id: string) => void;
   onMap: (x: ListingSummary) => void;
 }) {
-  const [card, setCard] = useState<ListingCard | null>(null);
+  const [card, setCard] = useState<ListingCard | null>(recall(`listing:${id}`));
+  useEffect(() => void (card && remember(`listing:${id}`, card)), [id, card]);
   // Відкрита заявка на це оголошення — замість «Відгукнутись» показуємо її.
   const [mine, setMine] = useState<Application | null | undefined>(undefined);
   const [applying, setApplying] = useState(false);

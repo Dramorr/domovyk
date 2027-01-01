@@ -23,11 +23,17 @@ function photoPath(src: PhotoSource, photoId: string): string {
 }
 
 const urls = new Map<string, Promise<string>>();
+// Уже завантажені: на знайомій сторінці фото є одразу, без сірого кадру.
+const ready = new Map<string, string>();
 
 function photoUrl(path: string): Promise<string> {
   let url = urls.get(path);
   if (!url) {
-    url = api.photoFile(path).then(({ data }) => URL.createObjectURL(new Blob([data], { type: "image/jpeg" })));
+    url = api.photoFile(path).then(({ data }) => {
+      const made = URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
+      ready.set(path, made);
+      return made;
+    });
     url.catch(() => urls.delete(path));
     urls.set(path, url);
   }
@@ -36,9 +42,11 @@ function photoUrl(path: string): Promise<string> {
 
 /** Фото в рамці. `frame`: горизонтальне заповнює рамку, вертикальне — цілком на розмитому тлі з себе ж. */
 export function PhotoImage({ src, photo, mode }: { src: PhotoSource; photo: Photo; mode: "frame" | "cover" | "contain" }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
   const path = photoPath(src, photo.id);
+  const [url, setUrl] = useState<string | null>(ready.get(path) ?? null);
+  /** Щойно завантажилось — проступає, а не вискакує. */
+  const [late] = useState(!url);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -55,12 +63,12 @@ export function PhotoImage({ src, photo, mode }: { src: PhotoSource; photo: Phot
   if (mode === "frame" && portrait) {
     return (
       <>
-        <img className="photo-img photo-backdrop" src={url} alt="" aria-hidden draggable={false} />
-        <img className="photo-img contain" src={url} alt="" draggable={false} />
+        <img className={`photo-img photo-backdrop${late ? " late" : ""}`} src={url} alt="" aria-hidden draggable={false} />
+        <img className={`photo-img contain${late ? " late" : ""}`} src={url} alt="" draggable={false} />
       </>
     );
   }
-  return <img className={`photo-img ${mode === "contain" ? "contain" : ""}`} src={url} alt="" draggable={false} />;
+  return <img className={`photo-img${mode === "contain" ? " contain" : ""}${late ? " late" : ""}`} src={url} alt="" draggable={false} />;
 }
 
 function useSlideIndex() {

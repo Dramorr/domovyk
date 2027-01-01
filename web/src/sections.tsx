@@ -7,6 +7,7 @@ import type { Charge, NowOut, Property, PropertyOverview } from "./api/client";
 import { t, tn } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { formatDate } from "./ui";
+import { Unfold } from "./unfold";
 
 /** quiet — довідка, strong — є нове, action — чекає дії людини, good — усе гаразд, bad — критичне. */
 export type Tone = "quiet" | "strong" | "action" | "good" | "bad";
@@ -70,7 +71,9 @@ export function FoldRow({ icon, label, line, startOpen = false, children }: { ic
           <Icon name="chevron" size={18} />
         </span>
       </button>
-      {open && <div className="sec-fold-body">{children}</div>}
+      <Unfold open={open} className="sec-fold-body">
+        {children}
+      </Unfold>
     </div>
   );
 }

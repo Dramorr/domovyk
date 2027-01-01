@@ -19,7 +19,7 @@ export function NotificationsScreen({
   /** Стрічку відкрили — непрочитаних більше немає. */
   onRead: () => void;
 }) {
-  const { data: feed, error } = useLiveData<NotificationFeed>(api.notifications);
+  const { data: feed, error } = useLiveData<NotificationFeed>(api.notifications, null, "feed");
   const items = feed?.items;
 
   // Стрічка на екрані — отже, прочитано, і те, що прийшло вже при ній.

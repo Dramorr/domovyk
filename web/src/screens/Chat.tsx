@@ -7,6 +7,7 @@ import { api, type ChatSource, type Message } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { EmptyState, errorText, Screen } from "../ui";
+import { calm } from "../writing";
 
 const POLL_MS = 4000;
 
@@ -35,6 +36,7 @@ export function Chat({ source, onBack }: { source: ChatSource; onBack: () => voi
   const [error, setError] = useState<string | null>(null);
   const lastId = useRef(0);
   const bottom = useRef<HTMLDivElement>(null);
+  const shown = useRef(false);
 
   const { me, names } = people;
   const key = `${source.kind}:${source.id}`;
@@ -89,7 +91,10 @@ export function Chat({ source, onBack }: { source: ChatSource; onBack: () => voi
   }, [key, append]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
+    if (!messages.length) return;
+    // Відкрили чат — одразу внизу; нове повідомлення — доїжджаємо до нього.
+    bottom.current?.scrollIntoView({ block: "end", behavior: shown.current && !calm() ? "smooth" : "auto" });
+    shown.current = true;
   }, [messages.length]);
 
   async function send() {
@@ -130,7 +135,7 @@ export function Chat({ source, onBack }: { source: ChatSource; onBack: () => voi
               </div>
             ),
           )}
-          <div ref={bottom} />
+          <div ref={bottom} className="chat-end" />
         </div>
       )}
       {error && <p className="error">{error}</p>}

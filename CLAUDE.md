@@ -15,6 +15,7 @@
 - Бренд-файли (логотип, маскот): `assets/brand/`.
 - Рішення: `docs/decisions/NNNN-назва.md` (короткі ADR).
 - Живе оновлення екрана — `useLive` / `useLiveData` (`web/src/live.ts`) за номером останнього сповіщення (`/api/v1/pulse`): дія, яку має одразу побачити друга сторона, мусить класти сповіщення.
+- Плавність спільна ([ADR 0059](docs/decisions/0059-smooth-everywhere.md)): розділ розгортає лише `<Unfold>` / `<Details>` (`web/src/unfold.tsx`), зсуви сторінки й шторки веде `settle.ts`, переходи — `travel.ts`, «що вже показували» — `memory.ts`. Стрибків в інтерфейсі не робимо.
 - Сповіщення: сервіс кладе в outbox (`modules/notifications`), тексти — `interfaces/telegram/notifications.py` + `texts/uk.py`; розсилає воркер, а в dev — фонова петля `domovyk.dev`.
 
 ## Мова

@@ -7,6 +7,7 @@ import { Facade } from "../facade";
 import { t } from "../i18n";
 import { Icon } from "../icons";
 import { useLive } from "../live";
+import { recall, remember } from "../memory";
 import { propertyLine } from "../sections";
 import { errorText, formatAddress, HomeTown, PathSteps, Screen } from "../ui";
 import { rentText } from "./Leases";
@@ -48,8 +49,8 @@ function ObjectRow({ p, ov, onOpen }: { p: Property; ov?: PropertyOverview; onOp
 }
 
 export function PropertyList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: () => void }) {
-  const [items, setItems] = useState<Property[] | null>(null);
-  const [states, setStates] = useState<Record<string, PropertyOverview>>({});
+  const [items, setItems] = useState<Property[] | null>(recall("properties"));
+  const [states, setStates] = useState<Record<string, PropertyOverview>>(recall<Record<string, PropertyOverview>>("property-states") ?? {});
   const [error, setError] = useState<string | null>(null);
 
   const run = useRef(0);
@@ -75,6 +76,10 @@ export function PropertyList({ onOpen, onNew }: { onOpen: (id: string) => void; 
       .catch(fail);
   }, []);
   useEffect(() => load(false), [load]);
+  useEffect(() => {
+    if (items) remember("properties", items);
+    remember("property-states", states);
+  }, [items, states]);
   useLive(() => load(true));
 
   return (

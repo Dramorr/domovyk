@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-import { below, EASE, scrollJump, stretch } from "./sheetMotion";
+import { below, EASE, hush, scrollJump, stretch } from "./sheetMotion";
 import { calm } from "./writing";
 
 /** Стільки ж летить сам аркуш (`.path-sheet` у styles.css). */
@@ -22,6 +22,7 @@ function play(stack: HTMLElement, from: number, to: number, pad: number, old: HT
   const tall = Math.max(from, to);
   stack.style.height = `${tall}px`;
   const all: Animation[] = [];
+  const done = hush();
   // Окрема властивість translate: з transform аркуша чи згину вона складається, а не сперечається.
   const slide = (el: Element, a: number, b: number) => all.push(el.animate([{ translate: `0 ${a}px` }, { translate: `0 ${b}px` }], timing));
 
@@ -44,6 +45,7 @@ function play(stack: HTMLElement, from: number, to: number, pad: number, old: HT
       stack.style.height = "";
       if (under) Object.assign(under.style, { height: "", bottom: "" });
       all.forEach((a) => a.cancel());
+      done();
     },
   };
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type LeaseSummary } from "../api/client";
 import { t } from "../i18n";
 import { useLive } from "../live";
+import { recall, remember } from "../memory";
 import type { WebApp } from "../telegram";
 import { EmptyState, errorText, HomeTown, Screen } from "../ui";
 import { LeaseView, type LeaseNav } from "./LeaseCard";
@@ -17,7 +18,7 @@ const SIGNING = new Set<string>(["draft", "awaiting_tenant", "awaiting_signature
 const RANK: Record<string, number> = { active: 0, ending: 1, awaiting_signatures: 2, awaiting_tenant: 3, draft: 4 };
 
 // Повернення з оголошення не має чекати на список оренд, щоб показати ту саму карту.
-let lastItems: LeaseSummary[] | null = null;
+const LEASES = "my-leases";
 
 export function TenantHome({
   webApp,
@@ -34,7 +35,7 @@ export function TenantHome({
   /** Чи є жива оренда й завершені: від цього залежать «Пошук» та «Інші оренди» в меню. */
   onLeases: (live: boolean, past: boolean) => void;
 }) {
-  const [items, setItems] = useState<LeaseSummary[] | null>(lastItems);
+  const [items, setItems] = useState<LeaseSummary[] | null>(recall(LEASES));
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback((quiet = false) => {
@@ -49,7 +50,7 @@ export function TenantHome({
   // Власник щойно перейшов до договору — головна сама стає орендою.
   useLive(() => load(true));
   useEffect(() => {
-    lastItems = items;
+    remember(LEASES, items);
     if (items) onLeases(items.some((l) => isOpenLease(l.status)), items.some((l) => !isOpenLease(l.status)));
   }, [items, onLeases]);
 
@@ -78,7 +79,7 @@ export function TenantHome({
 
 /** Завершені оренди: з меню, поки живої немає. */
 export function PastLeases({ webApp, onBack, onOpen }: { webApp: WebApp; onBack: () => void; onOpen: (id: string) => void }) {
-  const [items, setItems] = useState<LeaseSummary[] | null>(lastItems);
+  const [items, setItems] = useState<LeaseSummary[] | null>(recall(LEASES));
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api

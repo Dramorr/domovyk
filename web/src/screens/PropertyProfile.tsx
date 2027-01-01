@@ -9,6 +9,7 @@ import { FORM_SECTIONS, isCounted, PROFILE_KEYS } from "../profileSpec";
 import { answered, AnswerRow, SectionQuestions, summary, type Values } from "./ProfileQuestions";
 import { numberOrNull, propertyError } from "./Properties";
 import { Field, areaText, errorCode, errorField, errorText, formatAddress, roomsText, Screen, Sheet, SheetHead } from "../ui";
+import { Unfold } from "../unfold";
 
 function label(key: string): string {
   return t(key as TextKey);
@@ -195,7 +196,7 @@ function ProfileForm({ p, onSaved }: { p: Property; onSaved: (p: Property) => vo
               <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.key)}>
                 <span className="acc-body">
                   <span className="acc-title">{label(`pf_section_${s.key}`)}</span>
-                  {!isOpen && brief && <span className="acc-brief">{brief}</span>}
+                  {brief && <span className="acc-brief">{brief}</span>}
                 </span>
                 {lack > 0 && <span className="acc-lack">{t("pf_lack", { n: String(lack) })}</span>}
                 <span className="acc-chevron">
@@ -203,20 +204,18 @@ function ProfileForm({ p, onSaved }: { p: Property; onSaved: (p: Property) => vo
                 </span>
               </button>
             </h2>
-            {isOpen && (
-              <div className="acc-inner">
-                <SectionQuestions
-                  section={s}
-                  values={values}
-                  missing={missing}
-                  onChange={(key, v) => setValues((x) => ({ ...x, [key]: v }))}
-                  before={
-                    s.key === FIRST &&
-                    flatRows.map((r) => <AnswerRow key={r.key} name={r.label} text={r.text} onClick={() => setFlat(true)} />)
-                  }
-                />
-              </div>
-            )}
+            <Unfold open={isOpen} className="acc-inner">
+              <SectionQuestions
+                section={s}
+                values={values}
+                missing={missing}
+                onChange={(key, v) => setValues((x) => ({ ...x, [key]: v }))}
+                before={
+                  s.key === FIRST &&
+                  flatRows.map((r) => <AnswerRow key={r.key} name={r.label} text={r.text} onClick={() => setFlat(true)} />)
+                }
+              />
+            </Unfold>
           </section>
         );
       })}

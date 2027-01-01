@@ -1,9 +1,23 @@
-// Спільне для руху аркушів (unfold.ts, stackHeight.ts). Розміри щокадру не міняємо: телефон перераховував
+// Спільне для руху аркушів і розділів (unfold.tsx, stackHeight.ts, settle.ts). Розміри щокадру не міняємо: телефон перераховував
 // би й перемальовував усю сторінку. Розкладка міняється один раз, а рухаються готові шари.
 
 import { calm } from "./writing";
 
 export const EASE = "cubic-bezier(0.3, 0.7, 0.2, 1)";
+
+let busy = 0;
+/** Сторінку вже веде власний рух (згин, стіл): settle.ts не втручається. Повертає, як сказати «готово». */
+export function hush(): () => void {
+  busy += 1;
+  let over = false;
+  return () => {
+    if (over) return;
+    over = true;
+    // Розкладка міняється востаннє саме тепер — settle.ts помітить це ще до наступного кадру.
+    requestAnimationFrame(() => requestAnimationFrame(() => (busy -= 1)));
+  };
+}
+export const hushed = (): boolean => busy > 0;
 
 /** Точка, довкола якої повернуті аркуші стосу, — від верху, щоб не залежала від висоти (styles.css). */
 export const PIVOT = 250;

@@ -32,6 +32,7 @@ import {
   StateLine,
 } from "../sections";
 import { useLive } from "../live";
+import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
 import { areaText, Avatar, EmptyState, errorCode, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { IncomingApplications } from "./Applications";
@@ -90,6 +91,16 @@ function applicationsLine(ov: PropertyOverview): Line | null {
   return ov.open_applications ? { text: tn("apps_open", ov.open_applications) } : null;
 }
 
+type Known = { prop: Property; ov: PropertyOverview; lease: Lease | null; photos: Photo[] | null; market: ListingState | null; offer: RentOffer | null | undefined };
+
+/** Зі списку квартир уже відомо, що це за квартира і який стан: сторінка відкривається одразу з цим. */
+function fromList(id: string): Known | null {
+  const prop = recall<Property[]>("properties")?.find((p) => p.id === id);
+  const ov = recall<Record<string, PropertyOverview>>("property-states")?.[id];
+  const lease = ov?.lease_id ? recall<Lease>(`lease:${ov.lease_id}`) : null;
+  return prop && ov && (!ov.lease_id || lease) ? { prop, ov, lease, photos: null, market: null, offer: undefined } : null;
+}
+
 export function PropertyCard({
   id,
   webApp,
@@ -105,12 +116,18 @@ export function PropertyCard({
   onBack: () => void;
   onDeleted: () => void;
 }) {
-  const [prop, setProp] = useState<Property | null>(null);
-  const [ov, setOv] = useState<PropertyOverview | null>(null);
-  const [lease, setLease] = useState<Lease | null>(null);
-  const [photos, setPhotos] = useState<Photo[] | null>(null);
-  const [market, setMarket] = useState<ListingState | null>(null);
-  const [offer, setOffer] = useState<RentOffer | null | undefined>(undefined);
+  // Повернулись із розділу — сторінка одразу та сама (memory.ts), свіже підтягнеться саме.
+  const [known] = useState(() => recall<Known>(`property:${id}`) ?? fromList(id));
+  const [prop, setProp] = useState<Property | null>(known?.prop ?? null);
+  const [ov, setOv] = useState<PropertyOverview | null>(known?.ov ?? null);
+  const [lease, setLease] = useState<Lease | null>(known?.lease ?? null);
+  const [photos, setPhotos] = useState<Photo[] | null>(known?.photos ?? null);
+  const [market, setMarket] = useState<ListingState | null>(known?.market ?? null);
+  const [offer, setOffer] = useState<RentOffer | null | undefined>(known?.offer);
+  useEffect(() => {
+    if (prop && ov) remember(`property:${id}`, { prop, ov, lease, photos, market, offer } satisfies Known);
+    if (lease) remember(`lease:${lease.id}`, lease);
+  }, [id, prop, ov, lease, photos, market, offer]);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [menu, setMenu] = useState(false);
   const [person, setPerson] = useState(false);
@@ -206,6 +223,7 @@ export function PropertyCard({
     setBusy(true);
     try {
       await api.deleteProperty(id);
+      remember("properties", recall<Property[]>("properties")?.filter((p) => p.id !== id));
       onDeleted();
     } catch (e) {
       const code = errorCode(e);
@@ -509,7 +527,7 @@ export function PropertySectionScreen({
   onApplication: (id: string) => void;
   onOpenLease: (id: string) => void;
 }) {
-  const [prop, setProp] = useState<Property | null>(null);
+  const [prop, setProp] = useState<Property | null>(() => recall<Known>(`property:${id}`)?.prop ?? null);
   const [past, setPast] = useState<LeaseSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

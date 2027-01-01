@@ -66,16 +66,18 @@ type LandlordProps = {
 type LiveBoard = { data: ShowingsBoard | null; set: (b: ShowingsBoard) => void; reload: () => Promise<void> };
 
 function useBoard(propertyId: string): LiveBoard {
-  return useLiveData<ShowingsBoard>(useCallback(() => api.showingsBoard(propertyId), [propertyId]));
+  return useLiveData<ShowingsBoard>(useCallback(() => api.showingsBoard(propertyId), [propertyId]), null, `board:${propertyId}`);
 }
 
 /** Рядок «Огляди» на сторінці квартири: календар розгортається тут же. Найближче каже згорнутий рядок. */
 export function ShowingsRow({ next, proposals, ...props }: LandlordProps & { next?: string | null; proposals: number }) {
+  // Вантажимо ще до дотику: календар розгортається одразу готовий, на всю свою висоту.
+  const board = useBoard(props.propertyId);
   const line: Line | null =
     proposals > 0 ? { text: t("row_app_proposal"), tone: "action" } : next ? { text: k("row_app_showing", { when: formatSlot(next) }) } : null;
   return (
     <FoldRow icon="calendar" label={t("sh_section")} line={line}>
-      <OwnCalendar {...props} />
+      <LandlordCalendar {...props} board={board} />
     </FoldRow>
   );
 }

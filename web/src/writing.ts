@@ -21,7 +21,7 @@ export function writeSheet(sheet: HTMLElement): void {
   const run = String(++last);
   // «Було» й «стало» — різного кольору, тож пишемо їх окремо.
   // Згорнутих умов не видно: на них час не витрачаємо.
-  const lines = [...sheet.querySelectorAll<HTMLElement>(INK)].filter((el) => !el.closest(".deal-more:not(.open)")).flatMap((el) => {
+  const lines = [...sheet.querySelectorAll<HTMLElement>(INK)].filter((el) => !el.closest(".unfold-body:not(.open)")).flatMap((el) => {
     const parts = [...el.querySelectorAll<HTMLElement>(".deal-was > *")];
     return parts.length ? parts : [el];
   });
