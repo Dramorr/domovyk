@@ -3,13 +3,13 @@
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type MutableRefObject } from "react";
 
-import { api, ApiFailure, type ContractParty, type ContractState } from "../api/client";
+import { api, ApiFailure, type ContractState } from "../api/client";
 import { botLink } from "../config";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLive } from "../live";
 import { downloadFile, openLink, type WebApp, confirm } from "../telegram";
-import { errorCode, errorText, formatDate, Mascot } from "../ui";
+import { errorCode, errorText, formatDate } from "../ui";
 
 const FRESH_SIGNED_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -46,21 +46,6 @@ export async function downloadContract(webApp: WebApp | null, contractId: string
   if (downloadFile(webApp, link.url, link.fileName)) return null;
   await api.sendContract(contractId, what);
   return t(what === "package" ? "ct_sent_package" : "ct_download_fallback");
-}
-
-function SignatureLine({ party }: { party: ContractParty }) {
-  const sig = party.signature;
-  const state = sig ? sig.state : "none";
-  const icon = state === "accepted" ? "check" : state === "review" ? "clock" : state === "rejected" ? "close" : "pen";
-  return (
-    <div className="unit">
-      <span className={`with-icon sig-${state}`}>
-        <Icon name={icon} size={18} />
-        {party.legal_name ?? party.display_name}
-      </span>
-      <span className="hint small">{k(`ct_sig_${state}`)}</span>
-    </div>
-  );
 }
 
 /** Те, що вміють дії аркуша «Договір»: показати цей блок і сформувати договір. */
@@ -194,34 +179,9 @@ export function ContractBlock({
     });
 
   // ------------------------------------------------------ підписано
+  // Підписаний договір живе на своєму аркуші (LeasePaper.tsx); тут — лише мить, доки сторінка перейде до оренди.
   if (signed && c) {
-    // Перший тиждень після підписання Домовик радіє разом з усіма.
-    const fresh = !!c.signed_at && isJustSigned(c.signed_at);
-    return (
-      <section className="card">
-        {fresh && <Mascot pose="celebrate" size="sm" />}
-        {heading && <h2>{t("ct_title")}</h2>}
-        <p>{c.signed_at ? t("ct_signed_on", { date: formatDate(c.signed_at) }) : t("ct_signed")}</p>
-        {generated && s.parties.map((p) => <SignatureLine key={p.user_id} party={p} />)}
-        {c.files_deleted ? (
-          <p className="hint">{t("ct_files_deleted")}</p>
-        ) : (
-          <>
-            <button
-              className="button secondary"
-              disabled={busy}
-              onClick={() => download(generated ? "package" : "pdf")}
-            >
-              <Icon name="doc" size={20} />
-              {generated ? t("ct_download_package") : t("ct_download_pdf")}
-            </button>
-            {c.kept_until && <p className="hint small">{t("ct_kept_until", { date: formatDate(c.kept_until) })}</p>}
-          </>
-        )}
-        {note && <p className="hint small">{note}</p>}
-        {error && <p className="error">{error}</p>}
-      </section>
-    );
+    return <p className="hint">{c.signed_at ? t("ct_signed_on", { date: formatDate(c.signed_at) }) : t("ct_signed")}</p>;
   }
 
   if (s.lease_status !== "awaiting_signatures") return null;

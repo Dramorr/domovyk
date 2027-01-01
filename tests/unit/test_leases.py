@@ -509,7 +509,7 @@ async def _active_lease(s: Services, db: FakeDb) -> uuid.UUID:
 async def test_termination_request_withdraw_and_finish(
     env: tuple[Services, FakeDb], clock: FixedClock
 ) -> None:
-    """FR-LSE-7: дата — не раніше строку попередження (30 днів), причина обовʼязкова."""
+    """FR-LSE-7: дата — не раніше строку попередження (30 днів), причина необовʼязкова."""
     from domovyk.modules.leases.schemas import TerminationIn
 
     s, db = env
@@ -524,10 +524,12 @@ async def test_termination_request_withdraw_and_finish(
         await s.leases.request_termination(
             TENANT, lease_id, TerminationIn(date=date(2028, 1, 1), reason="Переїжджаю")
         )
-    with pytest.raises(InvalidInput):  # без причини
-        await s.leases.request_termination(
-            TENANT, lease_id, TerminationIn(date=date(2027, 1, 31), reason=" ")
-        )
+    # Без причини — теж можна (ADR 0058).
+    view = await s.leases.request_termination(
+        TENANT, lease_id, TerminationIn(date=date(2027, 1, 31))
+    )
+    assert view.termination is not None and view.termination.reason == ""
+    await s.leases.withdraw_termination(TENANT, lease_id)
     view = await s.leases.request_termination(
         TENANT, lease_id, TerminationIn(date=date(2027, 1, 31), reason="Переїжджаю в інше місто")
     )

@@ -67,6 +67,7 @@ from domovyk.modules.payments.schemas import (
     PayInfo,
     PaymentOut,
     PaymentsOverview,
+    PlannedRent,
     UtilityChargeIn,
 )
 from domovyk.modules.users.service import UsersService
@@ -170,6 +171,7 @@ class PaymentsService:
             next_charge=next_charge,
             charges=out,
             awaiting_my_decision=pending if info.lease.my_role == "landlord" else 0,
+            schedule=_schedule(info, charges),
         )
 
     async def pay_info(self, telegram_uid: int, charge_id: uuid.UUID) -> PayInfo:
@@ -636,7 +638,6 @@ class PaymentsService:
         self, repo: PaymentsRepository, info: LeaseForContract, today: date, horizon: date
     ) -> int:
         lease = info.lease
-        last_day = lease.termination.date if lease.termination else lease.end_date
         created = 0
         if lease.deposit_amount:
             due = max(lease.start_date, today)  # активували пізніше заїзду — до сплати сьогодні
@@ -652,7 +653,7 @@ class PaymentsService:
                 )
             ):
                 created += 1
-        for period, due in rent_periods(lease.start_date, last_day, lease.rent_due_day):
+        for period, due in rent_periods(lease.start_date, _last_day(info), lease.rent_due_day):
             if due > horizon:
                 break
             if await repo.add_charge(
@@ -820,6 +821,35 @@ def _parsed_json(p: ParsedReceipt) -> dict[str, Any]:
         "recipient_name": p.recipient_name,
         "bank_signed": p.bank_signed,
     }
+
+
+def _last_day(info: LeaseForContract) -> date:
+    lease = info.lease
+    return lease.termination.date if lease.termination else lease.end_date
+
+
+def _schedule(info: LeaseForContract, charges: list[ChargeRecord]) -> list[PlannedRent]:
+    """Місячні плати за договором: нараховані — як є, решта — за датами оренди (ADR 0058)."""
+    lease = info.lease
+    out = {
+        c.period_month: PlannedRent(
+            period_month=c.period_month, due_date=c.due_date, amount=c.amount, status=c.status
+        )
+        for c in charges
+        if c.kind == ChargeKind.RENT.value
+    }
+    if lease.status in (LeaseStatus.ACTIVE, LeaseStatus.ENDING):
+        for period, due in rent_periods(lease.start_date, _last_day(info), lease.rent_due_day):
+            out.setdefault(
+                period,
+                PlannedRent(
+                    period_month=period,
+                    due_date=due,
+                    amount=Decimal(lease.rent_amount),
+                    status=ChargeStatus.UPCOMING,
+                ),
+            )
+    return sorted(out.values(), key=lambda x: x.due_date)
 
 
 def _sum(payments: list[PaymentRecord], statuses: set[PaymentStatus]) -> Decimal:

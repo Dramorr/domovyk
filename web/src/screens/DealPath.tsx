@@ -163,7 +163,7 @@ export function DealPath({
 
 // ------------------------------------------------------------ вміст аркушів
 
-const ROLES: Role[] = ["landlord", "tenant"];
+export const ROLES: Role[] = ["landlord", "tenant"];
 
 const personTitle = (name: string, age?: number | null) => [name, age != null ? tn("person_age", age) : null].filter(Boolean).join(", ");
 
@@ -293,12 +293,12 @@ export function ApplicationPeople({ card }: { card: Application }) {
 }
 
 /** Сторони оренди; у договорі — під повними іменами, щойно їх вписано. */
-export function LeasePeople({ l, contract }: { l: Lease; contract?: ContractState | null }) {
+export function LeasePeople({ l, contract, only }: { l: Lease; contract?: ContractState | null; /** Лише ця сторона: себе людина знає. */ only?: Role }) {
   const of = (role: Role) => {
     const p = l.members.find((m) => m.role === (role === "landlord" ? "landlord" : "responsible"));
     return p && { ...p, legal_name: contract?.parties.find((x) => x.role === role)?.legal_name };
   };
-  return <People landlord={of("landlord")} tenant={of("tenant")} />;
+  return <People landlord={only !== "tenant" ? of("landlord") : null} tenant={only !== "landlord" ? of("tenant") : null} />;
 }
 
 export function ApplicationPage({ card, sides, busy }: { card: Application; sides: Side[]; busy?: boolean }) {
@@ -413,8 +413,12 @@ export function contactCells(
   return [
     ...(showing ? [{ icon: "calendar" as const, ...showing, onClick: onShowing }] : []),
     ...(chat ? [{ icon: "chat" as const, label: t("ls_tab_chat"), mark: chat.unread, onClick: chat.open }] : []),
-    ...(phone ? [{ icon: "phone" as const, label: t("ap_call"), name: t("person_call", { phone: formatPhone(phone) }), href: `tel:${phone}` }] : []),
+    ...phoneCell(phone),
   ];
+}
+
+export function phoneCell(phone: string | null | undefined): Cell[] {
+  return phone ? [{ icon: "phone", label: t("ap_call"), name: t("person_call", { phone: formatPhone(phone) }), href: `tel:${phone}` }] : [];
 }
 
 /** Аркуш «Умови» заявки. */
@@ -462,7 +466,7 @@ export function leaseSides(l: Lease, acts: TermsActs): Side[] {
 /** Власний крок договору: вписати ПІБ, сформувати чи підписати. */
 export type ContractActs = { generate: () => void; sign: () => void };
 
-function contractSide(s: ContractState, role: Role, acts: ContractActs): Side {
+export function contractSide(s: ContractState, role: Role, acts?: ContractActs): Side {
   const party = s.parties.find((p) => p.role === role);
   const mine = !!party?.is_me;
   const live = !!s.contract && ["sent", "partially_signed", "signed"].includes(s.contract.status) && !s.stale;
@@ -471,13 +475,13 @@ function contractSide(s: ContractState, role: Role, acts: ContractActs): Side {
     const sig = party?.signature?.state;
     if (sig === "accepted") return { role, kind: "done", text: t("dp_signed") };
     if (sig === "review") return { role, kind: "swap", text: t("dp_checking") };
-    const sign: Action | false = mine && s.can_sign && { label: t("dp_sign"), icon: "pen", onClick: acts.sign };
+    const sign: Action | false = !!acts && mine && s.can_sign && { label: t("dp_sign"), icon: "pen", onClick: acts.sign };
     if (sig === "rejected" && !sign) return { role, kind: "no", text: t("dp_sig_rejected") };
     return wait("dp_not_signed", sign);
   }
   if (!party?.legal_name) return wait("dp_name_wait");
   // ПІБ є в обох — договір формує власник.
-  if (role === "landlord" && !s.needs_names) return wait("dp_prepares", mine && s.can_generate && { label: t("dp_generate"), icon: "doc", onClick: acts.generate });
+  if (role === "landlord" && !s.needs_names) return wait("dp_prepares", !!acts && mine && s.can_generate && { label: t("dp_generate"), icon: "doc", onClick: acts.generate });
   return { role, kind: "done", text: t("dp_name_done") };
 }
 

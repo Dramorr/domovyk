@@ -36,6 +36,7 @@ import { confirm, type WebApp } from "../telegram";
 import { areaText, Avatar, EmptyState, errorCode, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseNav, onPath } from "./LeaseCard";
+import { LeasePaper } from "./LeasePaper";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
 import { PhotoSheet, PhotoSlider } from "./Photos";
 import { OwnershipSheet } from "./Properties";
@@ -270,10 +271,6 @@ export function PropertyCard({
 
   const rows = (
     <Rows>
-      {/* На шляху оренди чат — на самому аркуші. */}
-      {!free && tenant && !path && (
-        <SectionRow icon="chat" label={t("ls_tab_chat")} mark={ov.chat_unread} onClick={() => leaseNav.onChat(leaseId)} />
-      )}
       {live && (
         <>
           {/* Кружок висить, доки не підтвердиш оплату. */}
@@ -345,7 +342,6 @@ export function PropertyCard({
     prop.area ? areaText(prop.area) : null,
     prop.floor !== null && prop.floor !== undefined ? t("prp_floor_n", { n: String(prop.floor) }) : null,
   ].filter(Boolean);
-  const until = ov.ends_on ? formatDate(ov.ends_on) : "";
   const hasPhotos = !!photos?.length;
 
   return (
@@ -377,19 +373,9 @@ export function PropertyCard({
           </>
         )}
       </h1>
-      <p className="page-lead">
-        {live ? t(stage === "ending" ? "home_st_ending" : "prp_rented_until", { date: until }) : facts.join(", ")}
-      </p>
-      {tenant && !path && (
-        <p className="page-lead">
-          {t("prp_tenant")}{" "}
-          <button type="button" className="name-link" onClick={() => setPerson(true)}>
-            {tenant.display_name}
-          </button>
-        </p>
-      )}
-      {/* Оформлюємо — ціна на аркуші договору. */}
-      {!(path && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
+      {/* Здано — строк, орендар і гроші на аркуші. */}
+      {!live && <p className="page-lead">{facts.join(", ")}</p>}
+      {!live && !(path && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
       {free && market && !listing?.on_hold && (
         <ListingStatus
           listing={listing}
@@ -419,7 +405,18 @@ export function PropertyCard({
           {rows}
         </LeaseBody>
       ) : (
-        rows
+        <>
+          {live && lease && (
+            <LeasePaper
+              l={lease}
+              life={life}
+              onChat={() => leaseNav.onChat(lease.id)}
+              onPayments={() => leaseNav.onSection(lease.id, "payments")}
+              onPerson={() => setPerson(true)}
+            />
+          )}
+          {rows}
+        </>
       )}
 
       {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}

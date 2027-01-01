@@ -150,8 +150,7 @@ LEASE_EVENTS = {
     "member_left": "{name} вийшов з оренди: <b>{address}</b>.",
     "landlord_agreed": "✅ Власник погодив умови оренди: <b>{address}</b>.",
     "termination_requested": (
-        "{name} ініціює розірвання оренди: <b>{address}</b>. Остання дата — {date}.\n"
-        "Причина: {reason}"
+        "{name} розриває договір оренди: <b>{address}</b>. Він діятиме до {date}."
     ),
     "termination_withdrawn": "{name} скасовує розірвання — оренда триває: <b>{address}</b>.",
     "lease_ended": (

@@ -69,9 +69,9 @@ export function PaperHead({ kind, title, sub, pic, face, onPic }: Head & { kind:
 
 // ------------------------------------------------------------ рядки бланка
 
-export function Big({ children, small }: { children: ReactNode; small?: string }) {
+export function Big({ children, small, bad }: { children: ReactNode; small?: string; bad?: boolean }) {
   return (
-    <span className="deal-price">
+    <span className={`deal-price${bad ? " bad" : ""}`}>
       <span>{children}</span> {small && <small>{small}</small>}
     </span>
   );
@@ -169,10 +169,10 @@ function FootCell({ icon, label, name, mark, href, onClick }: Cell) {
   );
 }
 
-/** Низ аркуша: графи обох сторін, рядок людей і рядок дій. */
-export function Sides({ sides, cells = [], busy = false }: { sides: Side[]; cells?: Cell[]; busy?: boolean }) {
+/** Низ аркуша: графи обох сторін, рядок людей і рядок дій. `acts` — дії без граф: підписувати нічого. */
+export function Sides({ sides, cells = [], acts: own = [], busy = false }: { sides: Side[]; cells?: Cell[]; acts?: Action[]; busy?: boolean }) {
   // Головна дія — праворуч, під великим пальцем.
-  const acts = sides.flatMap((s) => [...(s.acts ?? []), ...(s.also ? [s.also] : [])]).reverse();
+  const acts = [...own, ...sides.flatMap((s) => [...(s.acts ?? []), ...(s.also ? [s.also] : [])])].reverse();
   return (
     <>
       {sides.length > 0 && (

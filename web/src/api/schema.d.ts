@@ -3557,7 +3557,7 @@ export interface components {
         };
         /**
          * LifeOut
-         * @description Жива оренда одним поглядом: підписи в рядках «Оплати», «Лічильники», «Договір» (ADR 0036).
+         * @description Жива оренда одним поглядом: підписи в рядках «Платежі», «Комунальні платежі» (ADR 0036).
          */
         LifeOut: {
             /** Contract Signed At */
@@ -3577,6 +3577,8 @@ export interface components {
              */
             meters_due: boolean;
             next_charge: components["schemas"]["ChargeOut"] | null;
+            /** Next Rent On */
+            next_rent_on?: string | null;
             /**
              * To Confirm
              * @default 0
@@ -4325,7 +4327,7 @@ export interface components {
         PaymentStatus: "auto_accepted" | "pending_landlord" | "confirmed" | "disputed" | "rejected";
         /**
          * PaymentsOverview
-         * @description Блок «Оплати» в картці оренди (PAY-LIST).
+         * @description Розділ «Платежі» в картці оренди (PAY-LIST).
          */
         PaymentsOverview: {
             /** Awaiting My Decision */
@@ -4346,6 +4348,8 @@ export interface components {
             pay_method: components["schemas"]["PayMethod"];
             /** Pay Methods */
             pay_methods?: components["schemas"]["PayMethod"][];
+            /** Schedule */
+            schedule?: components["schemas"]["PlannedRent"][];
         };
         /** PendingInvite */
         PendingInvite: {
@@ -4413,6 +4417,25 @@ export interface components {
             position: number;
             /** Width */
             width: number;
+        };
+        /**
+         * PlannedRent
+         * @description Місячна плата за договором: і вже нарахована, і майбутня.
+         */
+        PlannedRent: {
+            /** Amount */
+            amount: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /**
+             * Period Month
+             * Format: date
+             */
+            period_month: string;
+            status: components["schemas"]["ChargeStatus"];
         };
         /**
          * PresenceOut
@@ -5296,7 +5319,7 @@ export interface components {
              */
             date: string;
             /** Reason */
-            reason: string;
+            reason?: string | null;
         };
         /**
          * TerminationOut
