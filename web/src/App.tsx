@@ -6,6 +6,7 @@ import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
 import { PropertyList } from "./screens/LandlordHome";
 import { LeaseCard, type LeaseNav, LeaseSectionScreen } from "./screens/LeaseCard";
+import { LeaseSigned } from "./screens/LeaseSigned";
 import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep } from "./screens/Leases";
 import { FeedbackSheet } from "./screens/Feedback";
 import { Explore, showForMe, type ExploreNav } from "./screens/Explore";
@@ -576,7 +577,10 @@ export function App() {
   return (
     <NavContext.Provider value={nav}>
       <MeContext.Provider value={person}>
-        <LiveContext.Provider value={tick}>{screen}</LiveContext.Provider>
+        <LiveContext.Provider value={tick}>
+          {screen}
+          <LeaseSigned userId={user.id} mode={mode} />
+        </LiveContext.Provider>
       </MeContext.Provider>
       {writing && <FeedbackSheet onClose={() => setWriting(false)} />}
       <Toaster />
