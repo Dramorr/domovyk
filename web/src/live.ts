@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { api } from "./api/client";
+import { recall, remember } from "./memory";
 import { errorText } from "./ui";
 
 const PULSE_MS = 5_000;
@@ -76,9 +77,14 @@ export function useLive(refresh: () => void): void {
 }
 
 /** Дані екрана, які оновлюються самі. `load` — через useCallback; null — вантажити нічого.
- *  Відповідь, що спізнилась за дією людини (`set`), відкидаємо: вона старіша за побачене. */
-export function useLiveData<T>(load: (() => Promise<T>) | null, initial: T | null = null) {
-  const [data, setData] = useState<T | null>(initial);
+ *  Відповідь, що спізнилась за дією людини (`set`), відкидаємо: вона старіша за побачене.
+ *  `key` — екран повертається одразу з тим, що вже показував (memory.ts). Один на весь час життя екрана. */
+export function useLiveData<T>(load: (() => Promise<T>) | null, initial: T | null = null, key?: string) {
+  const [data, setData] = useState<T | null>(() => (key ? recall<T>(key) : null) ?? initial);
+  const own = useRef(key).current;
+  useEffect(() => {
+    if (own && data !== null) remember(own, data);
+  }, [own, data]);
   const [error, setError] = useState<string | null>(null);
   const run = useRef(0);
   const read = useCallback(

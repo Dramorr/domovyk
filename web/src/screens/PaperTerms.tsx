@@ -292,9 +292,9 @@ export function TermsPage({
           <Icon name="chevron" size={18} />
         </button>
       )}
-      {/* Згорнуте лишається на аркуші, лише без висоти. Зовнішній div — вікно, що їде вниз (unfold.ts). */}
-      <div className="deal-window">
-        <div ref={more} className={`deal-more${unfolded ? " open" : ""}`}>
+      {/* Згорнуте лишається на аркуші, лише без висоти. Зовнішній div — вікно, що їде вниз (unfold.tsx). */}
+      <div className="unfold">
+        <div ref={more} className={`unfold-body deal-more${unfolded ? " open" : ""}`}>
           <h3>{t("tm_home")}</h3>
           {term(TERMS.utilities)}
           {term(TERMS.minor)}

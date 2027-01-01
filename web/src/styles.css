@@ -2524,21 +2524,23 @@ label.file-button {
   margin-top: 6px;
 }
 
-.pay-row {
+.pay-row > .unfold {
   border-bottom: 1px solid var(--line);
 }
 
-.pay-row summary {
+.pay-row > button {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
   min-height: 64px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
-  list-style: none;
-}
-
-.pay-row summary::-webkit-details-marker {
-  display: none;
 }
 
 .pay-row .sec-label::first-letter {
@@ -2551,17 +2553,17 @@ label.file-button {
   font-variant-numeric: tabular-nums;
 }
 
-.pay-row:last-of-type {
+.pay-row:last-of-type > .unfold {
   border-bottom: 0;
 }
 
 .pay-row .sec-chevron,
-.meter-history summary .icon {
-  transition: transform 0.2s;
+.meter-history > button .icon {
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
-.pay-row[open] .sec-chevron,
-.meter-history[open] summary .icon {
+.pay-row.open > button .sec-chevron,
+.meter-history.open > button .icon {
   transform: rotate(90deg);
 }
 
@@ -2634,19 +2636,19 @@ label.file-button {
   align-self: flex-start;
 }
 
-.meter-history summary::-webkit-details-marker {
-  display: none;
-}
-
-.meter-history summary {
+.meter-history > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   min-height: 48px;
-  list-style: none;
-  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--brand-ink);
+  font: inherit;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .meter-row {
@@ -2738,6 +2740,11 @@ label.file-button {
 
 .photo-img.contain {
   object-fit: contain;
+}
+
+/* Щойно завантажене фото проступає. */
+.photo-img.late {
+  animation: screen-in 300ms ease-out;
 }
 
 .photo-backdrop {
@@ -3570,6 +3577,8 @@ label.file-button {
   animation: sheet-up 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   transition: transform 200ms ease-out;
   will-change: transform;
+  /* Шторка росте й меншає рухом (settle.ts): під її нижнім краєм — теж вона, а не щілина. */
+  box-shadow: 0 60vh 0 var(--bg);
 }
 
 .sheet.dragging {
@@ -3619,6 +3628,87 @@ label.file-button {
    зробив би його рамкою для position: fixed (кнопка головної стрибала б). */
 .screen {
   animation: screen-in 240ms ease-out both;
+  overflow-anchor: none; /* нове вгорі сторінки веде settle.ts; браузер не підкручує сам */
+}
+
+/* Перехід між сторінками веде travel.ts: нова насувається на стару, «Назад» — стара з'їжджає з нової.
+   Та, що зверху, тане чи проступає, нижня — суцільна: білого проблиску між ними немає. */
+.screen.still,
+.screen.still > * {
+  animation: none;
+}
+
+:root[data-go] .appbar {
+  view-transition-name: appbar;
+}
+
+:root[data-go] .toast {
+  view-transition-name: toast;
+}
+
+/* Доки їде, дотик уже потрапляє в нову сторінку. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root[data-go="forward"]::view-transition-new(root) {
+  animation: go-over 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+:root[data-go="forward"]::view-transition-old(root) {
+  animation: go-aside 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+:root[data-go="back"]::view-transition-old(root) {
+  z-index: 1;
+  animation: go-off 260ms cubic-bezier(0.3, 0, 0.8, 0.5) both;
+}
+
+:root[data-go="back"]::view-transition-new(root) {
+  animation: go-aside 300ms cubic-bezier(0.2, 0.8, 0.2, 1) reverse both;
+}
+
+:root[data-go="fade"]::view-transition-new(root) {
+  animation: screen-in 240ms ease-out both;
+}
+
+::view-transition-group(appbar) {
+  z-index: 2;
+}
+
+/* Прозорою сторінка лишається мить: два тексти один крізь одного не читаються. */
+@keyframes go-over {
+  from {
+    opacity: 0;
+    transform: translateX(44px);
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes go-off {
+  55% {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(44px);
+  }
+}
+
+@keyframes go-aside {
+  to {
+    transform: translateX(-20px);
+  }
 }
 
 /* Картки й рядки — легкий підйом, кожен трохи пізніше. */
@@ -5659,6 +5749,17 @@ p.about.open {
   color: var(--danger);
 }
 
+.toast.leaving {
+  animation: toast-out 0.2s ease-in both;
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -12px);
+  }
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -5850,7 +5951,7 @@ p.about.open {
 }
 
 /* Рядок, що розгортається на місці. */
-.sec-fold {
+.sec-fold > .unfold {
   border-bottom: 1px solid var(--line);
 }
 
@@ -5860,7 +5961,7 @@ p.about.open {
 
 .sec-fold > .sec-row .sec-chevron {
   transform: rotate(90deg);
-  transition: transform 0.2s;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
 .sec-fold.open > .sec-row .sec-chevron {
@@ -6371,7 +6472,7 @@ div.sec-row:active {
   transition: width 240ms;
 }
 
-.acc {
+.acc > .unfold {
   border-bottom: 1px solid var(--line);
 }
 
@@ -6409,6 +6510,14 @@ div.sec-row:active {
   font: 400 14px/1.4 Manrope, sans-serif;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: height 0.3s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.2s;
+  height: 20px;
+}
+
+/* Розгорнули — відповіді видно нижче, короткий підсумок не потрібен. */
+.acc.open .acc-brief {
+  height: 0;
+  opacity: 0;
 }
 
 .acc-lack {
@@ -6422,7 +6531,7 @@ div.sec-row:active {
   flex: none;
   color: var(--text-3);
   transform: rotate(90deg);
-  transition: transform 200ms;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
 .acc.open .acc-chevron {
@@ -6756,6 +6865,7 @@ div.sec-row:active {
 
 .sheet.desk {
   background: var(--brand-50);
+  box-shadow: 0 60vh 0 var(--brand-50);
 }
 
 .sheet.desk .path-stack {
@@ -7060,35 +7170,41 @@ div.sec-row:active {
   transform: rotate(-90deg);
 }
 
-/* Аркуш розгортається вниз (unfold.ts). Доки він рухається ([data-unfold]), вміст має повну висоту
-   і стоїть на місці, а вікно над ним їде разом з нижнім краєм аркуша. */
-.deal-more {
+/* Розділ розгортається вниз (unfold.tsx). Доки він рухається ([data-unfold]), вміст має повну висоту
+   і стоїть на місці, а вікно над ним їде разом з нижнім краєм. */
+.unfold-body {
   position: relative;
+  display: flow-root; /* поля вмісту лишаються всередині: висота — рівно та, на яку все зсувається */
   height: 0;
   overflow: hidden;
   visibility: hidden;
 }
 
 /* Не visible: коли аркуш лягає під інший, вміст ховає стіс. */
-.deal-more.open,
-[data-unfold] .deal-more {
+.unfold-body.open,
+[data-unfold] > .unfold-body {
   height: auto;
   visibility: inherit;
 }
 
-[data-unfold] .deal-window {
+.unfold-body.open {
+  overflow: visible;
+}
+
+[data-unfold] > .unfold-body,
+.unfold[data-unfold] {
   overflow: hidden;
 }
 
 /* М'який край: рядки проступають, а не вискакують. */
-[data-unfold] .deal-more::after {
+[data-unfold] > .unfold-body::after {
   content: "";
   position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
   height: 96px;
-  background: linear-gradient(transparent, var(--surface));
+  background: linear-gradient(transparent, var(--bg));
   pointer-events: none;
 }
 
@@ -8264,7 +8380,7 @@ div.sec-row:active {
 
 .paper-folds {
   margin: 14px -18px 0;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 
 .paper-folds + .deal-foot {
@@ -8275,8 +8391,9 @@ div.sec-row:active {
   margin-top: 0;
 }
 
-.paper-fold {
-  border-top: 1px solid var(--line);
+/* Лінія — на нижньому краю розділу: їде разом з ним. */
+.paper-fold > .unfold {
+  border-bottom: 1px solid var(--line);
 }
 
 .paper-fold > button {
@@ -8303,7 +8420,7 @@ div.sec-row:active {
 .paper-line > .icon {
   flex: none;
   transform: rotate(90deg);
-  transition: transform 0.2s;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
 .paper-fold > button[aria-expanded="true"] > .icon:last-child,

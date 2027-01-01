@@ -6,7 +6,9 @@ import { t, tn, type TextKey } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { MascotArt, type Pose } from "./mascot";
 import { getWebApp, nativeBackButton } from "./telegram";
+import { useSettle } from "./settle";
 import { Townscape } from "./townscape";
+import { travelling } from "./travel";
 
 export const BRAND = `${import.meta.env.BASE_URL}../brand/`;
 
@@ -213,6 +215,8 @@ export function Sheet({
   const [closing, setClosing] = useState(false);
   const [drag, setDrag] = useState(0);
   const backdrop = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useSettle(body, true, true);
   const touch = useRef<Pull | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -273,6 +277,7 @@ export function Sheet({
   return createPortal(
     <div ref={backdrop} className={`sheet-backdrop${closing ? " closing" : ""}`} onClick={close}>
       <div
+        ref={body}
         className={`sheet${className ? ` ${className}` : ""}${drag ? " dragging" : ""}`}
         role="dialog"
         aria-modal="true"
@@ -397,10 +402,15 @@ export function Screen({
   /** Вміст на весь екран під шапкою, без полів і прокрутки (карта). */
   fill?: boolean;
 }) {
+  const main = useRef<HTMLElement>(null);
+  // Карта на весь екран рухає свої шторки сама.
+  useSettle(main, !fill);
+  // Сторінку вже везе перехід (travel.ts) — вдруге вона не проступає.
+  const [still] = useState(travelling);
   return (
     <div className={`app${fill ? " fill" : ""}${hero ? " with-hero" : ""}`}>
       {hero ? <Hero onBack={onBack} {...hero} /> : <Header onBack={onBack} />}
-      <main className={`screen${center ? " center" : ""}`}>
+      <main ref={main} className={`screen${center ? " center" : ""}${still ? " still" : ""}`}>
         {title && (
           <div className="page-head">
             <div>
@@ -582,6 +592,9 @@ export function EmptyState({ pose, inline = false, children }: { pose: Pose; inl
 type ToastMsg = { id: number; text: string; failed: boolean };
 let toastListener: ((m: ToastMsg) => void) | null = null;
 let toastSeq = 0;
+const TOAST_MS = 3000;
+/** Скільки зникає (styles.css, .toast.leaving). */
+const TOAST_OUT_MS = 200;
 
 /** `failed` — не вийшло: знак оклику замість галочки. */
 export function toast(text: string, failed = false): void {
@@ -590,20 +603,24 @@ export function toast(text: string, failed = false): void {
 
 export function Toaster() {
   const [msg, setMsg] = useState<ToastMsg | null>(null);
+  const [leaving, setLeaving] = useState(false);
   useEffect(() => {
-    toastListener = setMsg;
+    toastListener = (next) => {
+      setLeaving(false);
+      setMsg(next);
+    };
     return () => {
       toastListener = null;
     };
   }, []);
   useEffect(() => {
     if (!msg) return;
-    const timer = window.setTimeout(() => setMsg(null), 3200);
+    const timer = window.setTimeout(() => (leaving ? setMsg(null) : setLeaving(true)), leaving ? TOAST_OUT_MS : TOAST_MS);
     return () => window.clearTimeout(timer);
-  }, [msg]);
+  }, [msg, leaving]);
   if (!msg) return null;
   return createPortal(
-    <div key={msg.id} className="toast" role="status" aria-live="polite" onClick={() => setMsg(null)}>
+    <div key={msg.id} className={`toast${leaving ? " leaving" : ""}`} role="status" aria-live="polite" onClick={() => setLeaving(true)}>
       <span className={`toast-check${msg.failed ? " failed" : ""}`}>
         <Icon name={msg.failed ? "alert" : "check"} size={20} />
       </span>

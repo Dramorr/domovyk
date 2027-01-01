@@ -192,7 +192,7 @@ let chosenGroup: ApplicationGroup | null = null;
 
 /** APP-MY: живі заявки орендаря вкладками за станом; завершені — за іконкою біля назви. */
 export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => void; onOpen: (id: string) => void; onHistory: () => void }) {
-  const { data: items, error } = useLiveData<Application[]>(api.myApplications);
+  const { data: items, error } = useLiveData<Application[]>(api.myApplications, null, "my-applications");
   const [picked, setPicked] = useState(chosenGroup);
   const groups = groupApplications(items ?? []);
   // Обрана вкладка спорожніла (заявка перейшла в інший стан) — перша, де щось є.
@@ -239,7 +239,7 @@ export function MyApplications({ onBack, onOpen, onHistory }: { onBack: () => vo
 
 /** Завершені заявки орендаря: відмови, відкликані, без відповіді, підписані. */
 export function PastApplications({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
-  const { data: items, error } = useLiveData<Application[]>(api.myApplications);
+  const { data: items, error } = useLiveData<Application[]>(api.myApplications, null, "my-applications");
   const closed = groupApplications(items ?? []).closed;
   return (
     <Screen onBack={onBack} title={t("ap_group_closed")}>
@@ -256,7 +256,7 @@ let chosen: View = "sheets";
 
 /** Екран «Заявки» квартири (ADR 0047): нові аркушами або всі списком; вигляд міняє іконка біля назви. */
 export function IncomingApplications({ propertyId, subtitle, onBack, onOpen }: { propertyId: string; subtitle?: string; onBack: () => void; onOpen: (id: string) => void }) {
-  const { data: items, error, set } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]));
+  const { data: items, error, set } = useLiveData<Application[]>(useCallback(() => api.incomingApplications(propertyId), [propertyId]), null, `incoming:${propertyId}`);
   const [picked, setPicked] = useState<View | null>(null);
   const patch = (id: string, next: Partial<Application>) => set((now) => now?.map((x) => (x.id === id ? { ...x, ...next } : x)) ?? null);
   const fresh = freshApplications(items ?? []);

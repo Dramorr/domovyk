@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import { Icon } from "../icons";
 import { useLiveData } from "../live";
 import { Header } from "../ui";
+import { atOnce } from "../travel";
 import { calm } from "../writing";
 import { applicationState, LIVE_APPLICATIONS } from "./applicationState";
 import { applicationHead, applicationKind, ApplicationPage, applicationSides, contactCells, ContractPage, dealMoves, DealPage, dealSides } from "./DealPath";
@@ -150,7 +151,7 @@ function Overview({ items, current, onOpen, onClose }: { items: Application[]; c
     }
     const desk = document.querySelector(".path-desk");
     flushSync(() => {
-      if (other) onOpen(other.id);
+      if (other) atOnce(() => onOpen(other.id));
       onClose();
     });
     near = null;

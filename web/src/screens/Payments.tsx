@@ -12,6 +12,7 @@ import { chargeTitle, Strip, type Tone } from "../sections";
 import { EmptyState, Field, errorText, formatDate, formatDateTime, Sheet } from "../ui";
 import { PdfViewer } from "./PdfViewer";
 import { MoneyInput } from "../money";
+import { Details } from "../unfold";
 
 const k = (key: string) => t(key as TextKey);
 
@@ -404,7 +405,7 @@ export function PaymentsBlock({
   webApp: WebApp;
   live?: boolean;
 }) {
-  const { data: o, error: failed, set: setO } = useLiveData<PaymentsOverview>(useCallback(() => api.payments(leaseId), [leaseId]));
+  const { data: o, error: failed, set: setO } = useLiveData<PaymentsOverview>(useCallback(() => api.payments(leaseId), [leaseId]), null, `payments:${leaseId}`);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState<Charge | null>(null);
@@ -510,17 +511,22 @@ export function PaymentsBlock({
         <section className="card">
           <h2>{t("pay_history")}</h2>
           {history.map((c) => (
-            <details key={c.id} className="pay-row">
-              <summary>
-                <span className="sec-body">
-                  <span className="sec-label">{periodLabel(c)}</span>
-                  <span className={`sec-line tone-${TONE[c.status]}`}>{k(`pay_c_${c.status}`)}</span>
-                </span>
-                <span className="pay-row-amount">{money(c.amount)}</span>
-                <span className="sec-chevron">
-                  <Icon name="chevron" size={18} />
-                </span>
-              </summary>
+            <Details
+              key={c.id}
+              className="pay-row"
+              summary={
+                <>
+                  <span className="sec-body">
+                    <span className="sec-label">{periodLabel(c)}</span>
+                    <span className={`sec-line tone-${TONE[c.status]}`}>{k(`pay_c_${c.status}`)}</span>
+                  </span>
+                  <span className="pay-row-amount">{money(c.amount)}</span>
+                  <span className="sec-chevron">
+                    <Icon name="chevron" size={18} />
+                  </span>
+                </>
+              }
+            >
               <p className="hint small">{t("pay_due_on", { date: formatDate(c.due_date) })}</p>
               {c.note && <p className="hint small">{c.note}</p>}
               {c.payments.length === 0 && <p className="hint small">{t("pay_no_payments")}</p>}
@@ -539,7 +545,7 @@ export function PaymentsBlock({
               {c.payments.map((p) => (
                 <PaymentLine key={p.id} p={p} landlord={false} busy={busy} onDecide={() => undefined} onReceipt={() => setReceipt(p)} />
               ))}
-            </details>
+            </Details>
           ))}
           {o.charges.length > 4 && (
             <button className="link" onClick={() => setAll((v) => !v)}>

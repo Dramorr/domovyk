@@ -8,6 +8,7 @@ import { api, type ApplicationCard, type Charge, type ContractState, type Invite
 import { keepLease, knownDeal } from "../dealCache";
 import { t, type TextKey } from "../i18n";
 import { useLiveData, useOnline } from "../live";
+import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
 import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
 import { Divider, errorText, formatDate, Screen } from "../ui";
@@ -84,7 +85,10 @@ export function LeaseBody({
   children?: ReactNode;
 }) {
   const [seen] = useState(() => knownDeal(l.application_id));
-  const [contract, setContract] = useState<ContractState | null>(seen?.lease?.id === l.id ? (seen.contract ?? null) : null);
+  const [contract, setContract] = useState<ContractState | null>(
+    (seen?.lease?.id === l.id ? seen.contract : null) ?? (section === "contract" ? recall(`contract:${l.id}`) : null),
+  );
+  useEffect(() => void (contract && remember(`contract:${l.id}`, contract)), [l.id, contract]);
   useEffect(() => keepLease(l, contract), [l, contract]);
   const block = useRef<ContractHandle>(null) as MutableRefObject<ContractHandle | null>;
   const [sheet, setSheet] = useState(false);
@@ -417,8 +421,8 @@ export function LeaseView({
   onCancelled?: () => void;
   initial?: Lease | null;
 }) {
-  const { data: l, error: failed, set: setL, reload: reloadLease } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]), initial);
-  const { data: ov, reload: reloadOv } = useLiveData<LeaseOverview>(useCallback(() => api.leaseOverview(id), [id]));
+  const { data: l, error: failed, set: setL, reload: reloadLease } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]), initial, `lease:${id}`);
+  const { data: ov, reload: reloadOv } = useLiveData<LeaseOverview>(useCallback(() => api.leaseOverview(id), [id]), null, `lease-overview:${id}`);
   const [paying, setPaying] = useState<Charge | null>(null);
 
   const reload = useCallback(
@@ -525,7 +529,11 @@ export function LeaseCard({
   /** Власник живої оренди бачить її на сторінці квартири (ADR 0023). */
   onLandlord: (propertyId: string) => void;
 }) {
-  const [ready, setReady] = useState(false);
+  // Щойно були тут — сторінка одразу є. Живу оренду власника показує об'єкт, тож її ще перевіримо.
+  const [ready, setReady] = useState(() => {
+    const known = recall<Lease>(`lease:${id}`);
+    return !!known && known.my_role !== "landlord";
+  });
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api
@@ -558,7 +566,7 @@ export function LeaseSectionScreen({
   nav: LeaseNav;
   onBack: () => void;
 }) {
-  const { data: l, error, set: setL, reload: read } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]));
+  const { data: l, error, set: setL, reload: read } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]), null, `lease:${id}`);
   const reload = (lease?: Lease) => (lease ? setL(lease) : void read());
   return (
     // «Договір» — аркуш: назва й адреса вже на ньому.

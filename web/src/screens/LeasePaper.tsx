@@ -7,9 +7,11 @@ import { api, type Charge, type ContractState, type Lease, type LeaseOverview, t
 import { t, type TextKey } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { useLiveData, useOnline } from "../live";
+import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
 import { dayMonth, money, StateLine } from "../sections";
 import { Avatar, Divider, errorText, formatDate, Sheet, toast } from "../ui";
+import { Unfold } from "../unfold";
 import { downloadContract } from "./Contract";
 import { contractSide, leaseHead, LeasePeople, payText, phoneCell, ROLES, useDeskTint } from "./DealPath";
 import { termsLines } from "./Leases";
@@ -39,8 +41,9 @@ const isLive = (l: Lease) => l.status === "active" || l.status === "ending";
 
 /** Номер іншої сторони: власникові — з картки орендаря, орендареві — із заявки. */
 function usePhone(l: Lease): string | null {
-  const [phone, setPhone] = useState<string | null>(null);
   const { id, my_role: role, application_id: appId } = l;
+  const key = `phone:${id}`;
+  const [phone, setPhone] = useState<string | null>(recall(key));
   const live = isLive(l);
   useEffect(() => {
     if (!live) return;
@@ -52,11 +55,17 @@ function usePhone(l: Lease): string | null {
           ? api.application(appId).then((x) => x.contacts?.phone)
           : null;
     // Без номера на аркуші лишається сам чат.
-    ask?.then((x) => alive && setPhone(x ?? null)).catch(() => undefined);
+    ask
+      ?.then((x) => {
+        if (!alive) return;
+        remember(key, x);
+        setPhone(x ?? null);
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [id, role, appId, live]);
+  }, [id, role, appId, live, key]);
   return phone;
 }
 
@@ -138,7 +147,9 @@ function Fold({ icon, label, start = false, children }: { icon: IconName; label:
         <span>{label}</span>
         <Icon name="chevron" size={18} />
       </button>
-      {open && <div className="paper-fold-body">{children}</div>}
+      <Unfold open={open} className="paper-fold-body">
+        {children}
+      </Unfold>
     </div>
   );
 }
@@ -170,7 +181,7 @@ function Schedule({ items }: { items: Planned[] }) {
 }
 
 function Payments({ l }: { l: Lease }) {
-  const { data } = useLiveData<PaymentsOverview>(useCallback(() => api.payments(l.id), [l.id]));
+  const { data } = useLiveData<PaymentsOverview>(useCallback(() => api.payments(l.id), [l.id]), null, `payments:${l.id}`);
   const [open, setOpen] = useState(false);
   const schedule = data?.schedule ?? [];
   const paid = data?.charges.find((c) => c.kind === "deposit")?.status === "paid";
@@ -191,7 +202,9 @@ function Payments({ l }: { l: Lease }) {
       ) : (
         <div className="paper-line">{monthly}</div>
       )}
-      {open && <Schedule items={schedule} />}
+      <Unfold open={open && schedule.length > 0}>
+        <Schedule items={schedule} />
+      </Unfold>
       {!!l.deposit_amount && (
         <div className="paper-line">
           <span>{t("lf_deposit")}</span>

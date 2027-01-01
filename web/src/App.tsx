@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiFailure, type Attention, type AuthState, endSession, type Invite, type Lease, type ListingSummary, type Me, restoreSession, type User } from "./api/client";
 import { forgetDeals } from "./dealCache";
@@ -25,7 +25,9 @@ import { NewProperty } from "./screens/Properties";
 import { RentTerms } from "./screens/RentTerms";
 import { PropertyCard, PropertySectionScreen } from "./screens/PropertyCard";
 import { LiveContext, usePulse } from "./live";
+import { forgetAll } from "./memory";
 import { BROWSER_APP, getWebApp, openLink, startParam } from "./telegram";
+import { scrollBack, travel } from "./travel";
 import { errorText, Mascot, MeContext, type Mode, NavContext, Screen, type Tab, Toaster } from "./ui";
 
 type State =
@@ -106,11 +108,45 @@ function modeForRoute(routes: Route[]): Mode | null {
   return null;
 }
 
+/** Стек екранів: рух між ними й прокрутка, яку «Назад» повертає на місце. */
+function useStack() {
+  const [stack, show] = useState<Route[]>([{ name: "home" }]);
+  // Перехід малює стек трохи згодом (travel.ts), а наступний крок відштовхується від цього.
+  const now = useRef(stack);
+  const left = useRef<number[]>([]);
+  const land = useRef<number | null>(null);
+  const setStack = useCallback((next: Route[] | ((s: Route[]) => Route[])) => {
+    const from = now.current;
+    const to = typeof next === "function" ? next(from) : next;
+    if (to === from) return;
+    now.current = to;
+    const grew = to.length - from.length;
+    left.current[from.length - 1] = window.scrollY;
+    // Та сама сторінка, з якої йшли, — на те саме місце; нова — згори.
+    const same = grew < 0 && from[to.length - 1] === to[to.length - 1];
+    const y = same ? (left.current[to.length - 1] ?? 0) : 0;
+    left.current.length = Math.min(left.current.length, to.length);
+    const update = () => {
+      land.current = y;
+      show(to);
+    };
+    // Уже на головній і просимо головну: сторінка та сама, переходу немає.
+    if (!grew && from.length === 1 && from[0]?.name === to[0]?.name) update();
+    else travel(grew > 0 ? "forward" : grew < 0 ? "back" : "fade", update);
+  }, []);
+  useLayoutEffect(() => {
+    if (land.current === null) return;
+    scrollBack(land.current);
+    land.current = null;
+  }, [stack]);
+  return { stack, setStack };
+}
+
 export function App() {
   const webApp = getWebApp() ?? BROWSER_APP;
   const [state, setState] = useState<State>({ kind: "loading" });
   // Стек екранів усередині вкладки: «Назад» повертає на попередній.
-  const [stack, setStack] = useState<Route[]>([{ name: "home" }]);
+  const { stack, setStack } = useStack();
   const [modCount, setModCount] = useState<number | null>(null);
   // Непрочитані сповіщення (дзвіночок у шапці): оновлюємо на кожному переході.
   const [unread, setUnread] = useState(0);
@@ -136,6 +172,8 @@ export function App() {
 
   /** Без сесії: у Telegram питаємо, чи є акаунт, у браузері — одразу вхід. */
   const askLogin = useCallback(() => {
+    forgetDeals();
+    forgetAll();
     setStack([{ name: "home" }]);
     if (!webApp.initData) return setState({ kind: "guest", auth: null });
     setState({ kind: "loading" });
@@ -143,7 +181,7 @@ export function App() {
       .authState()
       .then((auth) => setState({ kind: "guest", auth }))
       .catch((e: unknown) => setState({ kind: "error", message: errorText(e), retry: true }));
-  }, [webApp]);
+  }, [webApp, setStack]);
 
   const load = useCallback(() => {
     if (!restoreSession(webApp.initData, webApp.initDataUnsafe.user?.id, askLogin)) return askLogin();
@@ -166,7 +204,7 @@ export function App() {
         if (e instanceof ApiFailure && e.kind === "unauthorized") return;
         setState({ kind: "error", message: errorText(e), retry: true });
       });
-  }, [webApp, askLogin]);
+  }, [webApp, askLogin, setStack]);
 
   useEffect(load, [load]);
 
@@ -213,7 +251,7 @@ export function App() {
       }
       setStack(routes);
     },
-    [isStaff, user?.mode],
+    [isStaff, user?.mode, setStack],
   );
 
   // Розділи меню відкриваються поверх головної: [головна, розділ, …].
@@ -239,7 +277,7 @@ export function App() {
         setStack([{ name: "home" }]);
       })
       .catch(() => undefined);
-  }, [mode]);
+  }, [mode, setStack]);
 
   const nav = useMemo(
     () => ({
@@ -265,7 +303,7 @@ export function App() {
         about: new URL(`${import.meta.env.BASE_URL}../`, window.location.href).href,
       },
     }),
-    [activeTab, mode, isStaff, modCount, renting, pastLeases, unread, attention, switchMode, user?.display_name, webApp, state],
+    [activeTab, mode, isStaff, modCount, renting, pastLeases, unread, attention, switchMode, user?.display_name, webApp, state, setStack],
   );
 
   if (state.kind === "loading") {
@@ -376,7 +414,6 @@ export function App() {
           onLogout={() => {
             // Сервер міг і не почути: на цьому пристрої все одно виходимо.
             void api.logout().catch(() => undefined).finally(() => {
-              forgetDeals();
               endSession();
               askLogin();
             });
