@@ -180,8 +180,8 @@ def _signature(r: SignatureRow) -> SignatureRecord:
     )
 
 
-# Підписи, що чекають модератора (поки немає криптоперевірки — і auto_ok теж, ADR 0010).
-REVIEW_STATUSES = (SignatureCheck.NOT_CHECKED, SignatureCheck.AUTO_OK, SignatureCheck.MISMATCH)
+# Підписи, що чекають модератора. auto_ok — уже прийняті криптоперевіркою (ADR 0057).
+REVIEW_STATUSES = (SignatureCheck.NOT_CHECKED, SignatureCheck.MISMATCH)
 
 
 class SqlContractsRepository:

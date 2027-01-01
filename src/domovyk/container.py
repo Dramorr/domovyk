@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -14,7 +15,10 @@ from domovyk.adapters.notifier.telegram import TelegramNotifier
 from domovyk.adapters.ownership.drrp import DrrpExtractReader
 from domovyk.adapters.pdf.weasy import WeasyPrintRenderer
 from domovyk.adapters.receipts.pdf import PdfReceiptReader
+from domovyk.adapters.signing.base import SignatureVerifier
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
+from domovyk.adapters.signing.trust_lists import TrustLists
+from domovyk.adapters.signing.uapki import UapkiVerifier
 from domovyk.adapters.storage.encrypted import EncryptedFileStorage
 from domovyk.adapters.storage.local import LocalFileStorage
 from domovyk.adapters.streets.bundled import BundledStreets
@@ -172,6 +176,16 @@ def wire_applications(
     showings.set_opened_hook(applications.on_times_opened)
 
 
+def signature_verifier(settings: Settings) -> SignatureVerifier:
+    """Без бібліотеки UAPKI файл лише розбираємо, і підпис іде модератору (ADR 0057)."""
+    if not settings.uapki_dir:
+        return DiiaPortalVerifier()
+    lists = TrustLists(
+        Path(settings.storage_dir) / "trust-lists", refresh_hours=settings.trust_list_refresh_hours
+    )
+    return UapkiVerifier(Path(settings.uapki_dir), lists)
+
+
 def make_geocoder(settings: Settings) -> Geocoder:
     if settings.geocoder == "manual":
         return ManualGeocoder()
@@ -251,7 +265,7 @@ class Container:
             moderation,
             storage,
             WeasyPrintRenderer(settings.weasyprint_dll_directories),
-            DiiaPortalVerifier(),
+            signature_verifier(settings),
             clock,
             contracts_config(settings),
             notifier=self.notifier,

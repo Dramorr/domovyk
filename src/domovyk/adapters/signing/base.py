@@ -1,8 +1,8 @@
 """Перевірка файлу підпису (FR-CTR-5, правило 4).
 
-Зараз — розбір файлу з порталу «Підписання документів» Дії (`diia_portal.py`).
-Пізніше — повна криптоперевірка (ланцюг сертифікатів, OCSP, мітка часу) або пряма
-інтеграція з API Дія.Підпису (FR-CTR-8): новий адаптер за цим самим інтерфейсом.
+`uapki.py` — повна криптоперевірка (ADR 0057); `diia_portal.py` — лише розбір файлу, коли
+бібліотеки UAPKI немає. Пізніше — пряма інтеграція з API Дія.Підпису (FR-CTR-8): новий
+адаптер за цим самим інтерфейсом.
 """
 
 from __future__ import annotations
@@ -12,6 +12,9 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 DocumentMatch = Literal["match", "mismatch", "unknown"]
+# Точно недійсний: підпис пошкоджено; сертифікат не від надавача з довірчого списку;
+# сертифікат відкликано або прострочено.
+Rejection = Literal["signature_broken", "signature_untrusted", "certificate_invalid"]
 
 
 class SignatureParseError(Exception):
@@ -40,6 +43,7 @@ class SignatureReport:
     digest_algorithm: str | None
     # True — лише коли адаптер справді перевірив підпис криптографічно (ланцюг, статус).
     crypto_verified: bool = False
+    rejected: Rejection | None = None
     signatures_count: int = 1
     notes: list[str] = field(default_factory=list)
 

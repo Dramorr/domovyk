@@ -1,7 +1,7 @@
 """Публічний інтерфейс модуля contracts: договір, підписи через портал Дії, CTR-EXT (M4).
 
-FR-CTR-1..7, FR-LSE-6, FR-LSE-8 (ліміт за РНОКПП). Поки немає криптоперевірки
-підпису, кожен підпис підтверджує модератор (ADR 0010, `require_moderator`).
+FR-CTR-1..7, FR-LSE-6, FR-LSE-8 (ліміт за РНОКПП). Підпис приймає криптоперевірка
+(ADR 0057); за `require_moderator` або коли перевірити не вдалося — модератор (ADR 0010).
 """
 
 from __future__ import annotations
@@ -18,13 +18,19 @@ from typing import Any, Literal
 
 from domovyk.adapters.notifier.base import Notifier, NotifierError, try_delete_message
 from domovyk.adapters.pdf.base import PdfError, PdfRenderer
-from domovyk.adapters.signing.base import SignatureParseError, SignatureVerifier
+from domovyk.adapters.signing.base import (
+    SignatureParseError,
+    SignatureReport,
+    SignatureVerifier,
+    SignerInfo,
+)
 from domovyk.adapters.storage.base import FileStorage
 from domovyk.core.clock import KYIV, Clock, to_kyiv
 from domovyk.core.crypto import identifier_hash
 from domovyk.core.errors import (
     Banned,
     Conflict,
+    DomainError,
     InvalidInput,
     LeaseLimitReached,
     NotFound,
@@ -102,7 +108,7 @@ REQUIRED_ROLES = (PartyRole.LANDLORD, PartyRole.TENANT)
 class ContractsConfig:
     hmac_secret: str
     # ADR 0010: поки немає криптоперевірки (ДСТУ 4145, ЦЗО, OCSP) — кожен підпис дивиться модератор.
-    require_moderator: bool = True
+    require_moderator: bool = True  # False — досить криптоперевірки (ADR 0057)
     allow_self_review: bool = False
     signature_max_bytes: int = SIGNATURE_MAX_BYTES
     external_max_bytes: int = EXTERNAL_PDF_MAX_BYTES
@@ -373,28 +379,7 @@ class ContractsService:
         if looks_like_pdf(data):
             # PAdES: підпис усередині PDF. Поки приймаємо лише CAdES / ASiC-E (ADR 0010).
             raise InvalidInput("Потрібен файл підпису .p7s", field="signature", reason="pades")
-        pdf = await self._storage.get(contract.pdf_storage_key)
-        try:
-            report = await self._verifier.inspect(data, pdf)
-        except SignatureParseError as exc:
-            raise InvalidInput(
-                "Не можу прочитати файл підпису", field="signature", reason="unreadable"
-            ) from exc
-        if report.document_match == "mismatch":
-            raise InvalidInput(
-                "Цей підпис стоїть під іншим файлом", field="signature", reason="other_document"
-            )
-        signer = report.signer
-        if signer is None or not signer.full_name:
-            raise InvalidInput(
-                "У підписі немає сертифіката підписувача", field="signature", reason="unreadable"
-            )
-        if signer.is_legal_entity:
-            raise InvalidInput(
-                "Потрібен особистий підпис, а не печатка організації",
-                field="signature",
-                reason="legal_entity",
-            )
+        report, signer = await self._inspect(contract, data)
         tax_hash = (
             identifier_hash(signer.tax_id, self._config.hmac_secret) if signer.tax_id else None
         )
@@ -402,38 +387,11 @@ class ContractsService:
             await self._check_banned(user, tax_hash)
             if role is PartyRole.TENANT:
                 await self._check_tenant_limit(tax_hash, contract.lease_id)
-        expected = names.get(user.id)
-        owner_doc = (
-            await self._properties.verified_owner_name(info.property.id)
-            if role is PartyRole.LANDLORD
-            else None
-        )
-        contract_ok = names_match(signer.full_name, expected)
-        doc_ok = None if owner_doc is None else owner_matches(signer.full_name, owner_doc)
-        name_ok = contract_ok and doc_ok is not False
-        if not name_ok:
-            check = SignatureCheck.MISMATCH
-        elif report.document_match == "match":
-            check = SignatureCheck.AUTO_OK
-        else:
-            check = SignatureCheck.NOT_CHECKED
+        check, details = await self._judge(report, signer, role, info, names.get(user.id))
         now = self._clock.now()
         ext = ".asice" if report.container == "asice" else ".p7s"
         key = f"contracts/{contract.lease_id}/sig-{uuid.uuid4()}{ext}"
         await self._storage.put(key, data)
-        details = {
-            "container": report.container,
-            "document_match": report.document_match,
-            "digest_algorithm": report.digest_algorithm,
-            "name_match": name_ok,
-            "contract_name_match": contract_ok,
-            "owner_doc_match": doc_ok,
-            "owner_doc_checked": owner_doc is not None,
-            "issuer": signer.issuer,
-            "cert_valid_to": signer.valid_to.isoformat() if signer.valid_to else None,
-            "crypto_verified": report.crypto_verified,
-            "notes": report.notes,
-        }
         activated = False
         async with self._tx.begin() as tx:
             repo = self._repo(tx)
@@ -494,6 +452,146 @@ class ContractsService:
         if mine is not None and mine.signature_storage_key != key:
             await self._delete_file(mine.signature_storage_key)
         return await self.state(telegram_uid, contract.lease_id)
+
+    async def _inspect(
+        self, contract: ContractRecord, data: bytes
+    ) -> tuple[SignatureReport, SignerInfo]:
+        """Розбір і криптоперевірка файлу. Точно недійсний підпис — одразу помилка."""
+        pdf = await self._storage.get(contract.pdf_storage_key)
+        try:
+            report = await self._verifier.inspect(data, pdf)
+        except SignatureParseError as exc:
+            raise InvalidInput(
+                "Не можу прочитати файл підпису", field="signature", reason="unreadable"
+            ) from exc
+        if report.document_match == "mismatch":
+            raise InvalidInput(
+                "Цей підпис стоїть під іншим файлом", field="signature", reason="other_document"
+            )
+        if report.rejected is not None:
+            raise InvalidInput("Підпис недійсний", field="signature", reason=report.rejected)
+        signer = report.signer
+        if signer is None or not signer.full_name:
+            raise InvalidInput(
+                "У підписі немає сертифіката підписувача", field="signature", reason="unreadable"
+            )
+        if signer.is_legal_entity:
+            raise InvalidInput(
+                "Потрібен особистий підпис, а не печатка організації",
+                field="signature",
+                reason="legal_entity",
+            )
+        return report, signer
+
+    async def _judge(
+        self,
+        report: SignatureReport,
+        signer: SignerInfo,
+        role: PartyRole,
+        info: LeaseForContract,
+        expected: str | None,
+    ) -> tuple[SignatureCheck, dict[str, Any]]:
+        """Чи зарахувати підпис без модератора: ПІБ, документ і криптографія (ADR 0057)."""
+        owner_doc = (
+            await self._properties.verified_owner_name(info.property.id)
+            if role is PartyRole.LANDLORD
+            else None
+        )
+        contract_ok = names_match(signer.full_name, expected)
+        doc_ok = None if owner_doc is None else owner_matches(signer.full_name, owner_doc)
+        name_ok = contract_ok and doc_ok is not False
+        if not name_ok:
+            check = SignatureCheck.MISMATCH
+        elif (
+            report.crypto_verified
+            and report.document_match == "match"
+            and not self._config.require_moderator
+        ):
+            check = SignatureCheck.AUTO_OK
+        else:
+            check = SignatureCheck.NOT_CHECKED
+        return check, {
+            "container": report.container,
+            "document_match": report.document_match,
+            "digest_algorithm": report.digest_algorithm,
+            "name_match": name_ok,
+            "contract_name_match": contract_ok,
+            "owner_doc_match": doc_ok,
+            "owner_doc_checked": owner_doc is not None,
+            "issuer": signer.issuer,
+            "cert_valid_to": signer.valid_to.isoformat() if signer.valid_to else None,
+            "crypto_verified": report.crypto_verified,
+            "notes": report.notes,
+        }
+
+    async def recheck_pending(self) -> int:
+        """Підписи, які не вдалося перевірити одразу: не відповідав ЦСК чи сайт ЦЗО (ADR 0057).
+
+        Лише зараховуємо справжні. Решта лишається модераторові.
+        """
+        if self._config.require_moderator:
+            return 0
+        async with self._tx.begin() as tx:
+            waiting = await self._repo(tx).signatures_to_review(self._config.review_limit)
+        accepted = 0
+        for sig in waiting:
+            if sig.check_status is not SignatureCheck.NOT_CHECKED:
+                continue
+            try:
+                accepted += await self._recheck(sig)
+            except DomainError as exc:
+                log.info("Підпис %s лишається модераторові: %s", sig.id, type(exc).__name__)
+            except Exception:  # один зіпсований файл не зупиняє решту
+                log.exception("Не вдалося перевірити підпис %s ще раз", sig.id)
+        return accepted
+
+    async def _recheck(self, sig: SignatureRecord) -> bool:
+        contract = await self._contract(sig.contract_id)
+        async with self._tx.begin() as tx:
+            info = await self._leases.for_contract_by_id(tx, contract.lease_id)
+            names = await self._repo(tx).party_names(contract.lease_id)
+        self._check_signable(contract, info)
+        report, signer = await self._inspect(
+            contract, await self._storage.get(sig.signature_storage_key)
+        )
+        check, details = await self._judge(
+            report, signer, sig.party_role, info, names.get(sig.user_id)
+        )
+        if check is not SignatureCheck.AUTO_OK:
+            return False
+        tax_hash = (
+            identifier_hash(signer.tax_id, self._config.hmac_secret) if signer.tax_id else None
+        )
+        if tax_hash is not None and sig.party_role is PartyRole.TENANT:
+            await self._check_tenant_limit(tax_hash, contract.lease_id)
+        async with self._tx.begin() as tx:
+            if tax_hash is not None and await self._moderation.find_active_ban(
+                tx, BanIdentifiers(identity_hash=tax_hash)
+            ):
+                return False
+            repo = self._repo(tx)
+            contract = await self._lock_live(repo, contract)
+            if await repo.signature(sig.id) != sig:
+                return False  # тим часом вирішив модератор або людина надіслала новий файл
+            await repo.upsert_signature(
+                NewSignature(
+                    contract_id=sig.contract_id,
+                    user_id=sig.user_id,
+                    party_role=sig.party_role,
+                    signature_storage_key=sig.signature_storage_key,
+                    signature_filename=sig.signature_filename,
+                    signer_name=signer.full_name,
+                    signer_tax_id_hash=tax_hash,
+                    signed_at_claimed=report.signed_at,
+                    check_status=check,
+                    check_details=details,
+                    uploaded_at=sig.uploaded_at,
+                )
+            )
+            activated = await self._maybe_complete(tx, contract.id)
+        if activated:
+            await self._leases.after_activation(contract.lease_id)
+        return True
 
     async def _check_banned(self, user: UserOut, tax_hash: str) -> None:
         async with self._tx.begin() as tx:

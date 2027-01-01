@@ -78,8 +78,14 @@ class Settings(BaseSettings):
     # Рівні заповненості анкети об'єкта (FR-PRP-8), відсотки.
     profile_medium_from: int = Field(default=40, ge=0, le=100)
     profile_high_from: int = Field(default=75, ge=0, le=100)
-    # Договори (M4, ADR 0010). Поки немає криптоперевірки підпису — кожен підпис дивиться модератор.
+    # Договори (M4). true — кожен підпис дивиться модератор (ADR 0010); false — лише ті, які
+    # не вдалося перевірити криптографічно або де не збіглося ПІБ (ADR 0057).
     contracts_require_moderator: bool = True
+    # Тека бібліотеки UAPKI (scripts/get_uapki.py). Порожньо — без криптоперевірки, тоді
+    # кожен підпис однаково йде модератору.
+    uapki_dir: str = ""
+    # Як часто оновлювати довірчі списки ЦЗО, годин.
+    trust_list_refresh_hours: int = Field(default=24, ge=1, le=720)
     # Скільки місяців після завершення оренди зберігати договір і підписи (FR-CTR-9, ADR 0029).
     contract_retention_months: int = Field(default=6, ge=1, le=120)
     # Де сторона підписує PDF Дія.Підписом (FR-CTR-3).

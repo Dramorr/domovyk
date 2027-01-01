@@ -42,7 +42,7 @@
 - Mini App: React + TypeScript + Vite, `pnpm`; типи API генеруються з OpenAPI-схеми FastAPI.
 - SQLAlchemy 2 (async) + asyncpg, Alembic, PostgreSQL 16 + PostGIS.
 - Redis: FSM бота + черга задач arq (воркер).
-- WeasyPrint + Jinja2 (PDF договорів), pdfplumber (квитанції), asn1crypto (розбір підписів), imagehash (pHash фото).
+- WeasyPrint + Jinja2 (PDF договорів), pdfplumber (квитанції), asn1crypto (розбір підписів), UAPKI (криптоперевірка, не з PyPI — `scripts/get_uapki.py`), imagehash (pHash фото).
 - pytest, pytest-asyncio, testcontainers; ruff; mypy (strict для `domain/` і `modules/`).
 
 ## Структура
@@ -82,6 +82,7 @@ docs/
 ```bash
 docker compose up -d db redis          # Postgres+PostGIS і Redis
 uv sync                                # залежності
+uv run python scripts/get_uapki.py     # бібліотека криптоперевірки підписів (vendor/uapki)
 uv run alembic upgrade head            # міграції
 uv run python -m domovyk.interfaces.telegram   # бот (long polling у dev)
 uv run python -m domovyk.interfaces.api        # API для Mini App (http://127.0.0.1:8000, /docs у dev)
@@ -134,7 +135,7 @@ uv run python -m domovyk.interfaces.api.export_openapi > web/openapi.json && pnp
 - «Орендар» і «власник» — не типи акаунта, а ролі в оренді. `users.role` — лише `user` / `moderator` / `admin`.
 - Оренда: рівно один `responsible` орендар (обов'язковий) + будь-яка кількість `co_tenant` (усе для них необов'язкове).
 - Оренда стає `active` лише після підписів власника й відповідального орендаря (або «договір поза Домовиком» для пар за запрошенням).
-- Підписання (бета): PDF → кожна сторона підписує на порталі Дії → завантажує файл підпису в бот → `adapters/signing/diia_portal.py` розбирає сертифікат, звіряє документ і ПІБ.
+- Підписання (бета): PDF → кожна сторона підписує на порталі Дії → завантажує файл підпису в бот → `adapters/signing/uapki.py` перевіряє підпис криптографічно за довірчим списком ЦЗО, звіряє документ і ПІБ; модератор — лише коли не збіглося ПІБ або перевірити не вдалося ([ADR 0057](docs/decisions/0057-signature-crypto-check.md)).
 - Оплата за квитанцією: збіглося все → `auto_accepted` + вікно оскарження власником → `confirmed`. Розбіжність або готівка → `pending_landlord`.
 - Вікна подачі показників — у `utility_providers.window_rule` (Львів, листопад 2026; перевіряти).
 - Скарги рахуються від **різних** людей; 3+ → справа модератору й статус `under_review`.

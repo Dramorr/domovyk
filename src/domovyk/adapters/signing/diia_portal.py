@@ -9,8 +9,8 @@
   (ГОСТ 34.311, ДСТУ 7564 «Купина») поки не рахуємо — тоді результат `unknown`, і
   рішення приймає модератор.
 
-Чого НЕ робимо (ADR 0010): криптографічної перевірки самого підпису й ланцюга сертифікатів
-(ДСТУ 4145, ЦЗО, OCSP). Тому `crypto_verified` завжди False.
+Чого НЕ робимо: криптографічної перевірки самого підпису й ланцюга сертифікатів (ДСТУ 4145,
+ЦЗО, OCSP) — це `uapki.py`. Тому тут `crypto_verified` завжди False.
 """
 
 from __future__ import annotations
@@ -80,7 +80,22 @@ def _candidates(data: bytes) -> Iterator[bytes]:
         return
 
 
+def signature_der(data: bytes) -> bytes:
+    """Підпис у DER: портал і банки віддають його ще й як base64 або PEM."""
+    return _load(data)[0]
+
+
+def embedded_document(signature: bytes) -> bytes | None:
+    """Документ, вкладений у підпис CAdES («підпис та дані в одному файлі»)."""
+    content: bytes | None = _load_cms(signature)["encap_content_info"]["content"].native
+    return content
+
+
 def _load_cms(data: bytes) -> cms.SignedData:
+    return _load(data)[1]
+
+
+def _load(data: bytes) -> tuple[bytes, cms.SignedData]:
     for candidate in _candidates(data):
         try:
             info = cms.ContentInfo.load(candidate)
@@ -92,7 +107,7 @@ def _load_cms(data: bytes) -> cms.SignedData:
             if len(signed["signer_infos"]) == 0:
                 continue
             signed["signer_infos"][0]["sid"].chosen  # noqa: B018 — перевірка структури
-            return signed
+            return candidate, signed
         except (ValueError, TypeError, KeyError, IndexError):
             continue
     raise SignatureParseError("Файл не схожий на підпис CAdES (.p7s)")
@@ -115,7 +130,7 @@ def _inspect_cades(signed: cms.SignedData, document: bytes, *, container: Any) -
         match = _digest_match(algo_name, attrs.get("message_digest"), document, notes)
     return SignatureReport(
         container=container,
-        signer=_signer(cert) if cert is not None else None,
+        signer=signer_info(cert) if cert is not None else None,
         signed_at=attrs.get("signing_time"),
         document_match=match,
         digest_algorithm=_UA_HASHES.get(algo_name, algo_name),
@@ -186,7 +201,7 @@ def _first(value: Any) -> str | None:
     return str(value).strip() if value else None
 
 
-def _signer(cert: x509.Certificate) -> SignerInfo:
+def signer_info(cert: x509.Certificate) -> SignerInfo:
     subject = cert.subject.native
     cn = _first(subject.get("common_name"))
     surname = _first(subject.get("surname"))
@@ -346,7 +361,7 @@ def _inspect_asice(data: bytes, document: bytes) -> SignatureReport:
             raise SignatureParseError("У контейнері немає сертифіката підписувача")
         try:
             cert = x509.Certificate.load(base64.b64decode(b"".join(cert_match.group(1).split())))
-            signer = _signer(cert)
+            signer = signer_info(cert)
         except (ValueError, binascii.Error) as exc:
             raise SignatureParseError("Не вдалося прочитати сертифікат") from exc
         time_match = _XADES_TIME.search(xml)

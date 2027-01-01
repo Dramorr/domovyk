@@ -30,6 +30,7 @@ domovyk-db (Postgres + PostGIS), domovyk-redis — лише у внутрішн�
 - `APP_ENV=staging` — без `/docs`, без dev-обходів; модератор не може перевіряти власний об'єкт чи договір;
 - `POSTGRES_PASSWORD` — лише літери й цифри (потрапляє в адресу бази);
 - `FERNET_KEY`, `HMAC_SECRET` — ті самі, з якими створено дані. **Без `FERNET_KEY` файли й реквізити не прочитати ніколи**: тримай його окремо від сервера;
+- `CONTRACTS_REQUIRE_MODERATOR=false` — справжні підписи приймає сам Домовик, модератору лишаються сумнівні ([ADR 0057](decisions/0057-signature-crypto-check.md)). `UAPKI_DIR` задає `Dockerfile`, у `.env` його не пиши;
 - `DATABASE_URL`, `REDIS_URL`, `STORAGE_DIR`, `API_HOST`, `TZ` compose задає сам.
 
 Змінив `.env` — `docker compose up -d`.
@@ -69,7 +70,7 @@ Cron раз на 2 хв запускає [deploy/autodeploy.sh](../deploy/autode
 
 ## Копії
 
-[deploy/backup.sh](../deploy/backup.sh) щодня: `db-<дата>.dump` (`pg_dump -Fc`, перевірений читанням) і `storage-<дата>.tar.gz`. Лишаються 7 найновіших. Без `storage/ownership` і без `.env` ([ADR 0029](decisions/0029-document-retention.md)).
+[deploy/backup.sh](../deploy/backup.sh) щодня: `db-<дата>.dump` (`pg_dump -Fc`, перевірений читанням) і `storage-<дата>.tar.gz`. Лишаються 7 найновіших. Без `storage/ownership`, `storage/trust-lists` і без `.env` ([ADR 0029](decisions/0029-document-retention.md)).
 
 Копії лежать на тому самому сервері: рятують від зіпсованої бази чи невдалої міграції, але не від втрати VPS.
 
