@@ -135,7 +135,7 @@ export function Chat({ source, onBack }: { source: ChatSource; onBack: () => voi
               </div>
             ),
           )}
-          <div ref={bottom} />
+          <div ref={bottom} className="chat-end" />
         </div>
       )}
       {error && <p className="error">{error}</p>}
