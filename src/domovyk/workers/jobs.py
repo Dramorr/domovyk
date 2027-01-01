@@ -107,6 +107,14 @@ async def remind_unsigned_contracts(services: Services) -> int:
     return queued
 
 
+async def recheck_signatures(services: Services) -> int:
+    """ADR 0057: підписи, які не вдалося перевірити одразу, — ще раз, без модератора."""
+    accepted = await services.contracts.recheck_pending()
+    if accepted:
+        log.info("Підписів прийнято після повторної перевірки: %s", accepted)
+    return accepted
+
+
 async def showings_tick(services: Services) -> dict[str, int]:
     """FR-APP-4, 5: нагадування за 2 год, «як пройшов огляд», підсумок за 48 год."""
     stats = await services.applications.showings_tick()
@@ -138,6 +146,7 @@ async def dev_background_loop(services: Services, notifier: Notifier, mini_app_u
                 since_purge = 0
             if since_remind >= REMIND_INTERVAL_SECONDS:
                 await remove_chat_copies(services)
+                await recheck_signatures(services)
                 await remind_unsigned_contracts(services)
                 await finish_leases(services)
                 await payments_daily(services)

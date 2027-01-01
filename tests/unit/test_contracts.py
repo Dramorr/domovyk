@@ -45,7 +45,16 @@ from domovyk.modules.contracts.service import ContractsConfig
 from domovyk.modules.leases.schemas import LeaseCreate, PayDetailsIn
 from domovyk.modules.moderation.schemas import BanIdentifiers
 from domovyk.modules.properties.schemas import AddressIn, PropertyCreate
-from tests.fakes import ADMIN_TG, PRIVACY_V, TERMS_V, TEST_HMAC, FakeDb, make_fake_services, named
+from tests.fakes import (
+    ADMIN_TG,
+    PRIVACY_V,
+    TERMS_V,
+    TEST_HMAC,
+    FakeCryptoVerifier,
+    FakeDb,
+    make_fake_services,
+    named,
+)
 from tests.fakes_contracts import FakeContractsRepository
 from tests.fakes_properties import FakePropertiesRepository
 from tests.signing_fixtures import FAKE_TAX_ID, asice, cades, with_unparseable_signed_attr
@@ -374,7 +383,7 @@ async def test_full_signing_with_moderator(env: tuple[Services, FakeDb]) -> None
     assert me.signature is not None and me.signature.state == "review"
     assert state.contract is not None and state.contract.status is ContractStatus.PARTIALLY_SIGNED
     sig = next(iter(db.contract.signatures.values()))
-    assert sig.check_status is SignatureCheck.AUTO_OK
+    assert sig.check_status is SignatureCheck.NOT_CHECKED
     assert sig.signer_tax_id_hash == identifier_hash(FAKE_TAX_ID, TEST_HMAC)
     assert FAKE_TAX_ID not in str(sig.check_details)  # РНОКПП лише як хеш
     await s.contracts.upload_signature(OWNER, contract_id, "x.asice", asice(pdf, OWNER_NAME))
@@ -397,14 +406,88 @@ async def test_full_signing_with_moderator(env: tuple[Services, FakeDb]) -> None
     assert any(n.payload.get("event") == "lease_active" for n in db.prop.notifications)
 
 
+NO_MODERATOR = ContractsConfig(hmac_secret=TEST_HMAC, require_moderator=False)
+
+
 async def test_auto_accept_without_moderator(clock: FixedClock) -> None:
-    s, db = await _env(
-        clock, contracts_config=ContractsConfig(hmac_secret=TEST_HMAC, require_moderator=False)
-    )
+    """ADR 0057: справжні підписи вмикають оренду самі, модератор їх не бачить."""
+    s, db = await _env(clock, contracts_config=NO_MODERATOR, verifier=FakeCryptoVerifier())
+    lease_id, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    assert await s.contracts.review_queue(ADMIN_TG) == []
+    assert not any(n.payload.get("event") == "signature_review" for n in db.prop.notifications)
+    await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, OWNER_NAME))
+    assert (await s.leases.get(OWNER, lease_id)).status is LeaseStatus.ACTIVE
+
+
+async def test_unverified_signature_still_needs_moderator(clock: FixedClock) -> None:
+    """Криптоперевірки не було (немає бібліотеки, .asice) — сам Домовик підпис не зараховує."""
+    s, db = await _env(clock, contracts_config=NO_MODERATOR)
     lease_id, contract_id, pdf = await _generated(s, db)
     await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
     await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, OWNER_NAME))
+    assert (await s.leases.get(OWNER, lease_id)).status is LeaseStatus.AWAITING_SIGNATURES
+    assert len(await s.contracts.review_queue(ADMIN_TG)) == 2
+
+
+async def test_recheck_accepts_stuck_signatures(clock: FixedClock) -> None:
+    """Підписи чекали модератора; криптоперевірка запрацювала — оренда вмикається сама."""
+    s, db = await _env(clock, contracts_config=NO_MODERATOR)
+    lease_id, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, OWNER_NAME))
+    assert await s.contracts.recheck_pending() == 0  # перевірити досі нічим
+    s.contracts._verifier = FakeCryptoVerifier("certificate_invalid")
+    assert await s.contracts.recheck_pending() == 0  # недійсні вирішує модератор
+    assert len(await s.contracts.review_queue(ADMIN_TG)) == 2
+    s.contracts._verifier = FakeCryptoVerifier()
+    assert await s.contracts.recheck_pending() == 2
+    assert await s.contracts.review_queue(ADMIN_TG) == []
     assert (await s.leases.get(OWNER, lease_id)).status is LeaseStatus.ACTIVE
+    assert await s.contracts.recheck_pending() == 0
+
+
+async def test_recheck_keeps_moderator_and_bans(clock: FixedClock) -> None:
+    s, db = await _env(clock, verifier=FakeCryptoVerifier())
+    _, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, "Сидоренко Олег"))
+    assert await s.contracts.recheck_pending() == 0  # модератор дивиться кожен підпис
+    s.contracts._config = NO_MODERATOR
+    async with NullTxManager().begin() as tx:
+        await s.moderation.ban(
+            tx,
+            BanIdentifiers(identity_hash=identifier_hash(FAKE_TAX_ID, TEST_HMAC)),
+            reason="ріелтор",
+            user_id=None,
+            actor_id=None,
+        )
+    assert await s.contracts.recheck_pending() == 0  # заблокований підписувач, інше ПІБ
+    assert len(await s.contracts.review_queue(ADMIN_TG)) == 2
+
+
+async def test_verified_signature_of_other_person_needs_moderator(clock: FixedClock) -> None:
+    s, db = await _env(clock, contracts_config=NO_MODERATOR, verifier=FakeCryptoVerifier())
+    _, contract_id, pdf = await _generated(s, db)
+    await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, "Сидоренко Олег"))
+    [case] = await s.contracts.review_queue(ADMIN_TG)
+    assert case.check_status is SignatureCheck.MISMATCH
+
+
+@pytest.mark.parametrize("moderator", [True, False])
+async def test_invalid_signature_rejected_at_once(clock: FixedClock, moderator: bool) -> None:
+    """Недійсний підпис не доходить до модератора й не зберігається."""
+    s, db = await _env(
+        clock,
+        contracts_config=replace(NO_MODERATOR, require_moderator=moderator),
+        verifier=FakeCryptoVerifier("signature_untrusted"),
+    )
+    _, contract_id, pdf = await _generated(s, db)
+    with pytest.raises(InvalidInput) as exc:
+        await s.contracts.upload_signature(TENANT, contract_id, "t.p7s", cades(pdf, TENANT_NAME))
+    assert exc.value.details["reason"] == "signature_untrusted"
+    assert not db.contract.signatures
+    assert not [k for k in db.storage.files if "/sig-" in k]
 
 
 async def test_signature_errors(env: tuple[Services, FakeDb]) -> None:
@@ -655,7 +738,7 @@ async def test_attached_cades_is_default_of_diia(env: tuple[Services, FakeDb]) -
         TENANT, contract_id, "dogovir.pdf.p7s", cades(pdf, TENANT_NAME, detached=False)
     )
     sig = next(iter(db.contract.signatures.values()))
-    assert sig.check_status is SignatureCheck.AUTO_OK
+    assert sig.check_status is SignatureCheck.NOT_CHECKED
     assert sig.check_details["document_match"] == "match"
     with pytest.raises(InvalidInput):  # вкладено інший документ
         await s.contracts.upload_signature(
@@ -670,7 +753,7 @@ async def test_cades_x_long_attributes_do_not_break_parsing(env: tuple[Services,
     data = with_unparseable_signed_attr(cades(pdf, TENANT_NAME, detached=False))
     await s.contracts.upload_signature(TENANT, contract_id, "dogovir.pdf.p7s", data)
     sig = next(iter(db.contract.signatures.values()))
-    assert sig.check_status is SignatureCheck.AUTO_OK and sig.signer_name == TENANT_NAME
+    assert sig.check_status is SignatureCheck.NOT_CHECKED and sig.signer_name == TENANT_NAME
 
 
 async def test_purged_lease_removes_contract_files(env: tuple[Services, FakeDb]) -> None:
@@ -777,7 +860,7 @@ async def test_signed_by_one_of_co_owners(env: tuple[Services, FakeDb]) -> None:
     _, contract_id, pdf = await _generated(s, db, owner_doc=owners)
     await s.contracts.upload_signature(OWNER, contract_id, "o.p7s", cades(pdf, OWNER_NAME))
     sig = next(iter(db.contract.signatures.values()))
-    assert sig.check_status is SignatureCheck.AUTO_OK
+    assert sig.check_status is SignatureCheck.NOT_CHECKED
     case = (await s.contracts.review_queue(ADMIN_TG))[0]
     assert (case.contract_name_match, case.owner_doc_match) == (True, True)
 

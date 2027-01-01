@@ -113,8 +113,14 @@ def make_contracts_router(mini_app_url: str) -> Router:
             return
         await state.clear()
         signer = next((p for p in result.parties if p.is_me), None)
-        signer_name = signer.signature.signer_name if signer and signer.signature else ""
-        text = uk.SIG_BOT_ACCEPTED if result.lease_status == "active" else uk.SIG_BOT_RECEIVED
+        signature = signer.signature if signer else None
+        signer_name = signature.signer_name if signature else ""
+        if result.lease_status == "active":
+            text = uk.SIG_BOT_ACCEPTED
+        elif signature is not None and signature.state == "accepted":
+            text = uk.SIG_BOT_ACCEPTED_WAIT
+        else:
+            text = uk.SIG_BOT_RECEIVED
         await message.answer(
             text.format(name=signer_name or "—"),
             reply_markup=open_app_keyboard(mini_app_url, f"lease_{result.lease_id}"),

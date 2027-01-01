@@ -48,3 +48,6 @@ Thumbs.db
 .vscode/
 *.log
 .claude/settings.local.json
+
+# --- Бібліотека UAPKI (scripts/get_uapki.py) ---
+/vendor/

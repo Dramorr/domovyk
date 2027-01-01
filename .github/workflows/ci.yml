@@ -18,7 +18,11 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen
       - name: Pango і шрифти для WeasyPrint (PDF договорів)
-        run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
+        run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core libcurl4
+      - name: UAPKI (криптоперевірка підписів, ADR 0057)
+        run: |
+          uv run python scripts/get_uapki.py "$RUNNER_TEMP/uapki"
+          echo "UAPKI_DIR=$RUNNER_TEMP/uapki" >> "$GITHUB_ENV"
       - name: ruff
         run: uv run ruff check . && uv run ruff format --check .
       - name: mypy

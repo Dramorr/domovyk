@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,6 +14,7 @@ from domovyk.adapters.geocoder.manual import ManualGeocoder
 from domovyk.adapters.images.pillow import PillowImageProcessor
 from domovyk.adapters.ownership.drrp import DrrpExtractReader
 from domovyk.adapters.receipts.pdf import PdfReceiptReader
+from domovyk.adapters.signing.base import Rejection, SignatureReport, SignatureVerifier
 from domovyk.adapters.signing.diia_portal import DiiaPortalVerifier
 from domovyk.adapters.streets.bundled import BundledStreets
 from domovyk.container import (
@@ -376,6 +377,17 @@ def make_services(
     return users, db
 
 
+class FakeCryptoVerifier:
+    """Розбір справжній, а криптоперевірку вважаємо пройденою або проваленою (ADR 0057)."""
+
+    def __init__(self, rejected: Rejection | None = None) -> None:
+        self.rejected = rejected
+
+    async def inspect(self, signature: bytes, document: bytes) -> SignatureReport:
+        report = await DiiaPortalVerifier().inspect(signature, document)
+        return replace(report, crypto_verified=self.rejected is None, rejected=self.rejected)
+
+
 def make_fake_services(
     db: FakeDb | None = None,
     clock: Clock | None = None,
@@ -384,6 +396,7 @@ def make_fake_services(
     payments_config: PaymentsConfig | None = None,
     geocoder: Geocoder | None = None,
     contracts_config: ContractsConfig | None = None,
+    verifier: SignatureVerifier | None = None,
     **config: Any,
 ) -> tuple[Services, FakeDb]:
     """Повний набір сервісів на фейках (як у Container): для тестів сервісів, API й бота."""
@@ -435,7 +448,7 @@ def make_fake_services(
         moderation,
         db.storage,
         db.pdf,
-        DiiaPortalVerifier(),
+        verifier or DiiaPortalVerifier(),
         clock,
         contracts_config or ContractsConfig(hmac_secret=TEST_HMAC),
         notifier=db.notifier,

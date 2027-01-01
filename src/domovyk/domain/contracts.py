@@ -43,7 +43,7 @@ class ContractStatus(StrEnum):
 
 class SignatureCheck(StrEnum):
     NOT_CHECKED = "not_checked"  # розібрали, але автоматично підтвердити не можемо → модератор
-    AUTO_OK = "auto_ok"  # структура, документ і ПІБ збіглися
+    AUTO_OK = "auto_ok"  # підпис перевірено криптографічно, документ і ПІБ збіглися (ADR 0057)
     MISMATCH = "mismatch"  # ПІБ не збігся з довідкою / договором → модератор
     MANUAL_OK = "manual_ok"  # модератор перевірив підпис (наприклад, на czo.gov.ua)
     INVALID = "invalid"  # модератор відхилив — сторона завантажує підпис знову
@@ -75,7 +75,7 @@ LIVE_STATUSES = frozenset(
 
 
 def accepted_checks(require_moderator: bool) -> frozenset[SignatureCheck]:
-    """Які перевірки зараховують підпис. Поки немає криптоперевірки — лише модератор."""
+    """Які перевірки зараховують підпис: модератор або ще й криптоперевірка (ADR 0057)."""
     if require_moderator:
         return frozenset({SignatureCheck.MANUAL_OK})
     return frozenset({SignatureCheck.AUTO_OK, SignatureCheck.MANUAL_OK})

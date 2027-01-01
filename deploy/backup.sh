@@ -25,7 +25,7 @@ docker compose exec -T domovyk-db pg_dump -U domovyk -Fc domovyk > "$DB" 2>> "$L
 docker compose exec -T domovyk-db pg_restore -f /dev/null < "$DB" 2>> "$LOG" \
     || fail "копія бази не читається"
 
-tar --exclude=storage/ownership -czf "$FILES" storage 2>> "$LOG"
+tar --exclude=storage/ownership --exclude=storage/trust-lists -czf "$FILES" storage 2>> "$LOG"
 [ $? -le 1 ] || fail "копія файлів не вдалась"  # 1 — файл змінився під час читання, не біда
 
 # Лишаємо KEEP найновіших

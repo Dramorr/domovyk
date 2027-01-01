@@ -57,6 +57,11 @@ async def remind_unsigned_contracts(ctx: dict[str, Any]) -> int:
     return await jobs.remind_unsigned_contracts(container.services)
 
 
+async def recheck_signatures(ctx: dict[str, Any]) -> int:
+    container: Container = ctx["container"]
+    return await jobs.recheck_signatures(container.services)
+
+
 async def finish_leases(ctx: dict[str, Any]) -> int:
     container: Container = ctx["container"]
     return await jobs.finish_leases(container.services)
@@ -118,6 +123,7 @@ class WorkerSettings:
         send_notifications,
         purge_ownership_documents,
         remove_chat_copies,
+        recheck_signatures,
         remind_unsigned_contracts,
         finish_leases,
         payments_daily,
@@ -136,6 +142,8 @@ class WorkerSettings:
         cron(purge_ownership_documents, hour={3}, minute={30}),
         cron(purge_auth, hour={3}, minute={40}),
         cron(remove_chat_copies, minute={18, 48}),
+        # На старті теж: щойно вимкнули модератора, завислі підписи перевіряються самі (ADR 0057)
+        cron(recheck_signatures, minute={3, 33}, run_at_startup=True),
         cron(remind_unsigned_contracts, minute={5, 35}),
         cron(finish_leases, hour={0, 6, 12, 18}, minute={10}),
         # О 9:00 за Києвом (UTC+2/+3) — нагадування приходять зранку, не вночі.
