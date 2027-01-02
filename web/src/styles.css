@@ -6313,6 +6313,7 @@ div.sec-row:active {
   box-shadow: none;
 }
 
+/* Одна висота з фото й без: перше фото не зсуває сторінку. */
 .hero .photo-slide,
 .hero-empty {
   display: block;
@@ -6321,7 +6322,6 @@ div.sec-row:active {
 }
 
 .hero-empty {
-  height: 200px;
   background: linear-gradient(160deg, var(--brand-100), var(--brand-50));
 }
 
