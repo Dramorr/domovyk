@@ -77,6 +77,15 @@ function term(l: Lease): string {
   return l.my_role === "co_tenant" ? t("lv_co_tenant", { lead }) : lead;
 }
 
+/** Те саме для власника, коротко: «Строк», а під «Орендою» на сторінці квартири — поруч з ім'ям орендаря. */
+export const till = (l: Lease): string => (l.status === "ending" ? t("lv_till_ending", { date: fullDate(l.termination?.date ?? l.end_date) }) : term(l));
+
+type Life = LeaseOverview["life"] | undefined;
+
+/** У «Платежах» є справа для мене: підтвердити оплату, розібратись із боргом чи подати показник. */
+export const payTask = (life: Life, landlord: boolean): boolean =>
+  !!life && (!!life.meters_due || (landlord && (!!life.to_confirm || life.next_charge?.status === "overdue")));
+
 const DUE = { rent: "lp_due_rent", deposit: "lp_due_deposit", utilities: "lp_due_utilities", other: "lp_due_rent" } as const;
 
 /** Рядок аркуша, що веде на інший аркуш. */
@@ -97,13 +106,16 @@ export function LeasePaper({
   onChat,
   onPay,
   onSection,
+  onMeters,
   onPerson,
 }: {
   l: Lease;
-  life: LeaseOverview["life"] | undefined;
+  life: Life;
   onChat: () => void;
   onPay?: (charge: Charge) => void;
   onSection: (section: "payments" | "contract") => void;
+  /** Лічильники заповнює власник, тож у нього це окремий рядок (ADR 0061). */
+  onMeters: () => void;
   onPerson?: () => void;
 }) {
   const live = isLive(l);
@@ -121,7 +133,7 @@ export function LeasePaper({
     markSeen(`${l.id}:${section}`, version[section]);
     onSection(section);
   };
-  const task = live && (!!life?.meters_due || (landlord && (!!life?.to_confirm || charge?.status === "overdue")));
+  const task = live && payTask(life, landlord);
 
   const sum = !live ? null : waits ? (
     <Big small={t("lp_to_confirm")}>{money(waits)}</Big>
@@ -142,15 +154,15 @@ export function LeasePaper({
   return (
     <OnlineContext.Provider value={online ? (landlord ? "tenant" : "landlord") : null}>
       <Desk>
-        <PaperHead {...head} sub={term(l)} kind={t("lp_kind")} onPic={landlord && onPerson ? { name: t("person_title"), go: onPerson } : undefined} />
+        <PaperHead {...head} sub={landlord ? head.sub : term(l)} kind={t("lp_kind")} onPic={landlord && onPerson ? { name: t("person_title"), go: onPerson } : undefined} />
         {sum}
-        {!landlord && (
-          <div className="deal-rows">
-            <LeasePeople l={l} only={l.my_role === "co_tenant" ? undefined : "landlord"} />
-          </div>
-        )}
+        <div className="deal-rows">
+          {/* У власника в шапці орендар і адреса, тож строк — рядком. */}
+          {landlord ? <Row label={isLive(l) ? t("lv_term") : undefined}>{till(l)}</Row> : <LeasePeople l={l} only={l.my_role === "co_tenant" ? undefined : "landlord"} />}
+        </div>
         <nav className="paper-folds">
           {l.status !== "cancelled" && <PaperLink icon="wallet" label={t("pay_section")} mark={task || (!landlord && fresh("payments"))} onClick={() => open("payments")} />}
+          {landlord && l.status !== "cancelled" && <PaperLink icon="meter" label={t("mt_title")} mark={live && life?.meters === 0} onClick={onMeters} />}
           <PaperLink icon="doc" label={t("ls_tab_contract")} mark={fresh("contract")} onClick={() => open("contract")} />
         </nav>
         <Sides sides={[]} cells={cells} acts={acts} />

@@ -314,7 +314,8 @@ export function PaymentsPaper({ l, webApp, onMeters }: { l: Lease; webApp: WebAp
         ]
       : []),
     ...(landlord && live ? [{ icon: "plus" as const, label: t("pay_util_save"), name: t("pay_add_utilities"), onClick: () => setSheet("charge") }] : []),
-    ...(landlord || meters?.meters.length ? [{ icon: "meter" as const, label: t("mt_title"), onClick: onMeters }] : []),
+    // У власника «Лічильники» — рядком на аркуші оренди.
+    ...(!landlord && meters?.meters.length ? [{ icon: "meter" as const, label: t("mt_title"), onClick: onMeters }] : []),
   ];
   const acts: Action[] = target
     ? [

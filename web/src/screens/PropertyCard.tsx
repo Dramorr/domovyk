@@ -7,6 +7,7 @@ import {
   api,
   type Invite,
   type Lease,
+  type LeaseOverview,
   type LeaseSummary,
   type Listing,
   type ListingState,
@@ -14,7 +15,6 @@ import {
   type Property,
   type PropertyOverview,
   type RentOffer,
-  type TenantCard,
 } from "../api/client";
 import { whoLeft } from "../dealCache";
 import { t, tn } from "../i18n";
@@ -33,16 +33,17 @@ import {
 import { useLive } from "../live";
 import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
-import { areaText, Avatar, EmptyState, errorCode, errorText, formatAddress, formatDate, formatPhone, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { areaText, EmptyState, errorCode, errorText, formatAddress, formatDate, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { IncomingApplications } from "./Applications";
 import { LeaseBody, type LeaseNav, onPath } from "./LeaseCard";
-import { LeasePaper } from "./LeasePaper";
+import { payTask, till } from "./LeasePaper";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
 import { PhotoSheet, PhotoSlider } from "./Photos";
 import { OwnershipSheet } from "./Properties";
 import { listingError } from "./RentTerms";
 import { ShowingsRow } from "./Showings";
 import { TenantLeft } from "./TenantLeft";
+import { TenantSheet } from "./TenantSheet";
 
 type Nav = {
   onProfile: () => void;
@@ -124,7 +125,10 @@ export function PropertyCard({
   const [offer, setOffer] = useState<RentOffer | null | undefined>(known?.offer);
   useEffect(() => {
     if (prop && ov) remember(`property:${id}`, { prop, ov, lease, photos, market, offer } satisfies Known);
-    if (lease) remember(`lease:${lease.id}`, lease);
+    if (!lease) return;
+    // Аркуш оренди відкриється одразу з цим.
+    remember(`lease:${lease.id}`, lease);
+    if (ov) remember(`lease-overview:${lease.id}`, { lease_id: lease.id, stage: ov.stage, now: ov.now, life: ov.life } satisfies LeaseOverview);
   }, [id, prop, ov, lease, photos, market, offer]);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -286,7 +290,21 @@ export function PropertyCard({
 
   const rows = (
     <Rows>
-      {/* Договір підписано, заїзд попереду. Почалась оренда — розділи вже на її аркуші. */}
+      {/* Оренда почалась — вона окремою сторінкою, звідси лише вхід (ADR 0061). */}
+      {live && !path && lease && (
+        <SectionRow
+          icon="key"
+          label={t("lp_kind")}
+          line={
+            life?.to_confirm || life?.next_charge?.status === "overdue"
+              ? paymentsLine(life, "landlord")
+              : { text: [tenant?.display_name, till(lease)].filter(Boolean).join(", ") }
+          }
+          mark={lease.unread || payTask(life, true) || life?.meters === 0}
+          onClick={() => leaseNav.onLease(lease.id)}
+        />
+      )}
+      {/* Договір підписано, заїзд попереду: розділи — рядками під шляхом. */}
       {live && path && (
         <>
           {/* Кружок висить, доки не підтвердиш оплату. */}
@@ -297,6 +315,7 @@ export function PropertyCard({
             mark={!!life?.to_confirm || ov.now.code === "rent_overdue"}
             onClick={() => leaseNav.onSection(leaseId, "payments")}
           />
+          <SectionRow icon="meter" label={t("mt_title")} mark={life?.meters === 0} onClick={() => leaseNav.onMeters(leaseId)} />
           <SectionRow
             icon="doc"
             label={t("ls_tab_contract")}
@@ -385,8 +404,8 @@ export function PropertyCard({
           </>
         )}
       </h1>
-      {/* Здано — строк, орендар і гроші на аркуші. */}
-      {!live && <p className="page-lead">{facts.join(", ")}</p>}
+      {/* Здано — строк, орендар і гроші на аркуші оренди. */}
+      {!(live && path) && <p className="page-lead">{facts.join(", ")}</p>}
       {!live && !(path && tenant) && <p className="page-price">{ov.price_amount ? rentText(ov.price_amount) : t("home_no_terms")}</p>}
       {free && market && !listing?.on_hold && (
         <ListingStatus
@@ -417,18 +436,7 @@ export function PropertyCard({
           {rows}
         </LeaseBody>
       ) : (
-        <>
-          {live && lease && (
-            <LeasePaper
-              l={lease}
-              life={life}
-              onChat={() => leaseNav.onChat(lease.id)}
-              onSection={(section) => leaseNav.onSection(lease.id, section)}
-              onPerson={() => setPerson(true)}
-            />
-          )}
-          {rows}
-        </>
+        rows
       )}
 
       {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}
@@ -462,46 +470,6 @@ export function PropertyCard({
         </Sheet>
       )}
     </Screen>
-  );
-}
-
-/** Хто орендує: коротко, без окремої сторінки. Номер сервер віддає лише в чинній оренді. */
-function TenantSheet({ leaseId, onClose }: { leaseId: string; onClose: () => void }) {
-  const [who, setWho] = useState<TenantCard | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    api.leaseTenant(leaseId).then(setWho).catch((e: unknown) => setError(errorText(e)));
-  }, [leaseId]);
-  return (
-    <Sheet label={t("person_title")} onClose={onClose}>
-      {(close) => (
-        <>
-          <SheetHead title={t("person_title")} onClose={close} />
-          {who ? (
-            <>
-              <div className="tenant-who">
-                <Avatar userId={who.user_id} version={who.avatar_version} name={who.display_name} size={64} />
-                <div>
-                  <p className="person-name">{who.display_name}</p>
-                  {who.age != null && <p>{tn("person_age", who.age)}</p>}
-                  <p>{t("person_since", { date: formatDate(who.member_since) })}</p>
-                </div>
-              </div>
-              {who.phone && (
-                <a className="button" href={`tel:${who.phone}`}>
-                  <Icon name="phone" size={20} />
-                  {t("person_call", { phone: formatPhone(who.phone) })}
-                </a>
-              )}
-            </>
-          ) : error ? (
-            <p className="error">{error}</p>
-          ) : (
-            <div className="skeleton" />
-          )}
-        </>
-      )}
-    </Sheet>
   );
 }
 
