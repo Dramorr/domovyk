@@ -1,32 +1,25 @@
-// Оплати в картці оренди (M5, BOT_FLOWS §10). Домовик гроші не проводить:
+// Шторки оплати (M5, BOT_FLOWS §10), самі платежі — PaymentsPaper. Домовик гроші не проводить:
 // показуємо, скільки й куди платити, а людина платить у своєму банку й позначає оплату.
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api, ApiFailure, type Charge, type PayInfo, type PaymentsOverview, type PaymentItem } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
-import { useLiveData } from "../live";
 import { confirm, openLink, type WebApp } from "../telegram";
-import { chargeTitle, Strip, type Tone } from "../sections";
-import { EmptyState, Field, errorText, formatDate, formatDateTime, Sheet } from "../ui";
+import { money } from "../sections";
+import { Field, errorText, Sheet } from "../ui";
 import { PdfViewer } from "./PdfViewer";
 import { MoneyInput } from "../money";
-import { Details } from "../unfold";
 
 const k = (key: string) => t(key as TextKey);
 
-function money(v: string | number): string {
-  const n = Number(v);
-  return `${n.toLocaleString("uk-UA", { maximumFractionDigits: 2 })}\u00a0₴`;
-}
-
-function monthLabel(iso: string): string {
+export function monthLabel(iso: string): string {
   const label = new Date(iso).toLocaleDateString("uk-UA", { month: "long", year: "numeric", timeZone: "UTC" });
   return label.replace(/\s*р\.$/, "");
 }
 
-function periodLabel(c: Pick<Charge, "kind" | "period_month">): string {
+export function periodLabel(c: Pick<Charge, "kind" | "period_month">): string {
   if (c.kind === "deposit") return t("pay_deposit");
   if (c.kind === "utilities") return t("pay_utilities", { period: monthLabel(c.period_month) });
   return monthLabel(c.period_month);
@@ -37,7 +30,7 @@ function isoDay(d: Date): string {
 }
 
 /** FR-UTL-5: власник нараховує комуналку, яку орендар платить йому. */
-function UtilitySheet({
+export function UtilitySheet({
   leaseId,
   onClose,
   onDone,
@@ -116,17 +109,7 @@ function UtilitySheet({
   );
 }
 
-const TONE: Record<Charge["status"], Tone> = {
-  upcoming: "quiet",
-  due: "action",
-  overdue: "bad",
-  reported: "quiet",
-  paid: "good",
-  disputed: "bad",
-  waived: "quiet",
-};
-
-function payError(e: unknown): string {
+export function payError(e: unknown): string {
   if (e instanceof ApiFailure && e.reason) return k(`pay_err_${e.reason}`);
   return errorText(e);
 }
@@ -280,7 +263,7 @@ export function PaySheet({
 }
 
 /** Квитанція: PDF сторінками або фото, і «надіслати в чат». */
-function ReceiptSheet({ payment, onClose }: { payment: PaymentItem; onClose: () => void }) {
+export function ReceiptSheet({ payment, onClose }: { payment: PaymentItem; onClose: () => void }) {
   const [file, setFile] = useState<{ data: ArrayBuffer; mime: string } | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -330,242 +313,5 @@ function ReceiptSheet({ payment, onClose }: { payment: PaymentItem; onClose: () 
         </>
       )}
     </Sheet>
-  );
-}
-
-function PaymentLine({
-  p,
-  period,
-  landlord,
-  busy,
-  onDecide,
-  onReceipt,
-}: {
-  p: PaymentItem;
-  /** За що платіж — у черзі на підтвердження; в історії це вже каже рядок. */
-  period?: string;
-  landlord: boolean;
-  busy: boolean;
-  onDecide: (accept: boolean) => void;
-  onReceipt: () => void;
-}) {
-  return (
-    <div className="pay-line">
-      <p className="pay-line-sum">{money(p.amount)}</p>
-      <p className="hint small">
-        {[period, k(`pay_method_${p.method}`), p.payer_name, landlord ? null : k(`pay_p_${p.status}`)].filter(Boolean).join(" · ")}
-      </p>
-      {p.note && <p className="hint small">«{p.note}»</p>}
-      {p.status === "auto_accepted" && (
-        <p className="hint small">
-          {t("pay_auto_note", {
-            bank: p.receipt_bank ?? "",
-            date: p.dispute_deadline ? formatDateTime(p.dispute_deadline) : "",
-          })}
-        </p>
-      )}
-      {p.mismatches.length > 0 && p.status !== "confirmed" && (
-        <p className="hint small">
-          {p.mismatches.includes("unparsed")
-            ? t("pay_mm_unparsed")
-            : t("pay_mm_list", { list: p.mismatches.map((m) => k(`pay_mm_${m}`)).join(", ") })}
-        </p>
-      )}
-      {p.dispute_reason && <p className="error small">{p.dispute_reason}</p>}
-      <div className="pay-line-actions">
-        {p.has_receipt && (
-          <button className="link" onClick={onReceipt}>
-            {t("pay_show_receipt")}
-          </button>
-        )}
-        {landlord && (p.status === "pending_landlord" || p.status === "auto_accepted") && (
-          <>
-            <button className="button" disabled={busy} onClick={() => onDecide(true)}>
-              <Icon name="check" size={18} />
-              {t("pay_received")}
-            </button>
-            <button className="button ghost" disabled={busy} onClick={() => onDecide(false)}>
-              {t("pay_not_received")}
-            </button>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function PaymentsBlock({
-  leaseId,
-  address,
-  webApp,
-  live = true,
-}: {
-  leaseId: string;
-  address: string;
-  webApp: WebApp;
-  live?: boolean;
-}) {
-  const { data: o, error: failed, set: setO } = useLiveData<PaymentsOverview>(useCallback(() => api.payments(leaseId), [leaseId]), null, `payments:${leaseId}`);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [paying, setPaying] = useState<Charge | null>(null);
-  const [receipt, setReceipt] = useState<PaymentItem | null>(null);
-  const [all, setAll] = useState(false);
-  const [rejecting, setRejecting] = useState<string | null>(null);
-  const [reason, setReason] = useState("");
-  const [utility, setUtility] = useState(false);
-
-  async function run(action: () => Promise<PaymentsOverview>) {
-    setBusy(true);
-    setError(null);
-    try {
-      setO(await action());
-    } catch (e) {
-      setError(payError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!o) return failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 120 }} />;
-
-  const landlord = o.my_role === "landlord";
-  const next = o.next_charge;
-  const waiting = (status: PaymentItem["status"]) =>
-    o.charges.flatMap((c) => c.payments.filter((p) => p.status === status).map((p) => ({ c, p })));
-  const pending = waiting("pending_landlord");
-  const auto = waiting("auto_accepted");
-  const history = all ? o.charges : o.charges.slice(0, 4);
-
-  return (
-    <>
-      {/* На підтвердженні власник бачить саму оплату нижче — смуга її не повторює. */}
-      {next && !(landlord && next.status === "reported") && (
-        <>
-          <Strip
-            title={next.status === "reported" ? t("pay_reported") : chargeTitle(next)}
-            sub={money(next.status === "reported" ? next.amount : next.remaining)}
-            bad={next.status === "overdue"}
-            button={!landlord && next.status !== "reported" ? { label: t("pay_pay"), onClick: () => setPaying(next) } : undefined}
-          />
-          {landlord && Number(next.remaining) > 0 && (
-            <button
-              className="button secondary"
-              disabled={busy}
-              onClick={async () => {
-                if (!(await confirm(webApp, t("pay_mark_received_confirm", { amount: money(next.remaining), period: periodLabel(next) })))) return;
-                await run(() => api.markReceived(next.id, String(Number(next.remaining))));
-              }}
-            >
-              {t("pay_mark_received")}
-            </button>
-          )}
-        </>
-      )}
-      {!next && (o.charges.length ? <p className="hint">{t("pay_all_clear")}</p> : <EmptyState pose="tea">{t("pay_nothing_yet")}</EmptyState>)}
-
-      {landlord &&
-        ([
-          ["pay_pending_title", pending],
-          ["pay_auto_title", auto],
-        ] as const).map(([title, list]) =>
-          list.length === 0 ? null : (
-        <section className="card" key={title}>
-          <h2>{t(title)}</h2>
-          {list.map(({ c, p }) => (
-            <div key={p.id}>
-              <PaymentLine
-                p={p}
-                period={periodLabel(c)}
-                landlord
-                busy={busy}
-                onReceipt={() => setReceipt(p)}
-                onDecide={(accept) => {
-                  if (accept) void run(() => api.decidePayment(p.id, true));
-                  else setRejecting(p.id);
-                }}
-              />
-              {rejecting === p.id && (
-                <div className="field">
-                  <textarea className="input" rows={2} maxLength={500} placeholder={t("pay_reject_placeholder")} value={reason} onChange={(e) => setReason(e.target.value)} />
-                  <button
-                    className="button"
-                    disabled={busy || reason.trim().length < 3}
-                    onClick={async () => {
-                      await run(() => api.decidePayment(p.id, false, reason));
-                      setRejecting(null);
-                      setReason("");
-                    }}
-                  >
-                    {t("pay_reject_send")}
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-        </section>
-          ),
-        )}
-
-      {o.charges.length > 0 && (
-        <section className="card">
-          <h2>{t("pay_history")}</h2>
-          {history.map((c) => (
-            <Details
-              key={c.id}
-              className="pay-row"
-              summary={
-                <>
-                  <span className="sec-body">
-                    <span className="sec-label">{periodLabel(c)}</span>
-                    <span className={`sec-line tone-${TONE[c.status]}`}>{k(`pay_c_${c.status}`)}</span>
-                  </span>
-                  <span className="pay-row-amount">{money(c.amount)}</span>
-                  <span className="sec-chevron">
-                    <Icon name="chevron" size={18} />
-                  </span>
-                </>
-              }
-            >
-              <p className="hint small">{t("pay_due_on", { date: formatDate(c.due_date) })}</p>
-              {c.note && <p className="hint small">{c.note}</p>}
-              {c.payments.length === 0 && <p className="hint small">{t("pay_no_payments")}</p>}
-              {c.can_cancel && (
-                <button
-                  className="link danger"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (!(await confirm(webApp, t("pay_util_cancel_confirm")))) return;
-                    await run(() => api.cancelCharge(c.id));
-                  }}
-                >
-                  {t("pay_util_cancel")}
-                </button>
-              )}
-              {c.payments.map((p) => (
-                <PaymentLine key={p.id} p={p} landlord={false} busy={busy} onDecide={() => undefined} onReceipt={() => setReceipt(p)} />
-              ))}
-            </Details>
-          ))}
-          {o.charges.length > 4 && (
-            <button className="link" onClick={() => setAll((v) => !v)}>
-              {all ? t("pay_less") : t("pay_more", { n: String(o.charges.length - 4) })}
-            </button>
-          )}
-        </section>
-      )}
-
-      {landlord && live && (
-        <button className="button secondary" onClick={() => setUtility(true)}>
-          <Icon name="plus" size={20} />
-          {t("pay_add_utilities")}
-        </button>
-      )}
-
-      {error && <p className="error">{error}</p>}
-      {utility && <UtilitySheet leaseId={leaseId} onClose={() => setUtility(false)} onDone={setO} />}
-      {paying && <PaySheet charge={paying} address={address} webApp={webApp} onClose={() => setPaying(null)} onDone={setO} />}
-      {receipt && <ReceiptSheet payment={receipt} onClose={() => setReceipt(null)} />}
-    </>
   );
 }

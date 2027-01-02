@@ -189,10 +189,6 @@ export function paymentsLine(life: Life | null | undefined, who: Payer): Line | 
   return null;
 }
 
-export function metersLine(life: Life | null | undefined): Line | null {
-  return life?.meters && life.meters_due ? { text: t("row_mt_due"), tone: "strong" } : null;
-}
-
 const OWNERSHIP: Record<Property["ownership_status"], Line | null> = {
   verified: null,
   pending: { text: t("own_pending_title") },

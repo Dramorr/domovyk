@@ -1,4 +1,4 @@
-// Чинна оренда й договір на аркушах (ADR 0058): на першому — найближча оплата, чат і дзвінок,
+// Чинна оренда й договір на аркушах (ADR 0058, 0060): на першому — найближча оплата, посилання, чат і дзвінок,
 // на другому — розділи договору, підписи й сам документ. Розірвання — під аркушем, у шторці.
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { Icon, type IconName } from "../icons";
 import { useLiveData, useOnline } from "../live";
 import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
-import { dayMonth, money, StateLine } from "../sections";
+import { dayMonth, isFresh, markSeen, money, StateLine } from "../sections";
 import { Avatar, Divider, errorText, formatDate, Sheet, toast } from "../ui";
 import { Unfold } from "../unfold";
 import { downloadContract } from "./Contract";
@@ -24,7 +24,7 @@ const k = (key: string) => t(key as TextKey);
 const fullDate = (iso: string) => `${dayMonth(iso)} ${iso.slice(0, 4)}`;
 
 /** Один аркуш на столі — без стосу під ним. */
-function Desk({ children }: { children: ReactNode }) {
+export function Desk({ children }: { children: ReactNode }) {
   useDeskTint();
   return (
     <section className="path-desk">
@@ -79,20 +79,31 @@ function term(l: Lease): string {
 
 const DUE = { rent: "lp_due_rent", deposit: "lp_due_deposit", utilities: "lp_due_utilities", other: "lp_due_rent" } as const;
 
+/** Рядок аркуша, що веде на інший аркуш. */
+function PaperLink({ icon, label, mark, onClick }: { icon: IconName; label: string; mark: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="paper-link" onClick={onClick}>
+      <Icon name={icon} size={20} />
+      <span>{label}</span>
+      {mark && <i className="sec-dot" role="img" aria-label={t("sec_new")} />}
+      <Icon name="chevron" size={18} />
+    </button>
+  );
+}
+
 export function LeasePaper({
   l,
   life,
   onChat,
   onPay,
-  onPayments,
+  onSection,
   onPerson,
 }: {
   l: Lease;
   life: LeaseOverview["life"] | undefined;
   onChat: () => void;
   onPay?: (charge: Charge) => void;
-  /** Власник вирішує щодо оплати в «Платежах»: там і квитанція. */
-  onPayments: () => void;
+  onSection: (section: "payments" | "contract") => void;
   onPerson?: () => void;
 }) {
   const live = isLive(l);
@@ -102,6 +113,15 @@ export function LeasePaper({
   const head = leaseHead(l);
   const waits = landlord && life?.to_confirm && life.to_confirm_amount;
   const charge = life?.next_charge;
+
+  // Кружок: є справа для мене або розділ змінився, відколи його відкривали.
+  const version = { payments: life?.last_payment_at ?? "", contract: life?.contract_signed_at ?? "1" };
+  const fresh = (section: keyof typeof version) => live && !!life && !!version[section] && isFresh(`${l.id}:${section}`, version[section]);
+  const open = (section: keyof typeof version) => {
+    markSeen(`${l.id}:${section}`, version[section]);
+    onSection(section);
+  };
+  const task = live && (!!life?.meters_due || (landlord && (!!life?.to_confirm || charge?.status === "overdue")));
 
   const sum = !live ? null : waits ? (
     <Big small={t("lp_to_confirm")}>{money(waits)}</Big>
@@ -113,7 +133,7 @@ export function LeasePaper({
     <Big small={life?.next_rent_on ? t("lp_due_rent", { date: dayMonth(life.next_rent_on) }) : t("dp_per_month")}>{money(l.rent_amount)}</Big>
   );
   const acts: Action[] = waits
-    ? [{ label: t("lp_see_payment"), icon: "wallet", onClick: onPayments }]
+    ? [{ label: t("lp_see_payment"), icon: "wallet", onClick: () => open("payments") }]
     : live && !landlord && charge && onPay
       ? [{ label: t("pay_pay"), icon: "wallet", onClick: () => onPay(charge) }]
       : [];
@@ -129,6 +149,10 @@ export function LeasePaper({
             <LeasePeople l={l} only={l.my_role === "co_tenant" ? undefined : "landlord"} />
           </div>
         )}
+        <nav className="paper-folds">
+          {l.status !== "cancelled" && <PaperLink icon="wallet" label={t("pay_section")} mark={task || (!landlord && fresh("payments"))} onClick={() => open("payments")} />}
+          <PaperLink icon="doc" label={t("ls_tab_contract")} mark={fresh("contract")} onClick={() => open("contract")} />
+        </nav>
         <Sides sides={[]} cells={cells} acts={acts} />
       </Desk>
     </OnlineContext.Provider>
@@ -138,13 +162,14 @@ export function LeasePaper({
 // ------------------------------------------------------------ договір
 
 /** Розділ договору: рядок на всю ширину паперу, що розгортається на місці. */
-function Fold({ icon, label, start = false, children }: { icon: IconName; label: string; start?: boolean; children: ReactNode }) {
+export function Fold({ icon, label, end, start = false, children }: { icon?: IconName; label: string; end?: ReactNode; start?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(start);
   return (
     <div className="paper-fold">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name={icon} size={20} />
+        {icon && <Icon name={icon} size={20} />}
         <span>{label}</span>
+        {end}
         <Icon name="chevron" size={18} />
       </button>
       <Unfold open={open} className="paper-fold-body">
@@ -154,13 +179,13 @@ function Fold({ icon, label, start = false, children }: { icon: IconName; label:
   );
 }
 
-const Tick = () => (
+export const Tick = () => (
   <span className="paper-tick" role="img" aria-label={t("pay_c_paid")}>
     <Icon name="check" size={14} />
   </span>
 );
 
-type Planned = NonNullable<PaymentsOverview["schedule"]>[number];
+export type Planned = NonNullable<PaymentsOverview["schedule"]>[number];
 const closed = (x: Planned) => x.status === "paid" || x.status === "waived";
 
 /** Усі місячні плати за договором: оплачені — з галочкою, найближча — жирна. */
@@ -278,7 +303,7 @@ export function LeaseContract({
           <Row>{periodText(l.start_date, l.end_date)}</Row>
         </div>
         <div className="paper-folds">
-          <Fold icon="wallet" label={t("pay_section")} start>
+          <Fold icon="wallet" label={t("lp_by_contract")} start>
             {/* Розірвали чи передумали — графік інший. */}
             <Payments key={l.status} l={l} />
           </Fold>

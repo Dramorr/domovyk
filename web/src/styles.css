@@ -1096,7 +1096,7 @@ p {
 @media (prefers-reduced-motion: reduce) {
   .m,
   .m * {
-    animation: none !important;
+    animation: none;
   }
 
   .m-puff {
@@ -1733,8 +1733,8 @@ p.ok {
 
 @media (prefers-reduced-motion: reduce) {
   * {
-    transition: none !important;
-    animation: none !important;
+    transition: none;
+    animation: none;
   }
 }
 
@@ -1770,7 +1770,7 @@ ul.plain li {
   font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
   font-size: 14px;
   word-break: break-all;
-  text-align: left !important;
+  text-align: left;
 }
 
 .chat {
@@ -2507,67 +2507,10 @@ label.file-button {
   cursor: pointer;
 }
 
-.pay-line-sum {
-  margin: 0;
-  font: 600 21px/1.3 var(--font-head);
-}
-
-.pay-line {
-  padding: 8px 0;
-}
-
-.pay-line-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.pay-line-actions .button {
-  width: auto;
-  flex: 1;
-  margin-top: 6px;
-}
-
-.pay-row > .unfold {
-  border-bottom: 1px solid var(--line);
-}
-
-.pay-row > button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.pay-row .sec-label::first-letter {
-  text-transform: uppercase;
-}
-
-.pay-row-amount {
-  flex: none;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.pay-row:last-of-type > .unfold {
-  border-bottom: 0;
-}
-
-.pay-row .sec-chevron,
 .meter-history > button .icon {
   transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
-.pay-row.open > button .sec-chevron,
 .meter-history.open > button .icon {
   transform: rotate(90deg);
 }
@@ -7338,7 +7281,7 @@ div.sec-row:active {
 /* Ширина — рівно за написаним; де браузер так не вміє, рахуємо цифри (PaperTerms). */
 @supports (field-sizing: content) {
   .deal-num {
-    width: auto !important;
+    width: auto;
     field-sizing: content;
   }
 }
@@ -7643,7 +7586,7 @@ div.sec-row:active {
 
 /* «Всі заявки» (AllApplications.tsx): стопки поруч, меншими. */
 .all-apps {
-  display: flex !important;
+  display: flex;
   margin: 4px auto 0;
   text-decoration: none;
 }
@@ -7781,7 +7724,7 @@ div.sec-row:active {
 }
 
 .city-map {
-  position: absolute !important;
+  position: absolute;
   inset: 0;
 }
 
@@ -8401,6 +8344,21 @@ div.sec-row:active {
   border-bottom: 1px solid var(--line);
 }
 
+/* Посилання на інший аркуш: той самий рядок, але стрілка веде далі. */
+.paper-link:active {
+  background: var(--brand-50);
+}
+
+.paper-link > span {
+  flex: 1;
+  color: var(--text);
+}
+
+.deal-rows + .paper-folds {
+  margin-top: 12px;
+}
+
+.paper-link,
 .paper-fold > button {
   display: flex;
   align-items: center;
@@ -8416,7 +8374,11 @@ div.sec-row:active {
   cursor: pointer;
 }
 
-.paper-fold > button > span {
+.paper-link {
+  border-bottom: 1px solid var(--line);
+}
+
+.paper-fold > button > span:not(.paper-tick) {
   flex: 1;
   color: var(--text);
 }
@@ -8441,7 +8403,7 @@ div.sec-row:active {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   padding: 4px 0;
   border: 0;
   background: none;
@@ -8473,6 +8435,66 @@ button.paper-line {
 .paper-line > .icon,
 .paper-line > .paper-tick {
   margin-left: 8px;
+}
+
+/* «Платежі» (ADR 0060): місяць, під ним оренда й комуналка. */
+.paper-month {
+  margin: 16px 0 4px;
+  font: 600 19px/1.25 var(--font-head);
+}
+
+.paper-line small {
+  display: block;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.paper-line .bad,
+.paper-pay .bad {
+  color: var(--danger);
+}
+
+.paper-line u {
+  color: var(--brand-ink);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+
+.paper-line em {
+  color: var(--text-2);
+  font-style: normal;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.paper-line > b {
+  white-space: nowrap;
+}
+
+.paper-meters {
+  margin: 0 0 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+
+.paper-pay {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.paper-pay p {
+  margin: 0 0 2px;
+}
+
+.paper-folds + .deal-acts {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.paper-folds:has(+ .deal-acts) > :last-child > .unfold {
+  border-bottom: 0;
 }
 
 .paper-dues {

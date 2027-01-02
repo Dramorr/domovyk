@@ -24,7 +24,6 @@ import {
   isFresh,
   type Line,
   markSeen,
-  metersLine,
   ownershipLine,
   paymentsLine,
   Rows,
@@ -50,7 +49,6 @@ type Nav = {
   /** «Умови оренди» квартири й оголошення (ADR 0027, 0039). */
   onTerms: () => void;
   onApplications: () => void;
-  onMeters: () => void;
   onHistory: () => void;
 };
 
@@ -284,12 +282,12 @@ export function PropertyCard({
       go();
     },
   });
-  const metersRow = opens("meters", "1", nav.onMeters);
   const leaseId = ov.lease_id ?? "";
 
   const rows = (
     <Rows>
-      {live && (
+      {/* Договір підписано, заїзд попереду. Почалась оренда — розділи вже на її аркуші. */}
+      {live && path && (
         <>
           {/* Кружок висить, доки не підтвердиш оплату. */}
           <SectionRow
@@ -299,16 +297,12 @@ export function PropertyCard({
             mark={!!life?.to_confirm || ov.now.code === "rent_overdue"}
             onClick={() => leaseNav.onSection(leaseId, "payments")}
           />
-          <SectionRow icon="meter" label={t("mt_open")} line={metersLine(life)} {...metersRow} mark={metersRow.mark || !!life?.meters_due} />
+          <SectionRow
+            icon="doc"
+            label={t("ls_tab_contract")}
+            {...opens("contract", life?.contract_signed_at ?? "1", () => leaseNav.onSection(leaseId, "contract"))}
+          />
         </>
-      )}
-      {/* Поки оформлюємо, умови й договір — на аркуші вище. */}
-      {live && (
-        <SectionRow
-          icon="doc"
-          label={t("ls_tab_contract")}
-          {...opens("contract", life?.contract_signed_at ?? "1", () => leaseNav.onSection(leaseId, "contract"))}
-        />
       )}
       {!live && (listed || ov.open_applications > 0) && (
         <SectionRow icon="users" label={t("prp_tab_applications")} line={applicationsLine(ov)} call={ov.new_applications > 0 ? tn("apps_new", ov.new_applications) : null} onClick={nav.onApplications} />
@@ -429,7 +423,7 @@ export function PropertyCard({
               l={lease}
               life={life}
               onChat={() => leaseNav.onChat(lease.id)}
-              onPayments={() => leaseNav.onSection(lease.id, "payments")}
+              onSection={(section) => leaseNav.onSection(lease.id, section)}
               onPerson={() => setPerson(true)}
             />
           )}
