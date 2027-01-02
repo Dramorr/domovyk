@@ -666,10 +666,20 @@ export function PathSteps({
 
 /** Розділювач сторінки перед «небезпечними» діями. У темі «Містечко» — силует міста
  *  з однією червоною хаткою (townscape.tsx); у «plain» — тонка лінія (styles.css, оформлення). */
-export function Divider() {
+function Divider() {
   return (
     <div className="deco-divider" aria-hidden="true">
       <Townscape />
+    </div>
+  );
+}
+
+/** Небезпечна дія сторінки під містечком: завжди внизу екрана, навіть коли сторінка коротка. */
+export function ScreenEnd({ children }: { children: ReactNode }) {
+  return (
+    <div className="screen-end">
+      <Divider />
+      {children}
     </div>
   );
 }

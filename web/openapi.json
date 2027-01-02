@@ -835,6 +835,20 @@
         "title": "BoardSlot",
         "type": "object"
       },
+      "Body_add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post",
+        "type": "object"
+      },
       "Body_add_property_photo_api_v1_properties__property_id__photos_post": {
         "properties": {
           "file": {
@@ -1013,6 +1027,24 @@
         ],
         "title": "BuildingType",
         "type": "string"
+      },
+      "CaptionIn": {
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          }
+        },
+        "title": "CaptionIn",
+        "type": "object"
       },
       "CashIn": {
         "properties": {
@@ -1313,6 +1345,19 @@
           "sections"
         ],
         "title": "CompletenessOut",
+        "type": "object"
+      },
+      "ConfirmIn": {
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "ConfirmIn",
         "type": "object"
       },
       "ConsentInfo": {
@@ -2085,6 +2130,125 @@
         "title": "GroupIn",
         "type": "object"
       },
+      "GuideIn": {
+        "description": "Уся інструкція цілком: порядок у списку — порядок на екрані.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GuideItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GuideIn",
+        "type": "object"
+      },
+      "GuideItem": {
+        "description": "Один пункт інструкції. Крім «Свого», кожна тема — не більше одного разу.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/GuideTopic"
+          }
+        },
+        "required": [
+          "topic"
+        ],
+        "title": "GuideItem",
+        "type": "object"
+      },
+      "GuideOut": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GuideItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "property_id",
+          "can_edit",
+          "items",
+          "updated_at"
+        ],
+        "title": "GuideOut",
+        "type": "object"
+      },
+      "GuideTopic": {
+        "enum": [
+          "wifi",
+          "entrance",
+          "trash",
+          "water",
+          "heating",
+          "electricity",
+          "appliances",
+          "parking",
+          "contacts",
+          "other"
+        ],
+        "title": "GuideTopic",
+        "type": "string"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2131,6 +2295,73 @@
         ],
         "title": "Heating",
         "type": "string"
+      },
+      "IncomeMonth": {
+        "description": "Плата за місяць оренди. vacant — стояла порожня після першої оренди в Домовику.",
+        "properties": {
+          "amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "rented",
+              "vacant",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "amount",
+          "state"
+        ],
+        "title": "IncomeMonth",
+        "type": "object"
+      },
+      "IncomeYear": {
+        "properties": {
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/IncomeMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "rented": {
+            "title": "Rented",
+            "type": "integer"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          },
+          "vacant": {
+            "title": "Vacant",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "total",
+          "rented",
+          "vacant",
+          "months"
+        ],
+        "title": "IncomeYear",
+        "type": "object"
       },
       "Internet": {
         "enum": [
@@ -2840,6 +3071,18 @@
       "LeaseOverview": {
         "description": "Сторінка оренди (орендар, співмешканець): етап і «Зараз».",
         "properties": {
+          "guide_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guide At"
+          },
           "lease_id": {
             "format": "uuid",
             "title": "Lease Id",
@@ -2849,6 +3092,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/LifeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "move_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveInBrief"
               },
               {
                 "type": "null"
@@ -4354,6 +4607,16 @@
             ],
             "title": "Tariff"
           },
+          "upcoming": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "window": {
             "anyOf": [
               {
@@ -4471,6 +4734,241 @@
         ],
         "title": "ModerationSummaryOut",
         "type": "object"
+      },
+      "MoveInBrief": {
+        "description": "Для рядка: стан, коли він настав, скільки фото.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "photos": {
+            "title": "Photos",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MoveInStatus"
+          }
+        },
+        "required": [
+          "status",
+          "at",
+          "photos"
+        ],
+        "title": "MoveInBrief",
+        "type": "object"
+      },
+      "MoveInIn": {
+        "properties": {
+          "appliances": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliances"
+          },
+          "damages": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Damages"
+          },
+          "keys": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys"
+          }
+        },
+        "title": "MoveInIn",
+        "type": "object"
+      },
+      "MoveInOut": {
+        "description": "Стан квартири на початку цієї оренди. Орендар чернетки не бачить: вона для нього порожня.",
+        "properties": {
+          "appliances": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliances"
+          },
+          "can_confirm": {
+            "title": "Can Confirm",
+            "type": "boolean"
+          },
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "can_reopen": {
+            "title": "Can Reopen",
+            "type": "boolean"
+          },
+          "can_send": {
+            "title": "Can Send",
+            "type": "boolean"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "damages": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Damages"
+          },
+          "keys": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys"
+          },
+          "lease_id": {
+            "format": "uuid",
+            "title": "Lease Id",
+            "type": "string"
+          },
+          "my_role": {
+            "enum": [
+              "landlord",
+              "responsible",
+              "co_tenant"
+            ],
+            "title": "My Role",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/MoveInPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MoveInStatus"
+          }
+        },
+        "required": [
+          "lease_id",
+          "my_role",
+          "status",
+          "revision",
+          "keys",
+          "appliances",
+          "damages",
+          "photos",
+          "sent_at",
+          "confirmed_at",
+          "can_edit",
+          "can_send",
+          "can_reopen",
+          "can_confirm"
+        ],
+        "title": "MoveInOut",
+        "type": "object"
+      },
+      "MoveInPhoto": {
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "width",
+          "height",
+          "caption"
+        ],
+        "title": "MoveInPhoto",
+        "type": "object"
+      },
+      "MoveInStatus": {
+        "enum": [
+          "draft",
+          "sent",
+          "confirmed"
+        ],
+        "title": "MoveInStatus",
+        "type": "string"
       },
       "NameIn": {
         "properties": {
@@ -6352,6 +6850,29 @@
         "title": "PropertyDetails",
         "type": "object"
       },
+      "PropertyIncome": {
+        "description": "«Надходження»: лише підтверджена орендна плата, записана в Домовику (ADR 0062).",
+        "properties": {
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/IncomeYear"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "property_id",
+          "years"
+        ],
+        "title": "PropertyIncome",
+        "type": "object"
+      },
       "PropertyKind": {
         "enum": [
           "apartment",
@@ -6593,6 +7114,18 @@
             "title": "Has History",
             "type": "boolean"
           },
+          "last_ended_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ended On"
+          },
           "lease_id": {
             "anyOf": [
               {
@@ -6629,6 +7162,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ListingStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "move_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveInBrief"
               },
               {
                 "type": "null"
@@ -6682,6 +7225,14 @@
           },
           "stage": {
             "$ref": "#/components/schemas/Stage"
+          },
+          "upcoming": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UpcomingOut"
+            },
+            "title": "Upcoming",
+            "type": "array"
           }
         },
         "required": [
@@ -8638,6 +9189,80 @@
           "unread"
         ],
         "title": "UnreadOut",
+        "type": "object"
+      },
+      "UpcomingKind": {
+        "description": "Що попереду в зданої квартири («Найближче», ADR 0062).",
+        "enum": [
+          "rent",
+          "deposit",
+          "utilities",
+          "meters",
+          "renewal",
+          "lease_end"
+        ],
+        "title": "UpcomingKind",
+        "type": "string"
+      },
+      "UpcomingOut": {
+        "description": "Рядок «Найближчого» на сторінці зданої квартири (ADR 0062).",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UpcomingKind"
+          },
+          "meter_kinds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MeterKind"
+            },
+            "title": "Meter Kinds",
+            "type": "array"
+          },
+          "mine": {
+            "default": false,
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "now": {
+            "default": false,
+            "title": "Now",
+            "type": "boolean"
+          },
+          "on": {
+            "format": "date",
+            "title": "On",
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "kind",
+          "on"
+        ],
+        "title": "UpcomingOut",
         "type": "object"
       },
       "UserOut": {
@@ -12438,6 +13063,62 @@
         "summary": "Contract Preview"
       }
     },
+    "/api/v1/leases/{lease_id}/guide": {
+      "get": {
+        "operationId": "lease_guide_api_v1_leases__lease_id__guide_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuideOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lease Guide"
+      }
+    },
     "/api/v1/leases/{lease_id}/invites": {
       "post": {
         "operationId": "new_lease_invite_api_v1_leases__lease_id__invites_post",
@@ -12812,6 +13493,572 @@
           }
         },
         "summary": "Lease Meters"
+      }
+    },
+    "/api/v1/leases/{lease_id}/move-in": {
+      "get": {
+        "operationId": "move_in_api_v1_leases__lease_id__move_in_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move In"
+      },
+      "put": {
+        "operationId": "save_move_in_api_v1_leases__lease_id__move_in_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveInIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Move In"
+      }
+    },
+    "/api/v1/leases/{lease_id}/move-in/confirm": {
+      "post": {
+        "operationId": "confirm_move_in_api_v1_leases__lease_id__move_in_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Move In"
+      }
+    },
+    "/api/v1/leases/{lease_id}/move-in/photos": {
+      "post": {
+        "operationId": "add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Move In Photo"
+      }
+    },
+    "/api/v1/leases/{lease_id}/move-in/photos/{photo_id}": {
+      "delete": {
+        "operationId": "delete_move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Move In Photo"
+      },
+      "get": {
+        "operationId": "move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move In Photo"
+      },
+      "put": {
+        "operationId": "caption_move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Caption Move In Photo"
+      }
+    },
+    "/api/v1/leases/{lease_id}/move-in/reopen": {
+      "post": {
+        "operationId": "reopen_move_in_api_v1_leases__lease_id__move_in_reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Move In"
+      }
+    },
+    "/api/v1/leases/{lease_id}/move-in/send": {
+      "post": {
+        "operationId": "send_move_in_api_v1_leases__lease_id__move_in_send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Move In"
       }
     },
     "/api/v1/leases/{lease_id}/notifications": {
@@ -16217,6 +17464,182 @@
           }
         },
         "summary": "Update Property Profile"
+      }
+    },
+    "/api/v1/properties/{property_id}/guide": {
+      "get": {
+        "operationId": "property_guide_api_v1_properties__property_id__guide_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuideOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Property Guide"
+      },
+      "put": {
+        "operationId": "save_guide_api_v1_properties__property_id__guide_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuideIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuideOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Guide"
+      }
+    },
+    "/api/v1/properties/{property_id}/income": {
+      "get": {
+        "operationId": "property_income_api_v1_properties__property_id__income_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyIncome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Property Income"
       }
     },
     "/api/v1/properties/{property_id}/invite": {

@@ -77,6 +77,8 @@ OPEN_STATUSES = frozenset(
         LeaseStatus.ENDING,
     }
 )
+# Стани, у яких квартиру справді здавали (скасовані й ще не підписані — ні).
+RENTED_STATUSES = frozenset({LeaseStatus.ACTIVE, LeaseStatus.ENDING, LeaseStatus.ENDED})
 # До активації умови ще можна змінювати без додаткової угоди.
 EDITABLE_STATUSES = frozenset(
     {LeaseStatus.DRAFT, LeaseStatus.AWAITING_TENANT, LeaseStatus.AWAITING_SIGNATURES}

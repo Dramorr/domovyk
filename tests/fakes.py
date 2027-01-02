@@ -21,6 +21,7 @@ from domovyk.container import (
     Services,
     wire_applications,
     wire_auth,
+    wire_cleanup,
     wire_contracts,
     wire_guards,
     wire_listings,
@@ -42,10 +43,12 @@ from domovyk.modules.auth.service import AuthConfig, AuthService
 from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.service import ContractsConfig, ContractsService
 from domovyk.modules.feedback.service import FeedbackConfig, FeedbackService
+from domovyk.modules.guide.service import GuideService
 from domovyk.modules.leases.service import LeasesConfig, LeasesService
 from domovyk.modules.listings.service import ListingsConfig, ListingsService
 from domovyk.modules.moderation.schemas import BanIdentifiers, BanOut
 from domovyk.modules.moderation.service import ModerationService
+from domovyk.modules.movein.service import MoveInConfig, MoveInService
 from domovyk.modules.notifications.service import NotificationsService
 from domovyk.modules.overview.service import OverviewService
 from domovyk.modules.payments.service import PaymentsConfig, PaymentsService
@@ -58,6 +61,7 @@ from domovyk.modules.utilities.service import UtilitiesConfig, UtilitiesService
 from tests.fakes_applications import ApplicationDb, FakeApplicationsRepository
 from tests.fakes_auth import AuthDb, FakeAuthRepository
 from tests.fakes_contracts import ContractDb, FakeContractsRepository, FakePdfRenderer
+from tests.fakes_guide_movein import FakeGuideRepository, FakeMoveInRepository, GuideDb, MoveInDb
 from tests.fakes_leases import FakeChatRepository, FakeLeasesRepository, LeaseDb
 from tests.fakes_listings import FakeListingsRepository, FakeSearchRepository, ListingDb, SearchDb
 from tests.fakes_payments import FakePaymentsRepository, PaymentDb
@@ -120,6 +124,8 @@ class FakeDb:
         self.contract = ContractDb()
         self.payment = PaymentDb()
         self.utility = UtilityDb()
+        self.guide = GuideDb()
+        self.movein = MoveInDb()
         self.listing = ListingDb()
         self.search = SearchDb()
         self.application = ApplicationDb()
@@ -174,6 +180,10 @@ class FakeUsersRepository:
     async def get(self, user_id: uuid.UUID) -> UserOut | None:
         u = self.db.users.get(user_id)
         return self._out(u) if u else None
+
+    async def lock_status(self, user_id: uuid.UUID) -> UserStatus | None:
+        u = self.db.users.get(user_id)
+        return u.status if u else None
 
     async def get_by_identity(self, provider: IdentityProvider, uid: str) -> UserOut | None:
         owner = self.db.identities.get((provider, uid))
@@ -397,6 +407,7 @@ def make_fake_services(
     geocoder: Geocoder | None = None,
     contracts_config: ContractsConfig | None = None,
     verifier: SignatureVerifier | None = None,
+    movein_config: MoveInConfig | None = None,
     **config: Any,
 ) -> tuple[Services, FakeDb]:
     """Повний набір сервісів на фейках (як у Container): для тестів сервісів, API й бота."""
@@ -531,12 +542,31 @@ def make_fake_services(
         clock,
         AuthConfig(hmac_secret=TEST_HMAC),
     )
-    wire_auth(users, auth)
     wire_contracts(users, leases, contracts)
     wire_listings(users, properties, leases, listings)
     listings.set_published_hook(search.on_published)
     leases.set_cancelled_hook(applications.on_lease_cancelled)
     wire_applications(listings, showings, applications)
+    guide = GuideService(
+        NullTxManager(),
+        lambda _: FakeGuideRepository(db.guide),
+        properties,
+        leases,
+        db.cipher,
+        clock,
+    )
+    movein = MoveInService(
+        NullTxManager(),
+        lambda _: FakeMoveInRepository(db.movein),
+        leases,
+        notifications,
+        db.storage,
+        PillowImageProcessor(),
+        clock,
+        movein_config or MoveInConfig(),
+    )
+    wire_auth(users, auth, guide)
+    wire_cleanup(properties, leases, contracts, guide, movein)
     services = Services(
         users=users,
         auth=auth,
@@ -556,8 +586,19 @@ def make_fake_services(
         feedback=FeedbackService(
             NullTxManager(), users, notifications, analytics, clock, FeedbackConfig()
         ),
+        guide=guide,
+        movein=movein,
         overview=OverviewService(
-            properties, listings, applications, leases, contracts, payments, utilities
+            properties,
+            listings,
+            applications,
+            leases,
+            contracts,
+            payments,
+            utilities,
+            guide,
+            movein,
+            clock=clock,
         ),
     )
     return services, db

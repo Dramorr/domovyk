@@ -84,6 +84,7 @@ from domovyk.modules.leases.schemas import (
     PendingInvite,
     ProposalIn,
     ProposalOut,
+    RentalPeriod,
     RentOfferIn,
     RentOfferOut,
     RespondIn,
@@ -126,6 +127,7 @@ __all__ = [
     "ProposalIn",
     "RentOfferIn",
     "RentOfferOut",
+    "RentalPeriod",
     "RespondIn",
     "TenantCard",
     "TerminationIn",
@@ -351,6 +353,23 @@ class LeasesService:
             "lease_active",
             {"start": lease.start_date.isoformat()},
         )
+
+    async def rental_periods(self, telegram_uid: int, property_id: uuid.UUID) -> list[RentalPeriod]:
+        """Коли квартиру здавали, найдавніша перша. Лише власник; чужа — NotFound."""
+        prop = await self._properties.get_mine(telegram_uid, property_id)
+        async with self._tx.begin() as tx:
+            leases = await self._repo(tx).rented_on_units(
+                [u.id for u in prop.units], prop.owner_user_id
+            )
+        return [
+            RentalPeriod(
+                lease_id=x.id,
+                status=x.status,
+                start_date=x.start_date,
+                last_day=x.termination_date or x.end_date,
+            )
+            for x in leases
+        ]
 
     async def billable_ids(self) -> list[uuid.UUID]:
         """Оренди, за якими нараховуємо оплату (M5): активні й ті, що завершуються."""

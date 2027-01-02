@@ -55,6 +55,8 @@ class MeterOut(BaseModel):
     tariff: Decimal | None  # власний тариф; None — за довідником
     is_active: bool
     window: WindowOut | None
+    # Коли подавати далі: поточне вікно, поки показника немає, інакше — наступне.
+    upcoming: WindowOut | None = None
     due: bool  # вікно відкрите, а показника в ньому ще немає
     i_submit: bool  # нагадування приходять мені
     last: ReadingOut | None

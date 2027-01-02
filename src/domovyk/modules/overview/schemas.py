@@ -10,7 +10,9 @@ from pydantic import BaseModel
 
 from domovyk.domain.leases import LeaseStatus, PayMethod
 from domovyk.domain.listings import ListingStatus
-from domovyk.domain.overview import NowCode, Stage, Target, Tone
+from domovyk.domain.overview import NowCode, Stage, Target, Tone, UpcomingKind
+from domovyk.domain.utilities import MeterKind
+from domovyk.modules.movein.service import MoveInBrief
 from domovyk.modules.payments.service import ChargeOut
 
 
@@ -42,6 +44,18 @@ class LifeOut(BaseModel):
     contract_signed_at: datetime | None = None
 
 
+class UpcomingOut(BaseModel):
+    """Рядок «Найближчого» на сторінці зданої квартири (ADR 0062)."""
+
+    kind: UpcomingKind
+    on: date  # день плати; показники — останній день вікна, що відкрите, або початок наступного
+    now: bool = False  # вікно вже відкрите — чекаємо показник
+    until: date | None = None  # показники: до якого дня приймають
+    amount: Decimal | None = None
+    meter_kinds: list[MeterKind] = []
+    mine: bool = False  # показники подає сам власник
+
+
 class PropertyOverview(BaseModel):
     """Квартира власника: етап, «Зараз» і підписи рядків на головній і сторінці об'єкта."""
 
@@ -63,6 +77,9 @@ class PropertyOverview(BaseModel):
     showing_proposals: int = 0  # орендарі пропонують свій час огляду
     deals_waiting: int = 0  # заявки, де в умовах хід власника (ADR 0043)
     life: LifeOut | None = None  # лише для активної оренди й завершення
+    upcoming: list[UpcomingOut] = []  # чинна оренда: за датою, найближче перше
+    last_ended_on: date | None = None  # коли скінчилась остання завершена оренда
+    move_in: MoveInBrief | None = None
 
 
 class LeaseOverview(BaseModel):
@@ -72,6 +89,8 @@ class LeaseOverview(BaseModel):
     stage: Stage
     now: NowOut
     life: LifeOut | None = None
+    move_in: MoveInBrief | None = None
+    guide_at: datetime | None = None  # «Як тут усе працює» змінено; None — показувати нічого
 
 
 class AttentionOut(BaseModel):

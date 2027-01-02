@@ -182,6 +182,7 @@ class PropertiesService:
         self._ownership_reader = ownership_reader
         self._release: Callable[[PropertyOut], Awaitable[bool]] | None = None
         self._listing_guard: Callable[[PropertyOut], Awaitable[None]] | None = None
+        self._archived_hook: Callable[[Tx, uuid.UUID], Awaitable[None]] | None = None
 
     # ----------------------------------------------------------------- адреси
 
@@ -456,6 +457,8 @@ class PropertiesService:
             photos = await repo.list_photos(property_id)
             if archive:
                 await repo.archive_property(property_id, self._clock.now())
+                if self._archived_hook is not None:
+                    await self._archived_hook(tx, property_id)
             else:
                 await repo.delete_property(property_id)
             await self._moderation.audit(
@@ -507,6 +510,20 @@ class PropertiesService:
         async with self._tx.begin() as tx:
             return await self._repo(tx).get_property(property_id)
 
+    async def lock_owned(self, tx: Tx, owner_user_id: uuid.UUID, property_id: uuid.UUID) -> None:
+        """Для інших модулів: до кінця транзакції власник і квартира лишаються на місці.
+
+        Порядок замків — людина, потім квартира. Видалення акаунта теж починає з рядка людини,
+        а видалення чи архівування квартири рядка людини не змінює: одне одного не блокують.
+        """
+        await self._users.lock_active(tx, owner_user_id)
+        if not await self._repo(tx).lock_owned(property_id, owner_user_id):
+            raise NotFound("Об'єкт не знайдено")
+
+    async def property_ids_of_owner(self, tx: Tx, owner_user_id: uuid.UUID) -> list[uuid.UUID]:
+        """Для видалення акаунта: у його ж транзакції. Архівованих немає — їх уже почищено."""
+        return [p.id for p in await self._repo(tx).list_by_owner(owner_user_id)]
+
     @property
     def listing_min_completeness(self) -> int:
         """Мінімальна заповненість анкети для публікації — нижня межа фільтра (FR-SRC-6)."""
@@ -554,6 +571,10 @@ class PropertiesService:
     def set_listing_guard(self, hook: Callable[[PropertyOut], Awaitable[None]]) -> None:
         """Модуль оголошень забороняє видаляти об'єкт з опублікованим оголошенням."""
         self._listing_guard = hook
+
+    def set_archived_hook(self, hook: Callable[[Tx, uuid.UUID], Awaitable[None]]) -> None:
+        """Архівований об'єкт каскаду не дає: інструкцію з кодами стирає модуль guide."""
+        self._archived_hook = hook
 
     async def photo_twins(self, property_id: uuid.UUID) -> list[uuid.UUID]:
         """Чужі об'єкти з тими самими фото (FR-LST-5): для сигналу модератору."""

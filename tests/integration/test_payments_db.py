@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from domovyk.container import Services
 from domovyk.core.clock import FixedClock
-from domovyk.core.errors import Conflict
+from domovyk.core.errors import Conflict, NotFound
 from domovyk.domain.payments import ChargeStatus
 from domovyk.modules.payments.schemas import CashIn, DecisionIn
 from tests.integration.test_leases_db import OWNER, TENANT, _setup
@@ -104,3 +104,53 @@ async def test_receipt_auto_accept_db(
                     "'card', 1, 'pending_landlord', 'x', bank_reference FROM payments LIMIT 1"
                 )
             )
+
+
+async def test_income_db(services: Services, engine: AsyncEngine, it_clock: FixedClock) -> None:
+    """ADR 0062: сума отриманого за місяцями; прибрана зі списку оренда теж рахується."""
+    s = services
+    data = await _setup(s, engine)
+    lease, invite = await s.leases.create_lease(OWNER, data)
+    await s.leases.accept_invite(TENANT, invite.token)
+    await s.leases.accept_terms(TENANT, lease.id)
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE leases SET status='active' WHERE id=:i"), {"i": lease.id})
+        for month, kind in (
+            (date(2026, 12, 1), "rent"),
+            (date(2027, 1, 1), "rent"),
+            (date(2026, 12, 1), "deposit"),
+        ):
+            await conn.execute(
+                text(
+                    "INSERT INTO rent_charges (lease_id, period_month, kind, amount, due_date) "
+                    "VALUES (:l, :m, :k, 15000, :m)"
+                ),
+                {"l": lease.id, "k": kind, "m": month},
+            )
+        for status in ("confirmed", "auto_accepted", "pending_landlord", "rejected"):
+            await conn.execute(
+                text(
+                    "INSERT INTO payments (charge_id, payer_user_id, method, amount, status) "
+                    "SELECT c.id, l.landlord_user_id, 'cash', 5000.50, :s "
+                    "FROM rent_charges c JOIN leases l ON l.id = c.lease_id "
+                    "WHERE c.period_month = DATE '2026-12-01'"
+                ),
+                {"s": status},
+            )
+        await conn.execute(
+            text(
+                "UPDATE leases SET status='ended', ended_at=now(), "
+                "termination_date=DATE '2026-12-31' WHERE id=:i"
+            ),
+            {"i": lease.id},
+        )
+    it_clock.advance(timedelta(days=90))  # 3.02.2027
+    ov = await s.overview.property(OWNER, lease.property_id)
+    assert ov.last_ended_on == date(2026, 12, 31)
+    await s.leases.hide(OWNER, lease.id)
+    now, before = (await s.payments.income(OWNER, lease.property_id)).years
+    assert (before.year, before.total, before.rented) == (2026, Decimal("10001.00"), 1)
+    assert before.months[11].amount == Decimal("10001.00")
+    assert (now.year, now.total, now.rented, now.vacant) == (2027, Decimal(0), 0, 2)
+    with pytest.raises(NotFound):
+        await s.payments.income(TENANT, lease.property_id)

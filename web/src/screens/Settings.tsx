@@ -7,7 +7,7 @@ import { api, type City, type LeaseSummary, type Personal, type User } from "../
 import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { Rows, SectionRow } from "../sections";
-import { Divider, Field, errorField, errorText, Screen, toast } from "../ui";
+import { errorField, errorText, Field, Screen, ScreenEnd, toast } from "../ui";
 import { PasswordSheet } from "./Auth";
 import { isOpenLease, leaseAddress } from "./Leases";
 import { isValidName } from "./Onboarding";
@@ -196,12 +196,11 @@ export function Settings({
         </Rows>
       )}
 
-      <div className="screen-end">
-        <Divider />
+      <ScreenEnd>
         <button className="link danger" onClick={onLogout}>
           {t("set_logout")}
         </button>
-      </div>
+      </ScreenEnd>
     </Screen>
   );
 }

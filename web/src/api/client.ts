@@ -52,6 +52,13 @@ export type Reading = S["ReadingOut"];
 export type ReadingResult = S["ReadingResult"];
 export type Provider = S["ProviderOut"];
 export type UtilityChargeIn = S["UtilityChargeIn"];
+export type PropertyIncome = S["PropertyIncome"];
+export type Upcoming = S["UpcomingOut"];
+export type Guide = S["GuideOut"];
+export type GuideItem = S["GuideItem"];
+export type GuideTopic = S["GuideTopic"];
+export type MoveIn = S["MoveInOut"];
+export type MoveInPhoto = S["MoveInPhoto"];
 export type Listing = S["ListingOut"];
 export type BlockedListing = S["BlockedListing"];
 export type ListingIn = S["ListingIn"];
@@ -359,6 +366,26 @@ export const api = {
     request<PaymentsOverview>("POST", `${l(leaseId)}/utility-charges`, body),
   cancelCharge: (chargeId: string) =>
     request<PaymentsOverview>("DELETE", `/api/v1/charges/${encodeURIComponent(chargeId)}`),
+
+  // Сторінка зданої квартири (ADR 0062)
+  income: (propertyId: string) => request<PropertyIncome>("GET", `${p(propertyId)}/income`),
+  propertyGuide: (propertyId: string) => request<Guide>("GET", `${p(propertyId)}/guide`),
+  saveGuide: (propertyId: string, items: GuideItem[]) => request<Guide>("PUT", `${p(propertyId)}/guide`, { items }),
+  leaseGuide: (leaseId: string) => request<Guide>("GET", `${l(leaseId)}/guide`),
+  moveIn: (leaseId: string) => request<MoveIn>("GET", `${l(leaseId)}/move-in`),
+  saveMoveIn: (leaseId: string, body: S["MoveInIn"]) => request<MoveIn>("PUT", `${l(leaseId)}/move-in`, body),
+  addMoveInPhoto: (leaseId: string, data: Blob) => {
+    const form = new FormData();
+    form.append("file", data, "photo");
+    return request<MoveIn>("POST", `${l(leaseId)}/move-in/photos`, form);
+  },
+  captionMoveInPhoto: (leaseId: string, photoId: string, caption: string | null) =>
+    request<MoveIn>("PUT", `${l(leaseId)}/move-in/photos/${encodeURIComponent(photoId)}`, { caption }),
+  deleteMoveInPhoto: (leaseId: string, photoId: string) =>
+    request<MoveIn>("DELETE", `${l(leaseId)}/move-in/photos/${encodeURIComponent(photoId)}`),
+  sendMoveIn: (leaseId: string) => request<MoveIn>("POST", `${l(leaseId)}/move-in/send`),
+  reopenMoveIn: (leaseId: string) => request<MoveIn>("POST", `${l(leaseId)}/move-in/reopen`),
+  confirmMoveIn: (leaseId: string, revision: number) => request<MoveIn>("POST", `${l(leaseId)}/move-in/confirm`, { revision }),
 
   // Лічильники (M5, FR-UTL)
   propertyMeters: (propertyId: string) => request<MetersOverview>("GET", `${p(propertyId)}/meters`),

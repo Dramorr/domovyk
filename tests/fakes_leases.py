@@ -7,7 +7,13 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
 
-from domovyk.domain.leases import OPEN_STATUSES, LeaseOrigin, LeaseStatus, MemberRole
+from domovyk.domain.leases import (
+    OPEN_STATUSES,
+    RENTED_STATUSES,
+    LeaseOrigin,
+    LeaseStatus,
+    MemberRole,
+)
 from domovyk.modules.chat.repository import encode_system_params
 from domovyk.modules.chat.schemas import MessageOut, SystemCode
 from domovyk.modules.leases.repository import (
@@ -156,6 +162,18 @@ class FakeLeasesRepository:
         self, unit_ids: list[uuid.UUID]
     ) -> list[tuple[uuid.UUID, LeaseStatus]]:
         return [(x.id, x.status) for x in self.db.leases.values() if x.unit_id in unit_ids]
+
+    async def rented_on_units(
+        self, unit_ids: list[uuid.UUID], landlord_id: uuid.UUID
+    ) -> list[LeaseRecord]:
+        found = [
+            x
+            for x in self.db.leases.values()
+            if x.unit_id in unit_ids
+            and x.landlord_user_id == landlord_id
+            and x.status in RENTED_STATUSES
+        ]
+        return sorted(found, key=lambda x: x.start_date)
 
     async def count_open_for_user(self, user_id: uuid.UUID) -> int:
         return sum(1 for lease in await self.for_user(user_id) if lease.status in OPEN_STATUSES)

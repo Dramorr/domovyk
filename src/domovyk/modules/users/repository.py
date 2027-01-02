@@ -22,6 +22,10 @@ from domovyk.modules.users.schemas import PersonalIn, TenantProfile, UserOut
 
 class UsersRepository(Protocol):
     async def get(self, user_id: uuid.UUID) -> UserOut | None: ...
+    async def lock_status(self, user_id: uuid.UUID) -> UserStatus | None:
+        """Стан людини, який до кінця транзакції ніхто не змінить."""
+        ...
+
     async def get_by_identity(self, provider: IdentityProvider, uid: str) -> UserOut | None: ...
     async def create(self, display_name: str, role: UserRole) -> uuid.UUID: ...
     async def add_identity(
@@ -95,6 +99,11 @@ class SqlUsersRepository:
     async def get(self, user_id: uuid.UUID) -> UserOut | None:
         row = await self._s.get(UserRow, user_id, populate_existing=True)
         return await self._to_out(row) if row else None
+
+    async def lock_status(self, user_id: uuid.UUID) -> UserStatus | None:
+        return await self._s.scalar(
+            select(UserRow.status).where(UserRow.id == user_id).with_for_update(read=True)
+        )
 
     async def get_by_identity(self, provider: IdentityProvider, uid: str) -> UserOut | None:
         row = await self._s.scalar(

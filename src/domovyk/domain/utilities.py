@@ -106,6 +106,14 @@ def current_or_next_window(rule: dict[str, Any], today: date) -> Window | None:
     return min(candidates, key=lambda w: w.start) if candidates else None
 
 
+def next_window(rule: dict[str, Any], today: date, submitted: bool) -> Window | None:
+    """Коли подавати далі: це вікно, поки показника в ньому немає, інакше — наступне."""
+    window = current_or_next_window(rule, today)
+    if window is None or not submitted:
+        return window
+    return current_or_next_window(rule, window.end + timedelta(days=1))
+
+
 def reading_month(rule: dict[str, Any], day: date) -> tuple[date, date]:
     """До якого місяця належить показник і за яким днем брати тариф (ADR 0060).
 

@@ -26,7 +26,7 @@ import { Details } from "../unfold";
 
 const k = (key: string) => t(key as TextKey);
 const KINDS: MeterKind[] = ["electricity", "water_cold", "water_hot", "gas", "heat"];
-const ICON: Record<MeterKind, IconName> = {
+export const ICON: Record<MeterKind, IconName> = {
   electricity: "bolt",
   water_cold: "drop",
   water_hot: "drop",

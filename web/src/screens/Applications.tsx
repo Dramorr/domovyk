@@ -11,7 +11,7 @@ import { t, type TextKey } from "../i18n";
 import { Icon } from "../icons";
 import { useLiveData, useOnline } from "../live";
 import { confirm, type WebApp } from "../telegram";
-import { Avatar, Divider, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, roomsText, Screen, Sheet, SheetHead } from "../ui";
+import { Avatar, EmptyState, errorCode, errorReason, errorText, formatAddress, formatDate, roomsText, Screen, ScreenEnd, Sheet, SheetHead } from "../ui";
 import { Facade } from "../facade";
 import { AllApplications, takeNear, useActiveApplications } from "./AllApplications";
 import { type ApplicationGroup, applicationState, GROUP_TITLE, groupApplications, LIVE_APPLICATIONS } from "./applicationState";
@@ -556,8 +556,7 @@ export function ApplicationScreen({
       {!landlord && pending && <p className="hint path-note">{t("src_no_money")}</p>}
 
       {no && !draft && (
-        <>
-          <Divider />
+        <ScreenEnd>
           <button
             type="button"
             className="link danger"
@@ -566,7 +565,7 @@ export function ApplicationScreen({
           >
             {t(no)}
           </button>
-        </>
+        </ScreenEnd>
       )}
 
       {left && <TenantLeft name={card.other.display_name} onProperty={() => onProperty(listing.property_id)} onClose={() => setLeft(false)} />}

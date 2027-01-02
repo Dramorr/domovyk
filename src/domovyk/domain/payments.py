@@ -7,9 +7,12 @@
 from __future__ import annotations
 
 import calendar
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from domovyk.core.errors import InvalidInput
 from domovyk.domain.state_machine import TransitionTable
@@ -67,6 +70,8 @@ PAYMENT = TransitionTable[PaymentStatus](
 
 # Оплати, що «в дорозі»: орендар позначив, власник ще не відповів.
 IN_FLIGHT = frozenset({PaymentStatus.AUTO_ACCEPTED, PaymentStatus.PENDING_LANDLORD})
+# Гроші, які вважаємо отриманими: лише вони — «Надходження» (ADR 0062).
+RECEIVED = frozenset({PaymentStatus.AUTO_ACCEPTED, PaymentStatus.CONFIRMED})
 
 
 def due_date_in(year: int, month: int, due_day: int) -> date:
@@ -119,6 +124,66 @@ def reminder_offset(due: date, today: date, offsets: tuple[int, ...]) -> int | N
         if today == due + timedelta(days=offset):
             return offset
     return None
+
+
+# ------------------------------------------------------- «Надходження» (ADR 0062)
+
+MonthState = Literal["rented", "vacant", "none"]
+
+
+@dataclass(frozen=True)
+class MonthIncome:
+    month: int
+    amount: Decimal
+    state: MonthState
+
+
+@dataclass(frozen=True)
+class YearIncome:
+    year: int
+    months: tuple[MonthIncome, ...]  # завжди 12
+    rented: int  # лише місяці, що вже настали
+    vacant: int
+
+    @property
+    def total(self) -> Decimal:
+        return sum((m.amount for m in self.months), Decimal(0))
+
+
+def income_years(
+    leases: Sequence[tuple[date, date]], received: Mapping[date, Decimal], today: date
+) -> list[YearIncome]:
+    """Роки від першої оренди до поточного, найновіший перший.
+
+    `leases` — фактичні (початок, останній день) оренд; `received` — отримана плата
+    за першим числом місяця, ЗА який її внесли.
+    """
+    # Розірвали ще до заїзду — оренди насправді не було.
+    lived = [(start, end) for start, end in leases if start <= end]
+    first = min((start for start, _ in lived), default=None)
+    if first is None or first > today:
+        return []
+    current = today.replace(day=1)
+    out: list[YearIncome] = []
+    for year in range(today.year, first.year - 1, -1):
+        months: list[MonthIncome] = []
+        rented = vacant = 0
+        for number in range(1, 13):
+            begin = date(year, number, 1)
+            amount = received.get(begin, Decimal(0))
+            state: MonthState = "none"
+            if begin > current:
+                if amount:  # сплачено наперед; у лічильник місяць піде, коли настане
+                    state = "rented"
+            elif any(s <= due_date_in(year, number, 31) and begin <= e for s, e in lived):
+                state = "rented"
+                rented += 1
+            elif begin > first:
+                state = "vacant"
+                vacant += 1
+            months.append(MonthIncome(number, amount, state))
+        out.append(YearIncome(year, tuple(months), rented, vacant))
+    return out
 
 
 def clean_amount(raw: Decimal | int | float | str, limit: Decimal) -> Decimal:

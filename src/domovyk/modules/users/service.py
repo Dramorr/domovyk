@@ -181,11 +181,18 @@ class UsersService:
         user = await self.find_by_telegram(telegram_uid)
         if user is None:
             raise NotRegistered()
-        if user.status is UserStatus.BANNED:
-            raise Banned()
-        if not can_use_app(user.status):
-            raise AccountInactive()
+        _check_active(user.status)
         return user
+
+    async def lock_active(self, tx: Tx, user_id: uuid.UUID) -> None:
+        """Для інших модулів: акаунт чинний і до кінця транзакції ним лишиться.
+
+        Видалення акаунта починається зі зміни цього ж рядка, тож хтось із двох зачекає.
+        """
+        status = await self._repo(tx).lock_status(user_id)
+        if status is None:
+            raise NotRegistered()
+        _check_active(status)
 
     async def require_staff(self, telegram_uid: int) -> UserOut:
         """Активний модератор або адмін (черги модерації, FR-MOD-1)."""
@@ -688,3 +695,10 @@ def _clean(value: str | None) -> str | None:
 
 def _full_name(data: PersonalIn) -> str | None:
     return full_name(data.last_name, data.first_name, data.middle_name)
+
+
+def _check_active(status: UserStatus) -> None:
+    if status is UserStatus.BANNED:
+        raise Banned()
+    if not can_use_app(status):
+        raise AccountInactive()

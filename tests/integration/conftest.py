@@ -22,6 +22,7 @@ from domovyk.container import (
     Services,
     wire_applications,
     wire_auth,
+    wire_cleanup,
     wire_contracts,
     wire_guards,
     wire_listings,
@@ -41,12 +42,16 @@ from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.repository import SqlContractsRepository
 from domovyk.modules.contracts.service import ContractsConfig, ContractsService
 from domovyk.modules.feedback.service import FeedbackConfig, FeedbackService
+from domovyk.modules.guide.repository import SqlGuideRepository
+from domovyk.modules.guide.service import GuideService
 from domovyk.modules.leases.repository import SqlLeasesRepository
 from domovyk.modules.leases.service import LeasesConfig, LeasesService
 from domovyk.modules.listings.repository import SqlListingsRepository
 from domovyk.modules.listings.service import ListingsConfig, ListingsService
 from domovyk.modules.moderation.repository import SqlModerationRepository
 from domovyk.modules.moderation.service import ModerationService
+from domovyk.modules.movein.repository import SqlMoveInRepository
+from domovyk.modules.movein.service import MoveInConfig, MoveInService
 from domovyk.modules.notifications.repository import SqlNotificationsRepository
 from domovyk.modules.notifications.service import NotificationsService
 from domovyk.modules.overview.service import OverviewService
@@ -243,12 +248,31 @@ def services(engine: AsyncEngine, it_clock: FixedClock) -> Services:
     auth = AuthService(
         tx, SqlAuthRepository, users, it_clock, AuthConfig(hmac_secret="test-hmac-secret")
     )
-    wire_auth(users, auth)
     wire_contracts(users, leases, contracts)
     wire_listings(users, properties, leases, listings)
     listings.set_published_hook(search.on_published)
     leases.set_cancelled_hook(applications.on_lease_cancelled)
     wire_applications(listings, showings, applications)
+    guide = GuideService(
+        tx,
+        SqlGuideRepository,
+        properties,
+        leases,
+        Cipher(Fernet.generate_key().decode()),
+        it_clock,
+    )
+    movein = MoveInService(
+        tx,
+        SqlMoveInRepository,
+        leases,
+        notifications,
+        MemoryStorage(),
+        PillowImageProcessor(),
+        it_clock,
+        MoveInConfig(),
+    )
+    wire_auth(users, auth, guide)
+    wire_cleanup(properties, leases, contracts, guide, movein)
     return Services(
         users=users,
         auth=auth,
@@ -266,7 +290,18 @@ def services(engine: AsyncEngine, it_clock: FixedClock) -> Services:
         showings=showings,
         applications=applications,
         feedback=FeedbackService(tx, users, notifications, analytics, it_clock, FeedbackConfig()),
+        guide=guide,
+        movein=movein,
         overview=OverviewService(
-            properties, listings, applications, leases, contracts, payments, utilities
+            properties,
+            listings,
+            applications,
+            leases,
+            contracts,
+            payments,
+            utilities,
+            guide,
+            movein,
+            clock=it_clock,
         ),
     )

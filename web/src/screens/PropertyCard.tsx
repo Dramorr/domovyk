@@ -33,17 +33,21 @@ import {
 import { useLive } from "../live";
 import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
-import { areaText, EmptyState, errorCode, errorText, formatAddress, formatDate, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
+import { areaText, Avatar, EmptyState, errorCode, errorText, formatAddress, formatDate, roomsText, Screen, Sheet, SheetHead, toast } from "../ui";
 import { IncomingApplications } from "./Applications";
+import { GuideRow } from "./Guide";
+import { IncomeRow } from "./Income";
 import { LeaseBody, type LeaseNav, onPath } from "./LeaseCard";
 import { payTask, till } from "./LeasePaper";
 import { inviteLink, isOpenLease, LeaseRows, rentText, shareLink } from "./Leases";
-import { PhotoSheet, PhotoSlider } from "./Photos";
+import { PhotoSheet, PhotoSlider, usePhotosAdded } from "./Photos";
 import { OwnershipSheet } from "./Properties";
 import { listingError } from "./RentTerms";
+import { dayOf } from "./ShowingDays";
 import { ShowingsRow } from "./Showings";
 import { TenantLeft } from "./TenantLeft";
 import { TenantSheet } from "./TenantSheet";
+import { UpcomingDates } from "./Upcoming";
 
 type Nav = {
   onProfile: () => void;
@@ -88,6 +92,20 @@ function applicationsLine(ov: PropertyOverview): Line | null {
   if (ov.new_applications > 0 && ov.answer_until) return { text: t("row_app_answer", { date: dayMonth(ov.answer_until) }) };
   if (ov.deals_waiting) return { text: t("home_st_deals"), tone: "action" };
   return ov.open_applications ? { text: tn("apps_open", ov.open_applications) } : null;
+}
+
+/** «8 листопада, 14 фото»: рік — лише коли не цей. Не заповнювали — без підпису. */
+function moveInLine(x: PropertyOverview["move_in"]): Line | null {
+  if (!x) return null;
+  if (x.status !== "confirmed") return { text: t(x.status === "sent" ? "up_movein_sent" : "up_movein_draft") };
+  const year = dayOf(x.at).slice(0, 4);
+  const date = year === dayOf(new Date()).slice(0, 4) ? dayMonth(x.at) : `${dayMonth(x.at)} ${year}`;
+  return { text: [date, x.photos ? t("hero_photos", { n: String(x.photos) }) : null].filter(Boolean).join(", ") };
+}
+
+/** «До серпня 2026»: коли скінчилась остання з минулих оренд. */
+function pastLine(on: string | null | undefined): Line | null {
+  return on ? { text: t("up_past_till", { date: `${dayMonth(on).split(" ")[1]} ${on.slice(0, 4)}` }) } : null;
 }
 
 type Known = { prop: Property; ov: PropertyOverview; lease: Lease | null; photos: Photo[] | null; market: ListingState | null; offer: RentOffer | null | undefined };
@@ -172,9 +190,21 @@ export function PropertyCard({
   );
   useLive(() => reload(true));
 
+  // Фото могли ще надсилатись, коли сторінку відкрили: новіший список не дає старій відповіді його затерти.
+  const photosRun = useRef(0);
+  const showPhotos = useCallback((next: Photo[]) => {
+    photosRun.current += 1;
+    setPhotos(next);
+  }, []);
+  usePhotosAdded(id, showPhotos);
+
   useEffect(() => {
     reload();
-    api.photos(id).then(setPhotos).catch(() => setPhotos([]));
+    const mine = ++photosRun.current;
+    api
+      .photos(id)
+      .then((x) => mine === photosRun.current && setPhotos(x))
+      .catch(() => mine === photosRun.current && setPhotos((now) => now ?? []));
   }, [id, reload]);
 
   async function act(action: () => Promise<unknown>) {
@@ -203,6 +233,8 @@ export function PropertyCard({
   const live = stage === "rented" || stage === "ending";
   // Оформлюємо або чекаємо заїзду — на сторінці шлях оренди.
   const path = !!lease && (stage === "signing" || (live && onPath(lease)));
+  // Живуть: угорі — орендар і найближчі дати, під ними — сама квартира (ADR 0062).
+  const settled = live && !path;
   const free = !ov.lease_id;
   const missing = prop.completeness ? prop.completeness.total - prop.completeness.answered : 0;
   const filled = prop.completeness?.percent ?? 100;
@@ -264,7 +296,6 @@ export function PropertyCard({
           },
         ]
       : []),
-    ...(ov.has_history ? [{ icon: "key" as const, label: t("prp_history_title"), go: nav.onHistory }] : []),
     ...(free && listed
       ? [
           {
@@ -288,21 +319,20 @@ export function PropertyCard({
   });
   const leaseId = ov.lease_id ?? "";
 
+  const income = <IncomeRow propertyId={id} sure={settled || !!ov.last_ended_on} />;
+  const guide = <GuideRow propertyId={id} shared={settled} webApp={webApp} />;
+  const moveIn = <SectionRow icon="photo" label={t("mi_title")} line={moveInLine(ov.move_in)} onClick={() => leaseNav.onSection(leaseId, "move-in")} />;
+  // Застосунок і сервер оновлюються не водночас: старий сервер цього поля ще не дає.
+  const upcoming = (ov.upcoming ?? []).slice(0, 2);
+
   const rows = (
     <Rows>
-      {/* Оренда почалась — вона окремою сторінкою, звідси лише вхід (ADR 0061). */}
-      {live && !path && lease && (
-        <SectionRow
-          icon="key"
-          label={t("lp_kind")}
-          line={
-            life?.to_confirm || life?.next_charge?.status === "overdue"
-              ? paymentsLine(life, "landlord")
-              : { text: [tenant?.display_name, till(lease)].filter(Boolean).join(", ") }
-          }
-          mark={lease.unread || payTask(life, true) || life?.meters === 0}
-          onClick={() => leaseNav.onLease(lease.id)}
-        />
+      {settled && (
+        <>
+          {income}
+          {guide}
+          {moveIn}
+        </>
       )}
       {/* Договір підписано, заїзд попереду: розділи — рядками під шляхом. */}
       {live && path && (
@@ -321,6 +351,7 @@ export function PropertyCard({
             label={t("ls_tab_contract")}
             {...opens("contract", life?.contract_signed_at ?? "1", () => leaseNav.onSection(leaseId, "contract"))}
           />
+          {moveIn}
         </>
       )}
       {!live && (listed || ov.open_applications > 0) && (
@@ -365,6 +396,13 @@ export function PropertyCard({
           onClick={inviteNeeds ?? (() => !busy && void share())}
         />
       )}
+      {!settled && (
+        <>
+          {income}
+          {guide}
+        </>
+      )}
+      {ov.has_history && <SectionRow icon="history" label={t("prp_history_title")} line={pastLine(ov.last_ended_on)} onClick={nav.onHistory} />}
     </Rows>
   );
 
@@ -436,10 +474,37 @@ export function PropertyCard({
           {rows}
         </LeaseBody>
       ) : (
-        rows
+        <>
+          {settled && lease && (
+            <>
+              {/* Оренда — окремою сторінкою, звідси лише вхід (ADR 0061). Борг і оплата на підтвердженні важливіші за строк. */}
+              <Rows>
+                <SectionRow
+                  icon={tenant ? <Avatar userId={tenant.user_id} version={tenant.avatar_version} name={tenant.display_name} size={44} /> : "key"}
+                  label={tenant?.display_name ?? t("lp_kind")}
+                  line={
+                    life?.to_confirm || life?.next_charge?.status === "overdue"
+                      ? paymentsLine(life, "landlord")
+                      : { text: lease.status === "ending" ? till(lease) : t("up_rents", { till: till(lease) }) }
+                  }
+                  mark={lease.unread || payTask(life, true) || life?.meters === 0}
+                  onClick={() => leaseNav.onLease(lease.id)}
+                />
+              </Rows>
+              {upcoming.length > 0 && (
+                <>
+                  <h2 className="section-title">{t("up_title")}</h2>
+                  <UpcomingDates items={upcoming} endsOn={ov.ends_on} />
+                </>
+              )}
+              <h2 className="section-title">{t(prop.kind === "house" ? "prp_kind_house_plain" : "prp_kind_apartment_plain")}</h2>
+            </>
+          )}
+          {rows}
+        </>
       )}
 
-      {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={setPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}
+      {photoSheet && photos && <PhotoSheet propertyId={id} photos={photos} onChange={showPhotos} webApp={webApp} onClose={() => setPhotoSheet(false)} />}
       {ownership && <OwnershipSheet id={id} onChange={() => reload()} onClose={() => setOwnership(false)} />}
       {person && <TenantSheet leaseId={leaseId} onClose={() => setPerson(false)} />}
       {left && <TenantLeft name={left} onProperty={() => setLeft(null)} onClose={() => setLeft(null)} />}

@@ -54,6 +54,7 @@ CREATE TYPE lease_status        AS ENUM (
     'cancelled'
 );
 CREATE TYPE member_role         AS ENUM ('responsible', 'co_tenant');
+CREATE TYPE move_in_status      AS ENUM ('draft', 'sent', 'confirmed');
 CREATE TYPE contract_source     AS ENUM ('generated', 'uploaded_external');
 CREATE TYPE contract_status     AS ENUM ('draft', 'sent', 'partially_signed', 'signed', 'void');
 CREATE TYPE signature_check     AS ENUM ('not_checked', 'auto_ok', 'mismatch', 'manual_ok', 'invalid');
@@ -618,6 +619,48 @@ CREATE TABLE rent_offers (
     terms           jsonb NOT NULL DEFAULT '{}',
     updated_at      timestamptz NOT NULL DEFAULT now()
 );
+
+-- «Як тут усе працює» (ADR 0062): інструкція до квартири, одна для всіх орендарів. Там паролі Wi-Fi
+-- й коди дверей, тож увесь вміст — Fernet. Архівація квартири рядок не стирає, це робить модуль guide.
+CREATE TABLE property_guides (
+    property_id     uuid PRIMARY KEY REFERENCES properties(id) ON DELETE CASCADE,
+    items_enc       text NOT NULL,
+    updated_at      timestamptz NOT NULL
+);
+
+-- «Стан при заселенні» (ADR 0062): власник описує, орендар підтверджує, далі не змінюється.
+CREATE TABLE lease_move_in (
+    lease_id        uuid PRIMARY KEY REFERENCES leases(id) ON DELETE CASCADE,
+    keys_note       text CHECK (char_length(keys_note) <= 1000),
+    appliances_note text CHECK (char_length(appliances_note) <= 1000),
+    damages_note    text CHECK (char_length(damages_note) <= 1000),
+    status          move_in_status NOT NULL DEFAULT 'draft',
+    revision        int NOT NULL DEFAULT 0 CHECK (revision >= 0),   -- росте з кожним надсиланням
+    sent_at         timestamptz,
+    confirmed_at    timestamptz,
+    confirmed_by    uuid REFERENCES users(id),
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT lease_move_in_sent CHECK (
+        (status = 'draft') = (sent_at IS NULL) AND (status = 'draft' OR revision > 0)
+    ),
+    CONSTRAINT lease_move_in_confirmed CHECK (
+        (status = 'confirmed') = (confirmed_at IS NOT NULL)
+        AND (confirmed_at IS NULL) = (confirmed_by IS NULL)
+    )
+);
+
+CREATE TABLE lease_move_in_photos (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    lease_id        uuid NOT NULL REFERENCES lease_move_in(lease_id) ON DELETE CASCADE,
+    storage_key     text NOT NULL UNIQUE,         -- JPEG без EXIF
+    position        smallint NOT NULL CHECK (position >= 0),
+    width           int NOT NULL CHECK (width > 0),
+    height          int NOT NULL CHECK (height > 0),
+    caption         text CHECK (char_length(caption) <= 40),
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_lease_move_in_photos_lease ON lease_move_in_photos(lease_id, position);
 
 -- =====================================================================
 --  6. ДОГОВОРИ (підписання через портал Дії)

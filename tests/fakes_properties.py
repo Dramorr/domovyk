@@ -300,6 +300,10 @@ class FakePropertiesRepository:
         for ph in [p for p in self.db.photos.values() if p.property_id == property_id]:
             del self.db.photos[ph.id]
 
+    async def lock_owned(self, property_id: uuid.UUID, owner_user_id: uuid.UUID) -> bool:
+        p = self.db.properties.get(property_id)
+        return p is not None and p.archived_at is None and p.data.owner_user_id == owner_user_id
+
     async def archive_property(self, property_id: uuid.UUID, at: datetime) -> None:
         for v in [v for v in self.db.verifications.values() if v.property_id == property_id]:
             del self.db.verifications[v.id]

@@ -11,7 +11,14 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
-from domovyk.domain.leases import OPEN_STATUSES, LeaseOrigin, LeaseStatus, MemberRole, PayMethod
+from domovyk.domain.leases import (
+    OPEN_STATUSES,
+    RENTED_STATUSES,
+    LeaseOrigin,
+    LeaseStatus,
+    MemberRole,
+    PayMethod,
+)
 from domovyk.modules.leases.models import (
     LeaseHiddenRow,
     LeaseInviteRow,
@@ -126,6 +133,9 @@ class LeasesRepository(Protocol):
     async def statuses_on_units(
         self, unit_ids: list[uuid.UUID]
     ) -> list[tuple[uuid.UUID, LeaseStatus]]: ...
+    async def rented_on_units(
+        self, unit_ids: list[uuid.UUID], landlord_id: uuid.UUID
+    ) -> list[LeaseRecord]: ...
     async def count_open_for_user(self, user_id: uuid.UUID) -> int: ...
     async def count_open_as_responsible(self, user_id: uuid.UUID) -> int: ...
     async def members(self, lease_id: uuid.UUID) -> list[MemberRecord]: ...
@@ -355,6 +365,24 @@ class SqlLeasesRepository:
             select(LeaseRow.id, LeaseRow.status).where(LeaseRow.unit_id.in_(unit_ids))
         )
         return [(r[0], r[1]) for r in rows]
+
+    async def rented_on_units(
+        self, unit_ids: list[uuid.UUID], landlord_id: uuid.UUID
+    ) -> list[LeaseRecord]:
+        """Оренди, що були чинними, — і прибрані власником зі списку теж: гроші ж надходили."""
+        if not unit_ids:
+            return []
+        rows = await self._s.scalars(
+            select(LeaseRow)
+            .where(
+                LeaseRow.unit_id.in_(unit_ids),
+                LeaseRow.landlord_user_id == landlord_id,
+                LeaseRow.status.in_(list(RENTED_STATUSES)),
+            )
+            .order_by(LeaseRow.start_date)
+            .execution_options(populate_existing=True)
+        )
+        return [_lease(r) for r in rows]
 
     async def count_open_for_user(self, user_id: uuid.UUID) -> int:
         member = select(LeaseMemberRow.lease_id).where(
