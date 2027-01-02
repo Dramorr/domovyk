@@ -38,6 +38,7 @@ import { PaySheet } from "./Payments";
 import { PaymentsPaper } from "./PaymentsPaper";
 import { dayOf } from "./ShowingDays";
 import { ShowingAsk, ShowingSheet } from "./Showings";
+import { TenantSheet } from "./TenantSheet";
 import { leaseError } from "./TermsForm";
 
 const k = (key: string) => t(key as TextKey);
@@ -52,6 +53,9 @@ const SIGNING = ["draft", "awaiting_tenant", "awaiting_signatures"];
 export function onPath(l: Lease): boolean {
   return SIGNING.includes(l.status) || (l.status === "active" && l.start_date > dayOf(new Date()));
 }
+
+/** Поки оформлюють і чекають заїзду, власник бачить оренду на сторінці квартири. */
+const onProperty = (l: Lease): boolean => l.my_role === "landlord" && onPath(l);
 
 export function LeaseBody({
   l,
@@ -399,6 +403,7 @@ export function LeaseBody({
 // ------------------------------------------------------------ оренда очима орендаря
 
 export type LeaseNav = {
+  onLease: (leaseId: string) => void;
   onChat: (leaseId: string) => void;
   onMeters: (leaseId: string) => void;
   onSection: (leaseId: string, section: "payments" | "contract") => void;
@@ -427,6 +432,7 @@ export function LeaseView({
   const { data: l, error: failed, set: setL, reload: reloadLease } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]), initial, `lease:${id}`);
   const { data: ov, reload: reloadOv } = useLiveData<LeaseOverview>(useCallback(() => api.leaseOverview(id), [id]), null, `lease-overview:${id}`);
   const [paying, setPaying] = useState<Charge | null>(null);
+  const [person, setPerson] = useState(false);
 
   const reload = useCallback(
     (lease?: Lease) => {
@@ -459,7 +465,7 @@ export function LeaseView({
   return (
     <>
       {failed && <p className="error">{failed}</p>}
-      {!path && <LeasePaper l={l} life={life} onChat={() => nav.onChat(id)} onPay={setPaying} onSection={(section) => nav.onSection(id, section)} />}
+      {!path && <LeasePaper l={l} life={life} onChat={() => nav.onChat(id)} onPay={setPaying} onSection={(section) => nav.onSection(id, section)} onMeters={() => nav.onMeters(id)} onPerson={() => setPerson(true)} />}
       {path && charge && (
         <Strip
           title={chargeTitle(charge)}
@@ -489,11 +495,12 @@ export function LeaseView({
         )}
       </LeaseBody>
       {paying && <PaySheet charge={paying} address={leaseAddress(l)} webApp={webApp} onClose={() => setPaying(null)} onDone={() => reload()} />}
+      {person && <TenantSheet leaseId={id} onClose={() => setPerson(false)} />}
     </>
   );
 }
 
-/** Сторінка оренди: зі списку, зі сповіщення чи з історії. Живу оренду власника показує об'єкт. */
+/** Сторінка оренди: з квартири, зі списку, зі сповіщення чи з історії. До заїзду власникові її показує квартира. */
 export function LeaseCard({
   id,
   webApp,
@@ -505,28 +512,28 @@ export function LeaseCard({
   webApp: WebApp;
   nav: LeaseNav;
   onBack: () => void;
-  /** Власник живої оренди бачить її на сторінці квартири (ADR 0023). */
+  /** До сторінки квартири: шлях до заїзду — там, і «Назад» із чинної оренди веде туди ж (ADR 0061). */
   onLandlord: (propertyId: string) => void;
 }) {
-  // Щойно були тут — сторінка одразу є. Живу оренду власника показує об'єкт, тож її ще перевіримо.
-  const [ready, setReady] = useState(() => {
+  // Щойно були тут — сторінка одразу є.
+  const [lease, setLease] = useState<Lease | null>(() => {
     const known = recall<Lease>(`lease:${id}`);
-    return !!known && known.my_role !== "landlord";
+    return known && !onProperty(known) ? known : null;
   });
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api
       .lease(id)
       .then((l) => {
-        if (l.my_role === "landlord" && !["cancelled", "ended"].includes(l.status)) onLandlord(l.property_id);
-        else setReady(true);
+        if (onProperty(l)) onLandlord(l.property_id);
+        else setLease(l);
       })
       .catch((e: unknown) => setError(errorText(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   return (
-    <Screen onBack={onBack}>
-      {error ? <p className="error">{error}</p> : ready ? <LeaseView id={id} webApp={webApp} nav={nav} onGone={onBack} /> : <div className="skeleton" style={{ height: 200 }} />}
+    <Screen onBack={lease?.my_role === "landlord" && ["active", "ending"].includes(lease.status) ? () => onLandlord(lease.property_id) : onBack}>
+      {error ? <p className="error">{error}</p> : lease ? <LeaseView id={id} webApp={webApp} nav={nav} onGone={onBack} /> : <div className="skeleton" style={{ height: 200 }} />}
     </Screen>
   );
 }

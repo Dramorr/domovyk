@@ -368,6 +368,7 @@ export function App() {
 
   // Куди ведуть рядки оренди — однаково з об'єкта, з головної орендаря й зі сторінки оренди.
   const leaseNav: LeaseNav = {
+    onLease: (id) => push({ name: "lease", id }),
     onChat: (id) => push({ name: "chat", id }),
     onMeters: (leaseId) => push({ name: "meters", leaseId }),
     onSection: (id, section) => push({ name: "lease-section", id, section }),
@@ -547,7 +548,6 @@ export function App() {
           webApp={webApp}
           onBack={back}
           nav={leaseNav}
-          // Власник живої оренди бачить її на сторінці квартири (ADR 0023).
           onLandlord={toProperty}
         />
       );
