@@ -758,6 +758,17 @@ CREATE TABLE utility_providers (
 );
 CREATE INDEX idx_utility_providers_city ON utility_providers(city_code);
 
+-- Тарифи постачальників для населення (FR-UTL-4, ADR 0060): новий рядок міграцією, старі лишаються —
+-- минулі місяці рахуються за тодішнім тарифом.
+CREATE TABLE utility_tariffs (
+    id              serial PRIMARY KEY,
+    provider_id     int NOT NULL REFERENCES utility_providers(id) ON DELETE CASCADE,
+    kind            meter_kind NOT NULL,
+    rate            numeric(10,4) NOT NULL CHECK (rate > 0),
+    valid_from      date NOT NULL,
+    UNIQUE (provider_id, kind, valid_from)
+);
+
 CREATE TABLE meters (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     property_id         uuid NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
@@ -768,11 +779,18 @@ CREATE TABLE meters (
     label               text CHECK (label IS NULL OR char_length(label) <= 40),  -- 'Кухня', 'Ванна'
     submits             party_role NOT NULL DEFAULT 'tenant',   -- хто подає показники
     pays                party_role NOT NULL DEFAULT 'tenant',   -- хто платить
-    tariff              numeric(10,4) CHECK (tariff IS NULL OR tariff > 0),  -- ручний тариф, опційно (FR-UTL-4)
     is_active           boolean NOT NULL DEFAULT true,
     created_at          timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_meters_property ON meters(property_id);
+
+-- Власний тариф лічильника, з якого місяця; rate NULL — знову за довідником.
+CREATE TABLE meter_tariffs (
+    meter_id        uuid NOT NULL REFERENCES meters(id) ON DELETE CASCADE,
+    valid_from      date NOT NULL,
+    rate            numeric(10,4) CHECK (rate > 0),
+    PRIMARY KEY (meter_id, valid_from)
+);
 
 CREATE TABLE meter_readings (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -38,6 +38,10 @@ async def test_meters_and_readings_db(
     gas = next(p for p in view.providers if MeterKind.GAS in p.meter_kinds)
     water = next(p for p in view.providers if MeterKind.WATER_COLD in p.meter_kinds)
 
+    # Довідник тарифів із міграції (ADR 0060).
+    assert gas.rates == {MeterKind.GAS: Decimal("7.9600")}
+    assert water.rates == {MeterKind.WATER_COLD: Decimal("56.3800")}
+
     with pytest.raises(InvalidInput):  # газовий постачальник не приймає воду
         await s.utilities.add_meter(
             OWNER, data.property_id, MeterIn(kind=MeterKind.WATER_COLD, provider_id=gas.id)
@@ -62,6 +66,14 @@ async def test_meters_and_readings_db(
     assert result.reading.estimate == Decimal("202.62")
     with pytest.raises(InvalidInput):
         await s.utilities.submit_reading(TENANT, meter.id, "15.4")
+    # Без власного тарифу — за довідником; двічі за місяць — один рядок.
+    for tariff, total in ((Decimal(50), "250.00"), (None, "281.90")):
+        edited = MeterIn(
+            kind=MeterKind.WATER_COLD, provider_id=water.id, label="Ванна", tariff=tariff
+        )
+        view = await s.utilities.update_meter(OWNER, meter.id, edited)
+        assert view.meters[0].tariff == tariff
+        assert view.meters[0].readings[0].estimate == Decimal(total)
 
     tenant = await s.utilities.for_lease(TENANT, lease.id)
     assert [r.value for r in tenant.meters[0].readings] == [Decimal("15.500"), Decimal("10.500")]
