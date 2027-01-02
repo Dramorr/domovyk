@@ -294,6 +294,15 @@ class LeaseOut(LeaseSummary):
     application_id: uuid.UUID | None = None  # заявка, з якої оренда виросла
 
 
+class RentalPeriod(BaseModel):
+    """Коли квартиру справді здавали: кінець — з урахуванням розірвання (ADR 0062)."""
+
+    lease_id: uuid.UUID
+    status: LeaseStatus  # active / ending / ended
+    start_date: date
+    last_day: date
+
+
 class LeaseForContract(BaseModel):
     """Що потрібно модулю contracts: оренда, сторони, об'єкт і відбиток погоджених умов."""
 

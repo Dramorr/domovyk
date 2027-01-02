@@ -44,6 +44,7 @@ from domovyk.domain.payments import (
     clean_amount,
     clean_note,
     iban_matches,
+    income_years,
     name_matches,
     receipt_mismatches,
     reminder_offset,
@@ -64,10 +65,13 @@ from domovyk.modules.payments.schemas import (
     CashIn,
     ChargeOut,
     DecisionIn,
+    IncomeMonth,
+    IncomeYear,
     PayInfo,
     PaymentOut,
     PaymentsOverview,
     PlannedRent,
+    PropertyIncome,
     UtilityChargeIn,
 )
 from domovyk.modules.users.service import UsersService
@@ -81,6 +85,7 @@ __all__ = [
     "PaymentsConfig",
     "PaymentsOverview",
     "PaymentsService",
+    "PropertyIncome",
     "UtilityChargeIn",
 ]
 
@@ -172,6 +177,29 @@ class PaymentsService:
             charges=out,
             awaiting_my_decision=pending if info.lease.my_role == "landlord" else 0,
             schedule=_schedule(info, charges),
+        )
+
+    async def income(self, telegram_uid: int, property_id: uuid.UUID) -> PropertyIncome:
+        """«Надходження»: підтверджена орендна плата по місяцях. Лише власник (ADR 0062)."""
+        periods = await self._leases.rental_periods(telegram_uid, property_id)
+        async with self._tx.begin() as tx:
+            received = await self._repo(tx).rent_received([p.lease_id for p in periods])
+        today = to_kyiv(self._clock.now()).date()
+        years = income_years([(p.start_date, p.last_day) for p in periods], received, today)
+        return PropertyIncome(
+            property_id=property_id,
+            years=[
+                IncomeYear(
+                    year=y.year,
+                    total=y.total,
+                    rented=y.rented,
+                    vacant=y.vacant,
+                    months=[
+                        IncomeMonth(month=m.month, amount=m.amount, state=m.state) for m in y.months
+                    ],
+                )
+                for y in years
+            ],
         )
 
     async def pay_info(self, telegram_uid: int, charge_id: uuid.UUID) -> PayInfo:

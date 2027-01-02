@@ -10,7 +10,7 @@ import { t } from "../i18n";
 import { badNamePart, nameError, NameFields, toNameForm, type NameForm } from "../nameFields";
 import { confirm, type WebApp } from "../telegram";
 import { Icon } from "../icons";
-import { Avatar, Divider, errorCode, errorField, errorText, formatPhone, Screen } from "../ui";
+import { Avatar, errorCode, errorField, errorText, formatPhone, Screen, ScreenEnd } from "../ui";
 
 const AVATAR_MAX_MB = 15; // як avatar_max_bytes на бекенді
 
@@ -204,12 +204,11 @@ export function Profile({
       <h2 className="section-title">{t("prof_tab_reviews")}</h2>
       <p className="hint">{t("prof_reviews_empty")}</p>
 
-      <div className="screen-end">
-        <Divider />
+      <ScreenEnd>
         <button className="link danger" onClick={deleteAccount} disabled={busy}>
           {t("prof_delete")}
         </button>
-      </div>
+      </ScreenEnd>
 
       {(dirty || message || error) && (
         <div className="sticky-actions">

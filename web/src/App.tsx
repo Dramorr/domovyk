@@ -5,7 +5,7 @@ import { forgetDeals } from "./dealCache";
 import { t } from "./i18n";
 import { Chat } from "./screens/Chat";
 import { PropertyList } from "./screens/LandlordHome";
-import { LeaseCard, type LeaseNav, LeaseSectionScreen } from "./screens/LeaseCard";
+import { LeaseCard, type LeaseNav, type LeasePart, LeaseSectionScreen } from "./screens/LeaseCard";
 import { LeaseSigned } from "./screens/LeaseSigned";
 import { InviteAccept, InviteShare, LeaseForm, LeaseNotifications, offerToKeep } from "./screens/Leases";
 import { FeedbackSheet } from "./screens/Feedback";
@@ -51,7 +51,7 @@ type Route =
   | { name: "mod-case"; vid: string }
   | { name: "mod-sig"; sid: string }
   | { name: "lease"; id: string }
-  | { name: "lease-section"; id: string; section: "payments" | "contract" }
+  | { name: "lease-section"; id: string; section: LeasePart }
   | { name: "property-section"; id: string; section: "applications" | "history" }
   | { name: "rent-offer"; id: string }
   | { name: "lease-edit"; id: string }

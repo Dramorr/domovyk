@@ -1,27 +1,29 @@
 // Чинна оренда й договір на аркушах (ADR 0058, 0060): на першому — найближча оплата, посилання, чат і дзвінок,
 // на другому — розділи договору, підписи й сам документ. Розірвання — під аркушем, у шторці.
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 
-import { api, type Charge, type ContractState, type Lease, type LeaseOverview, type PaymentsOverview } from "../api/client";
+import { api, type Charge, type ContractState, type Guide, type Lease, type LeaseOverview, type PaymentsOverview } from "../api/client";
 import { t, type TextKey } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { useLiveData, useOnline } from "../live";
 import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
 import { dayMonth, isFresh, markSeen, money, StateLine } from "../sections";
-import { Avatar, Divider, errorText, formatDate, Sheet, toast } from "../ui";
+import { Avatar, errorText, formatDate, ScreenEnd, Sheet, toast } from "../ui";
 import { Unfold } from "../unfold";
 import { downloadContract } from "./Contract";
 import { contractSide, leaseHead, LeasePeople, payText, phoneCell, ROLES, useDeskTint } from "./DealPath";
 import { termsLines } from "./Leases";
+import { GuideFacts } from "./Guide";
+import type { LeasePart } from "./LeaseCard";
 import { Big, OnlineContext, PaperHead, Row, Sides, type Action, type Cell } from "./Paper";
 import { periodText } from "./PaperTerms";
 
 const k = (key: string) => t(key as TextKey);
 
 /** «7 листопада 2027»: строк оренди може бути й через рік. */
-const fullDate = (iso: string) => `${dayMonth(iso)} ${iso.slice(0, 4)}`;
+export const fullDate = (iso: string) => `${dayMonth(iso)} ${new Date(iso).toLocaleDateString("uk-UA", { timeZone: "Europe/Kyiv", year: "numeric" })}`;
 
 /** Один аркуш на столі — без стосу під ним. */
 export function Desk({ children }: { children: ReactNode }) {
@@ -100,9 +102,32 @@ function PaperLink({ icon, label, mark, onClick }: { icon: IconName; label: stri
   );
 }
 
+/** «Як тут усе працює» від власника: коди й паролі, тож лише тут, на аркуші. Кружок — написано або змінено. */
+function GuideFold({ leaseId, version }: { leaseId: string; version: string }) {
+  // Вантажимо наперед: розділ розгортається одразу на повну висоту.
+  const { data, error } = useLiveData<Guide>(useCallback(() => api.leaseGuide(leaseId), [leaseId]), null, `lease-guide:${leaseId}`);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const key = `${leaseId}:guide`;
+  return (
+    <Fold
+      icon="key"
+      label={t("gd_section")}
+      end={isFresh(key, version) && <i className="sec-dot" role="img" aria-label={t("sec_new")} />}
+      onToggle={() => {
+        markSeen(key, version);
+        redraw();
+      }}
+    >
+      {data ? <GuideFacts items={data.items} /> : error ? <p className="error">{error}</p> : <div className="skeleton" />}
+    </Fold>
+  );
+}
+
 export function LeasePaper({
   l,
   life,
+  moveIn,
+  guideAt,
   onChat,
   onPay,
   onSection,
@@ -111,9 +136,12 @@ export function LeasePaper({
 }: {
   l: Lease;
   life: Life;
+  /** Окремо від `life`: стан при заселенні видно й після завершення оренди. */
+  moveIn: LeaseOverview["move_in"];
+  guideAt: LeaseOverview["guide_at"];
   onChat: () => void;
   onPay?: (charge: Charge) => void;
-  onSection: (section: "payments" | "contract") => void;
+  onSection: (section: LeasePart) => void;
   /** Лічильники заповнює власник, тож у нього це окремий рядок (ADR 0061). */
   onMeters: () => void;
   onPerson?: () => void;
@@ -164,6 +192,10 @@ export function LeasePaper({
           {l.status !== "cancelled" && <PaperLink icon="wallet" label={t("pay_section")} mark={task || (!landlord && fresh("payments"))} onClick={() => open("payments")} />}
           {landlord && l.status !== "cancelled" && <PaperLink icon="meter" label={t("mt_title")} mark={live && life?.meters === 0} onClick={onMeters} />}
           <PaperLink icon="doc" label={t("ls_tab_contract")} mark={fresh("contract")} onClick={() => open("contract")} />
+          {(moveIn || (landlord && live)) && (
+            <PaperLink icon="photo" label={t("mi_title")} mark={live && l.my_role === "responsible" && moveIn?.status === "sent"} onClick={() => onSection("move-in")} />
+          )}
+          {live && !landlord && guideAt && <GuideFold leaseId={l.id} version={guideAt} />}
         </nav>
         <Sides sides={[]} cells={cells} acts={acts} />
       </Desk>
@@ -174,11 +206,32 @@ export function LeasePaper({
 // ------------------------------------------------------------ договір
 
 /** Розділ договору: рядок на всю ширину паперу, що розгортається на місці. */
-export function Fold({ icon, label, end, start = false, children }: { icon?: IconName; label: string; end?: ReactNode; start?: boolean; children: ReactNode }) {
+export function Fold({
+  icon,
+  label,
+  end,
+  start = false,
+  onToggle,
+  children,
+}: {
+  icon?: IconName;
+  label: string;
+  end?: ReactNode;
+  start?: boolean;
+  onToggle?: () => void;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(start);
   return (
     <div className="paper-fold">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          onToggle?.();
+        }}
+      >
         {icon && <Icon name={icon} size={20} />}
         <span>{label}</span>
         {end}
@@ -380,14 +433,13 @@ export function LeaseContract({
         </>
       )}
       {(until || leave) && (
-        <>
-          <Divider />
+        <ScreenEnd>
           {leave ?? (
             <button type="button" className="link danger" disabled={busy} onClick={() => setEnding(true)}>
               {t("ls_term_start")}
             </button>
           )}
-        </>
+        </ScreenEnd>
       )}
       {ending && until && <EndSheet l={l} until={until} run={run} onClose={() => setEnding(false)} />}
     </>

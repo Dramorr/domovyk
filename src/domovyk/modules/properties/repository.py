@@ -168,6 +168,10 @@ class PropertiesRepository(Protocol):
     ) -> PropertyOut | None: ...
     async def list_by_owner(self, owner_user_id: uuid.UUID) -> list[PropertyOut]: ...
     async def count_by_owner(self, owner_user_id: uuid.UUID) -> int: ...
+    async def lock_owned(self, property_id: uuid.UUID, owner_user_id: uuid.UUID) -> bool:
+        """Замкнути рядок не архівованої квартири цього власника; False — такої вже немає."""
+        ...
+
     async def update_details(
         self,
         property_id: uuid.UUID,
@@ -549,6 +553,18 @@ class SqlPropertiesRepository:
         ).all()
         units = await self._units([r[0].id for r in rows])
         return [self._to_out(r, units[r[0].id]) for r in rows]
+
+    async def lock_owned(self, property_id: uuid.UUID, owner_user_id: uuid.UUID) -> bool:
+        found = await self._s.scalar(
+            select(PropertyRow.id)
+            .where(
+                PropertyRow.id == property_id,
+                PropertyRow.owner_user_id == owner_user_id,
+                PropertyRow.archived_at.is_(None),
+            )
+            .with_for_update(key_share=True)
+        )
+        return found is not None
 
     async def count_by_owner(self, owner_user_id: uuid.UUID) -> int:
         count = await self._s.scalar(

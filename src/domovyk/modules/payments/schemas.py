@@ -90,6 +90,29 @@ class PayInfo(BaseModel):
     apartment: str | None
 
 
+class IncomeMonth(BaseModel):
+    """Плата за місяць оренди. vacant — стояла порожня після першої оренди в Домовику."""
+
+    month: int  # 1..12
+    amount: Decimal
+    state: Literal["rented", "vacant", "none"]  # none — до першої оренди або ще не настав
+
+
+class IncomeYear(BaseModel):
+    year: int
+    total: Decimal
+    rented: int  # скільки місяців здана (з тих, що вже настали)
+    vacant: int
+    months: list[IncomeMonth]  # завжди 12
+
+
+class PropertyIncome(BaseModel):
+    """«Надходження»: лише підтверджена орендна плата, записана в Домовику (ADR 0062)."""
+
+    property_id: uuid.UUID
+    years: list[IncomeYear]  # від найновішого; порожньо — оренд ще не було
+
+
 class CashIn(BaseModel):
     amount: Decimal = Field(gt=0)
     note: str | None = Field(default=None, max_length=300)

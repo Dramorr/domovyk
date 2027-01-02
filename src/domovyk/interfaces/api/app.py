@@ -24,6 +24,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -79,6 +80,7 @@ from domovyk.modules.contracts.service import (
     ReviewIn,
     SignatureCase,
 )
+from domovyk.modules.guide.service import GuideIn, GuideOut
 from domovyk.modules.leases.service import (
     InviteOut,
     InvitePreview,
@@ -103,12 +105,14 @@ from domovyk.modules.listings.service import (
     ListingOut,
     ListingState,
 )
+from domovyk.modules.movein.service import CaptionIn, ConfirmIn, MoveInIn, MoveInOut
 from domovyk.modules.overview.service import AttentionOut, LeaseOverview, PropertyOverview
 from domovyk.modules.payments.service import (
     CashIn,
     DecisionIn,
     PayInfo,
     PaymentsOverview,
+    PropertyIncome,
     UtilityChargeIn,
 )
 from domovyk.modules.properties.service import (
@@ -301,6 +305,12 @@ def create_app(
             if key in exc.details:
                 body[key] = exc.details[key]
         return JSONResponse(status_code=code, content=body)
+
+    @app.exception_handler(RequestValidationError)
+    async def _bad_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+        """Без `input`: типова відповідь повертає надіслане, а там бувають паролі й коди."""
+        detail = [{key: e[key] for key in ("type", "loc", "msg")} for e in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     def telegram_auth(
         authorization: Annotated[str | None, Header()] = None,
@@ -1073,6 +1083,67 @@ def create_app(
     @app.delete("/api/v1/charges/{charge_id}")
     async def cancel_charge(uid: Auth, charge_id: uuid.UUID) -> PaymentsOverview:
         return await svc.payments.cancel_charge(uid, charge_id)
+
+    # ------------------------------------------- сторінка зданої квартири (ADR 0062)
+
+    @app.get("/api/v1/properties/{property_id}/income")
+    async def property_income(uid: Auth, property_id: uuid.UUID) -> PropertyIncome:
+        return await svc.payments.income(uid, property_id)
+
+    @app.get("/api/v1/properties/{property_id}/guide")
+    async def property_guide(uid: Auth, property_id: uuid.UUID) -> GuideOut:
+        return await svc.guide.for_property(uid, property_id)
+
+    @app.put("/api/v1/properties/{property_id}/guide")
+    async def save_guide(uid: Auth, property_id: uuid.UUID, body: GuideIn) -> GuideOut:
+        return await svc.guide.save(uid, property_id, body)
+
+    @app.get("/api/v1/leases/{lease_id}/guide")
+    async def lease_guide(uid: Auth, lease_id: uuid.UUID) -> GuideOut:
+        return await svc.guide.for_lease(uid, lease_id)
+
+    @app.get("/api/v1/leases/{lease_id}/move-in")
+    async def move_in(uid: Auth, lease_id: uuid.UUID) -> MoveInOut:
+        return await svc.movein.get(uid, lease_id)
+
+    @app.put("/api/v1/leases/{lease_id}/move-in")
+    async def save_move_in(uid: Auth, lease_id: uuid.UUID, body: MoveInIn) -> MoveInOut:
+        return await svc.movein.save(uid, lease_id, body)
+
+    @app.post("/api/v1/leases/{lease_id}/move-in/photos", status_code=status.HTTP_201_CREATED)
+    async def add_move_in_photo(
+        uid: Auth, lease_id: uuid.UUID, file: Annotated[UploadFile, File()]
+    ) -> MoveInOut:
+        data = await file.read(PHOTO_MAX_BYTES + 1)  # завелике відхилить сервіс
+        return await svc.movein.add_photo(uid, lease_id, data)
+
+    @app.get("/api/v1/leases/{lease_id}/move-in/photos/{photo_id}")
+    async def move_in_photo(uid: Auth, lease_id: uuid.UUID, photo_id: uuid.UUID) -> Response:
+        return _photo(await svc.movein.photo_file(uid, lease_id, photo_id))
+
+    @app.put("/api/v1/leases/{lease_id}/move-in/photos/{photo_id}")
+    async def caption_move_in_photo(
+        uid: Auth, lease_id: uuid.UUID, photo_id: uuid.UUID, body: CaptionIn
+    ) -> MoveInOut:
+        return await svc.movein.set_caption(uid, lease_id, photo_id, body.caption)
+
+    @app.delete("/api/v1/leases/{lease_id}/move-in/photos/{photo_id}")
+    async def delete_move_in_photo(
+        uid: Auth, lease_id: uuid.UUID, photo_id: uuid.UUID
+    ) -> MoveInOut:
+        return await svc.movein.delete_photo(uid, lease_id, photo_id)
+
+    @app.post("/api/v1/leases/{lease_id}/move-in/send")
+    async def send_move_in(uid: Auth, lease_id: uuid.UUID) -> MoveInOut:
+        return await svc.movein.send(uid, lease_id)
+
+    @app.post("/api/v1/leases/{lease_id}/move-in/reopen")
+    async def reopen_move_in(uid: Auth, lease_id: uuid.UUID) -> MoveInOut:
+        return await svc.movein.reopen(uid, lease_id)
+
+    @app.post("/api/v1/leases/{lease_id}/move-in/confirm")
+    async def confirm_move_in(uid: Auth, lease_id: uuid.UUID, body: ConfirmIn) -> MoveInOut:
+        return await svc.movein.confirm(uid, lease_id, body.revision)
 
     # -------------------------------------------- лічильники (M5, FR-UTL-1..4)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,7 +27,7 @@ from domovyk.config import Settings
 from domovyk.core.clock import Clock, system_clock
 from domovyk.core.crypto import Cipher
 from domovyk.core.db import make_engine, make_sessionmaker
-from domovyk.core.tx import SqlTxManager
+from domovyk.core.tx import SqlTxManager, Tx
 from domovyk.modules.analytics.repository import SqlEventsRepository
 from domovyk.modules.analytics.service import AnalyticsService
 from domovyk.modules.applications.repository import SqlApplicationsRepository
@@ -38,12 +39,16 @@ from domovyk.modules.chat.service import ChatService
 from domovyk.modules.contracts.repository import SqlContractsRepository
 from domovyk.modules.contracts.service import ContractsConfig, ContractsService
 from domovyk.modules.feedback.service import FeedbackConfig, FeedbackService
+from domovyk.modules.guide.repository import SqlGuideRepository
+from domovyk.modules.guide.service import GuideService
 from domovyk.modules.leases.repository import SqlLeasesRepository
 from domovyk.modules.leases.service import LeasesConfig, LeasesService
 from domovyk.modules.listings.repository import SqlListingsRepository
 from domovyk.modules.listings.service import ListingsConfig, ListingsService
 from domovyk.modules.moderation.repository import SqlModerationRepository
 from domovyk.modules.moderation.service import ModerationService
+from domovyk.modules.movein.repository import SqlMoveInRepository
+from domovyk.modules.movein.service import MoveInConfig, MoveInService
 from domovyk.modules.notifications.repository import SqlNotificationsRepository
 from domovyk.modules.notifications.service import NotificationsService
 from domovyk.modules.overview.service import OverviewService
@@ -79,6 +84,8 @@ class Services:
     showings: ShowingsService
     applications: ApplicationsService
     feedback: FeedbackService
+    guide: GuideService
+    movein: MoveInService
     overview: OverviewService
 
 
@@ -132,16 +139,37 @@ def contracts_config(settings: Settings) -> ContractsConfig:
     )
 
 
-def wire_auth(users: UsersService, auth: AuthService) -> None:
-    """Видалений акаунт лишається без пароля й сесій (FR-USR-5)."""
-    users.set_deleted_hook(auth.forget)
+def wire_auth(users: UsersService, auth: AuthService, guide: GuideService) -> None:
+    """Видалений акаунт лишається без пароля, сесій і кодів від своїх квартир (FR-USR-5)."""
+
+    async def forget(tx: Tx, user_id: uuid.UUID) -> None:
+        await auth.forget(tx, user_id)
+        await guide.erase_for_owner(tx, user_id)
+
+    users.set_deleted_hook(forget)
 
 
 def wire_contracts(users: UsersService, leases: LeasesService, contracts: ContractsService) -> None:
-    """Договір формується з погоджених умов, йде за ПІБ із профілю і зникає разом з орендою."""
+    """Договір формується з погоджених умов і йде за ПІБ із профілю."""
     users.set_renamed_hook(contracts.on_renamed)
-    leases.set_purge_hook(contracts.delete_files_for_lease)
     leases.set_agreed_hook(contracts.form_if_ready)
+
+
+def wire_cleanup(
+    properties: PropertiesService,
+    leases: LeasesService,
+    contracts: ContractsService,
+    guide: GuideService,
+    movein: MoveInService,
+) -> None:
+    """Що каскад БД не прибере: файли стертої оренди й інструкція архівованої квартири."""
+
+    async def purge_lease_files(lease_id: uuid.UUID) -> None:
+        await contracts.delete_files_for_lease(lease_id)
+        await movein.delete_files_for_lease(lease_id)
+
+    leases.set_purge_hook(purge_lease_files)
+    properties.set_archived_hook(guide.erase)
 
 
 def wire_guards(users: UsersService, properties: PropertiesService, leases: LeasesService) -> None:
@@ -335,9 +363,21 @@ class Container:
             clock,
             ApplicationsConfig(),
         )
+        guide = GuideService(tx, SqlGuideRepository, properties, leases, cipher, clock)
+        movein = MoveInService(
+            tx,
+            SqlMoveInRepository,
+            leases,
+            notifications,
+            storage,
+            images,
+            clock,
+            MoveInConfig(retention_months=settings.contract_retention_months),
+        )
         wire_guards(users, properties, leases)
-        wire_auth(users, auth)
+        wire_auth(users, auth, guide)
         wire_contracts(users, leases, contracts)
+        wire_cleanup(properties, leases, contracts, guide, movein)
         wire_listings(users, properties, leases, listings)
         listings.set_published_hook(search.on_published)
         leases.set_cancelled_hook(applications.on_lease_cancelled)
@@ -359,8 +399,19 @@ class Container:
             showings=showings,
             applications=applications,
             feedback=FeedbackService(tx, users, notifications, analytics, clock, FeedbackConfig()),
+            guide=guide,
+            movein=movein,
             overview=OverviewService(
-                properties, listings, applications, leases, contracts, payments, utilities
+                properties,
+                listings,
+                applications,
+                leases,
+                contracts,
+                payments,
+                utilities,
+                guide,
+                movein,
+                clock=clock,
             ),
         )
 

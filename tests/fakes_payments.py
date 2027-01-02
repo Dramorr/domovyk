@@ -5,10 +5,11 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
-from domovyk.domain.payments import ChargeStatus, PaymentStatus
+from domovyk.domain.payments import RECEIVED, ChargeStatus, PaymentStatus
 from domovyk.modules.payments.repository import (
     ChargeRecord,
     NewCharge,
@@ -98,3 +99,11 @@ class FakePaymentsRepository:
             for p in self.db.payments.values()
             if p.status is PaymentStatus.PENDING_LANDLORD and p.created_at < before
         ]
+
+    async def rent_received(self, lease_ids: list[uuid.UUID]) -> dict[date, Decimal]:
+        out: dict[date, Decimal] = {}
+        for p in self.db.payments.values():
+            c = self.db.charges[p.charge_id]
+            if c.lease_id in lease_ids and c.kind == "rent" and p.status in RECEIVED:
+                out[c.period_month] = out.get(c.period_month, Decimal(0)) + p.amount
+        return out

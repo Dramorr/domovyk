@@ -8,12 +8,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
 from domovyk.domain.leases import PayMethod
-from domovyk.domain.payments import ChargeStatus, PaymentStatus
+from domovyk.domain.payments import RECEIVED, ChargeKind, ChargeStatus, PaymentStatus
 from domovyk.modules.payments.models import ChargeRow, PaymentRow
 
 
@@ -101,6 +101,7 @@ class PaymentsRepository(Protocol):
     async def reference_exists(self, reference: str) -> bool: ...
     async def auto_accepted_before(self, before: datetime) -> list[PaymentRecord]: ...
     async def pending_before(self, before: datetime) -> list[PaymentRecord]: ...
+    async def rent_received(self, lease_ids: list[uuid.UUID]) -> dict[date, Decimal]: ...
 
 
 def _charge(r: ChargeRow) -> ChargeRecord:
@@ -260,3 +261,19 @@ class SqlPaymentsRepository:
             )
         )
         return [_payment(r) for r in rows]
+
+    async def rent_received(self, lease_ids: list[uuid.UUID]) -> dict[date, Decimal]:
+        """Отримана орендна плата за місяцями нарахувань — однією сумою на місяць."""
+        if not lease_ids:
+            return {}
+        rows = await self._s.execute(
+            select(ChargeRow.period_month, func.sum(PaymentRow.amount))
+            .join(PaymentRow, PaymentRow.charge_id == ChargeRow.id)
+            .where(
+                ChargeRow.lease_id.in_(lease_ids),
+                ChargeRow.kind == ChargeKind.RENT.value,
+                PaymentRow.status.in_(list(RECEIVED)),
+            )
+            .group_by(ChargeRow.period_month)
+        )
+        return {r[0]: r[1] for r in rows}

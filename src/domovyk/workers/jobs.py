@@ -26,7 +26,7 @@ async def send_notifications(services: Services, notifier: Notifier, mini_app_ur
 
 
 async def purge_ownership_documents(services: Services) -> int:
-    """Нічне прибирання: скасовані оренди, неперевірені об'єкти, довідки, старі договори."""
+    """Нічне прибирання: скасовані оренди, неперевірені об'єкти, довідки, старі договори й стани."""
     leases = await services.leases.purge_cancelled()  # FR-LSE-9
     if leases:
         log.info("Видалено скасованих оренд: %s", leases)
@@ -39,6 +39,9 @@ async def purge_ownership_documents(services: Services) -> int:
     contracts = await services.contracts.purge_ended()  # FR-CTR-9
     if contracts:
         log.info("Стерто договорів за строком зберігання (оренд): %s", contracts)
+    move_ins = await services.movein.purge_ended()  # ADR 0062: строк — як у договорів
+    if move_ins:
+        log.info("Стерто станів при заселенні за строком зберігання (оренд): %s", move_ins)
     return purged
 
 

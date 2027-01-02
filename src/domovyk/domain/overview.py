@@ -7,13 +7,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 
-from domovyk.domain.leases import LeaseStatus
+from domovyk.domain.leases import LeaseStatus, add_months
 from domovyk.domain.listings import PUBLISHED, ListingStatus
 from domovyk.domain.properties import OwnershipStatus
+from domovyk.domain.utilities import MeterKind
 
 
 class Stage(StrEnum):
@@ -79,6 +82,17 @@ class NowCode(StrEnum):
     ALL_GOOD = "all_good"
     # Завершення
     MOVE_OUT = "move_out"
+
+
+class UpcomingKind(StrEnum):
+    """Що попереду в зданої квартири («Найближче», ADR 0062)."""
+
+    RENT = "rent"
+    DEPOSIT = "deposit"
+    UTILITIES = "utilities"
+    METERS = "meters"
+    RENEWAL = "renewal"  # вирішити, чи продовжувати договір
+    LEASE_END = "lease_end"
 
 
 class Tone(StrEnum):
@@ -215,3 +229,88 @@ def lease_now(f: LeaseFacts) -> Now:
     if tenant and f.next_charge_payable:
         return Now(NowCode.PAY_RENT, Tone.ACTION, Target.OVERVIEW, on=f.next_charge_due)
     return Now(NowCode.ALL_GOOD, Tone.OK, on=f.next_charge_due)
+
+
+# ------------------------------------------------------------ «Найближче» (ADR 0062)
+
+
+@dataclass(frozen=True)
+class DueFact:
+    """Плата, яку ще чекаємо: нарахована чи запланована договором."""
+
+    kind: UpcomingKind  # rent / deposit / utilities
+    on: date
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class MeterFact:
+    """Коли подавати показник цього лічильника далі."""
+
+    kind: MeterKind
+    start: date
+    end: date
+    open: bool
+    mine: bool  # подає власник
+
+
+@dataclass(frozen=True)
+class UpcomingFacts:
+    status: LeaseStatus
+    starts_on: date
+    ends_on: date  # кінець договору або дата розірвання
+    dues: tuple[DueFact, ...] = ()
+    meters: tuple[MeterFact, ...] = ()
+
+
+@dataclass(frozen=True)
+class Upcoming:
+    kind: UpcomingKind
+    on: date
+    now: bool = False
+    until: date | None = None
+    amount: Decimal | None = None
+    meter_kinds: tuple[MeterKind, ...] = ()
+    mine: bool = False
+
+
+_UPCOMING_ORDER = list(UpcomingKind)
+_METER_ORDER = list(MeterKind)
+
+
+def upcoming(f: UpcomingFacts, today: date, renewal_months: int) -> list[Upcoming]:
+    """Що попереду в чинній оренді, за датою. Прострочене сюди не йде: про нього каже «Зараз»."""
+    if f.status not in (LeaseStatus.ACTIVE, LeaseStatus.ENDING):
+        return []
+    out: list[Upcoming] = []
+    for kind in (UpcomingKind.RENT, UpcomingKind.DEPOSIT, UpcomingKind.UTILITIES):
+        ahead = [d for d in f.dues if d.kind is kind and d.on >= today]
+        if ahead:
+            due = min(ahead, key=lambda d: d.on)
+            out.append(Upcoming(kind, due.on, amount=due.amount))
+    out += _meter_rows(f)
+    renewal = add_months(f.ends_on, -renewal_months)
+    if f.status is LeaseStatus.ACTIVE and renewal >= today:
+        out.append(Upcoming(UpcomingKind.RENEWAL, renewal))
+    elif f.ends_on >= today:
+        out.append(Upcoming(UpcomingKind.LEASE_END, f.ends_on))
+    return sorted(out, key=lambda x: (x.on, _UPCOMING_ORDER.index(x.kind), x.mine))
+
+
+def _meter_rows(f: UpcomingFacts) -> Iterable[Upcoming]:
+    """Однакове вікно й той самий, хто подає, — один рядок."""
+    groups: dict[tuple[date, date, bool, bool], set[MeterKind]] = {}
+    for m in f.meters:
+        # Орендар подає лише поки живе: вікно до заїзду чи після виїзду — не його.
+        if not m.mine and (m.end < f.starts_on or m.start > f.ends_on):
+            continue
+        groups.setdefault((m.start, m.end, m.open, m.mine), set()).add(m.kind)
+    for (start, end, is_open, mine), kinds in groups.items():
+        yield Upcoming(
+            UpcomingKind.METERS,
+            end if is_open else start,
+            now=is_open,
+            until=end,
+            meter_kinds=tuple(sorted(kinds, key=_METER_ORDER.index)),
+            mine=mine,
+        )

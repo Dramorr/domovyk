@@ -922,6 +922,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leases/{lease_id}/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lease Guide */
+        get: operations["lease_guide_api_v1_leases__lease_id__guide_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/leases/{lease_id}/invites": {
         parameters: {
             query?: never;
@@ -1002,6 +1019,111 @@ export interface paths {
         get: operations["lease_meters_api_v1_leases__lease_id__meters_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{lease_id}/move-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Move In */
+        get: operations["move_in_api_v1_leases__lease_id__move_in_get"];
+        /** Save Move In */
+        put: operations["save_move_in_api_v1_leases__lease_id__move_in_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{lease_id}/move-in/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Move In */
+        post: operations["confirm_move_in_api_v1_leases__lease_id__move_in_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{lease_id}/move-in/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Move In Photo */
+        post: operations["add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{lease_id}/move-in/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Move In Photo */
+        get: operations["move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__get"];
+        /** Caption Move In Photo */
+        put: operations["caption_move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__put"];
+        post?: never;
+        /** Delete Move In Photo */
+        delete: operations["delete_move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{lease_id}/move-in/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen Move In */
+        post: operations["reopen_move_in_api_v1_leases__lease_id__move_in_reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leases/{lease_id}/move-in/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Move In */
+        post: operations["send_move_in_api_v1_leases__lease_id__move_in_send_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1875,6 +1997,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/properties/{property_id}/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Property Guide */
+        get: operations["property_guide_api_v1_properties__property_id__guide_get"];
+        /** Save Guide */
+        put: operations["save_guide_api_v1_properties__property_id__guide_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/properties/{property_id}/income": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Property Income */
+        get: operations["property_income_api_v1_properties__property_id__income_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/properties/{property_id}/invite": {
         parameters: {
             query?: never;
@@ -2711,6 +2868,11 @@ export interface components {
              */
             starts_at: string;
         };
+        /** Body_add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post */
+        Body_add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post: {
+            /** File */
+            file: string;
+        };
         /** Body_add_property_photo_api_v1_properties__property_id__photos_post */
         Body_add_property_photo_api_v1_properties__property_id__photos_post: {
             /** File */
@@ -2776,6 +2938,11 @@ export interface components {
          * @enum {string}
          */
         BuildingType: "old" | "soviet" | "new_build" | "private_house";
+        /** CaptionIn */
+        CaptionIn: {
+            /** Caption */
+            caption?: string | null;
+        };
         /** CashIn */
         CashIn: {
             /** Amount */
@@ -2898,6 +3065,11 @@ export interface components {
             };
             /** Total */
             total: number;
+        };
+        /** ConfirmIn */
+        ConfirmIn: {
+            /** Revision */
+            revision: number;
         };
         /** ConsentInfo */
         ConsentInfo: {
@@ -3196,6 +3368,46 @@ export interface components {
             /** Group */
             group: boolean;
         };
+        /**
+         * GuideIn
+         * @description Уся інструкція цілком: порядок у списку — порядок на екрані.
+         */
+        GuideIn: {
+            /** Items */
+            items: components["schemas"]["GuideItem"][];
+        };
+        /**
+         * GuideItem
+         * @description Один пункт інструкції. Крім «Свого», кожна тема — не більше одного разу.
+         */
+        GuideItem: {
+            /** Code */
+            code?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Title */
+            title?: string | null;
+            topic: components["schemas"]["GuideTopic"];
+        };
+        /** GuideOut */
+        GuideOut: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** Items */
+            items: components["schemas"]["GuideItem"][];
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /**
+         * GuideTopic
+         * @enum {string}
+         */
+        GuideTopic: "wifi" | "entrance" | "trash" | "water" | "heating" | "electricity" | "appliances" | "parking" | "contacts" | "other";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3215,6 +3427,34 @@ export interface components {
          * @enum {string}
          */
         Heating: "central" | "building_boiler" | "individual_gas" | "individual_electric" | "other";
+        /**
+         * IncomeMonth
+         * @description Плата за місяць оренди. vacant — стояла порожня після першої оренди в Домовику.
+         */
+        IncomeMonth: {
+            /** Amount */
+            amount: string;
+            /** Month */
+            month: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "rented" | "vacant" | "none";
+        };
+        /** IncomeYear */
+        IncomeYear: {
+            /** Months */
+            months: components["schemas"]["IncomeMonth"][];
+            /** Rented */
+            rented: number;
+            /** Total */
+            total: string;
+            /** Vacant */
+            vacant: number;
+            /** Year */
+            year: number;
+        };
         /**
          * Internet
          * @enum {string}
@@ -3460,12 +3700,15 @@ export interface components {
          * @description Сторінка оренди (орендар, співмешканець): етап і «Зараз».
          */
         LeaseOverview: {
+            /** Guide At */
+            guide_at?: string | null;
             /**
              * Lease Id
              * Format: uuid
              */
             lease_id: string;
             life?: components["schemas"]["LifeOut"] | null;
+            move_in?: components["schemas"]["MoveInBrief"] | null;
             now: components["schemas"]["NowOut"];
             stage: components["schemas"]["Stage"];
         };
@@ -3995,6 +4238,7 @@ export interface components {
             submits: components["schemas"]["PartyRole"];
             /** Tariff */
             tariff: string | null;
+            upcoming?: components["schemas"]["WindowOut"] | null;
             window: components["schemas"]["WindowOut"] | null;
         };
         /**
@@ -4033,6 +4277,87 @@ export interface components {
              */
             signatures_pending: number;
         };
+        /**
+         * MoveInBrief
+         * @description Для рядка: стан, коли він настав, скільки фото.
+         */
+        MoveInBrief: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Photos */
+            photos: number;
+            status: components["schemas"]["MoveInStatus"];
+        };
+        /** MoveInIn */
+        MoveInIn: {
+            /** Appliances */
+            appliances?: string | null;
+            /** Damages */
+            damages?: string | null;
+            /** Keys */
+            keys?: string | null;
+        };
+        /**
+         * MoveInOut
+         * @description Стан квартири на початку цієї оренди. Орендар чернетки не бачить: вона для нього порожня.
+         */
+        MoveInOut: {
+            /** Appliances */
+            appliances: string | null;
+            /** Can Confirm */
+            can_confirm: boolean;
+            /** Can Edit */
+            can_edit: boolean;
+            /** Can Reopen */
+            can_reopen: boolean;
+            /** Can Send */
+            can_send: boolean;
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /** Damages */
+            damages: string | null;
+            /** Keys */
+            keys: string | null;
+            /**
+             * Lease Id
+             * Format: uuid
+             */
+            lease_id: string;
+            /**
+             * My Role
+             * @enum {string}
+             */
+            my_role: "landlord" | "responsible" | "co_tenant";
+            /** Photos */
+            photos: components["schemas"]["MoveInPhoto"][];
+            /** Revision */
+            revision: number;
+            /** Sent At */
+            sent_at: string | null;
+            status: components["schemas"]["MoveInStatus"];
+        };
+        /** MoveInPhoto */
+        MoveInPhoto: {
+            /** Caption */
+            caption: string | null;
+            /** Height */
+            height: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Width */
+            width: number;
+        };
+        /**
+         * MoveInStatus
+         * @enum {string}
+         */
+        MoveInStatus: "draft" | "sent" | "confirmed";
         /** NameIn */
         NameIn: {
             /** Display Name */
@@ -4561,6 +4886,19 @@ export interface components {
             windows_view?: components["schemas"]["WindowsView"] | null;
         };
         /**
+         * PropertyIncome
+         * @description «Надходження»: лише підтверджена орендна плата, записана в Домовику (ADR 0062).
+         */
+        PropertyIncome: {
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Years */
+            years: components["schemas"]["IncomeYear"][];
+        };
+        /**
          * PropertyKind
          * @enum {string}
          */
@@ -4637,11 +4975,14 @@ export interface components {
             ends_on?: string | null;
             /** Has History */
             has_history: boolean;
+            /** Last Ended On */
+            last_ended_on?: string | null;
             /** Lease Id */
             lease_id: string | null;
             lease_status: components["schemas"]["LeaseStatus"] | null;
             life?: components["schemas"]["LifeOut"] | null;
             listing_status: components["schemas"]["ListingStatus"] | null;
+            move_in?: components["schemas"]["MoveInBrief"] | null;
             /** New Applications */
             new_applications: number;
             /** Next Showing At */
@@ -4665,6 +5006,11 @@ export interface components {
              */
             showing_proposals: number;
             stage: components["schemas"]["Stage"];
+            /**
+             * Upcoming
+             * @default []
+             */
+            upcoming: components["schemas"]["UpcomingOut"][];
         };
         /**
          * PropertyUpdate
@@ -5412,6 +5758,43 @@ export interface components {
         UnreadOut: {
             /** Unread */
             unread: number;
+        };
+        /**
+         * UpcomingKind
+         * @description Що попереду в зданої квартири («Найближче», ADR 0062).
+         * @enum {string}
+         */
+        UpcomingKind: "rent" | "deposit" | "utilities" | "meters" | "renewal" | "lease_end";
+        /**
+         * UpcomingOut
+         * @description Рядок «Найближчого» на сторінці зданої квартири (ADR 0062).
+         */
+        UpcomingOut: {
+            /** Amount */
+            amount?: string | null;
+            kind: components["schemas"]["UpcomingKind"];
+            /**
+             * Meter Kinds
+             * @default []
+             */
+            meter_kinds: components["schemas"]["MeterKind"][];
+            /**
+             * Mine
+             * @default false
+             */
+            mine: boolean;
+            /**
+             * Now
+             * @default false
+             */
+            now: boolean;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Until */
+            until?: string | null;
         };
         /** UserOut */
         UserOut: {
@@ -7589,6 +7972,39 @@ export interface operations {
             };
         };
     };
+    lease_guide_api_v1_leases__lease_id__guide_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     new_lease_invite_api_v1_leases__lease_id__invites_post: {
         parameters: {
             query?: never;
@@ -7782,6 +8198,322 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetersOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_in_api_v1_leases__lease_id__move_in_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_move_in_api_v1_leases__lease_id__move_in_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveInIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_move_in_api_v1_leases__lease_id__move_in_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_add_move_in_photo_api_v1_leases__lease_id__move_in_photos_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    caption_move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_move_in_photo_api_v1_leases__lease_id__move_in_photos__photo_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_move_in_api_v1_leases__lease_id__move_in_reopen_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_move_in_api_v1_leases__lease_id__move_in_send_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lease_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveInOut"];
                 };
             };
             /** @description Validation Error */
@@ -9835,6 +10567,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PropertyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    property_guide_api_v1_properties__property_id__guide_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_guide_api_v1_properties__property_id__guide_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    property_income_api_v1_properties__property_id__income_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyIncome"];
                 };
             };
             /** @description Validation Error */

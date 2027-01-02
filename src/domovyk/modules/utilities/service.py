@@ -37,6 +37,7 @@ from domovyk.domain.utilities import (
     current_or_next_window,
     effective_rate,
     estimate,
+    next_window,
     rate_on,
     reading_month,
     reminder_stage,
@@ -569,6 +570,10 @@ class UtilitiesService:
                 if len(items) >= self._config.history_limit:
                     break
             is_open = window is not None and window.contains(today)
+            submitted = window is not None and _submitted_in(
+                window, m, history, viewer.prop.owner_user_id
+            )
+            ahead = next_window(rule, today, submitted) if m.is_active else None
             out.append(
                 MeterOut(
                     id=m.id,
@@ -583,12 +588,10 @@ class UtilitiesService:
                     window=WindowOut(start=window.start, end=window.end, open=is_open)
                     if window
                     else None,
-                    due=bool(
-                        m.is_active
-                        and window is not None
-                        and is_open
-                        and not _submitted_in(window, m, history, viewer.prop.owner_user_id)
-                    ),
+                    upcoming=WindowOut(start=ahead.start, end=ahead.end, open=ahead.contains(today))
+                    if ahead
+                    else None,
+                    due=m.is_active and is_open and not submitted,
                     i_submit=m.submits is viewer.role,
                     last=items[0] if items else None,
                     readings=items,

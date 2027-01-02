@@ -11,7 +11,7 @@ import { useLiveData, useOnline } from "../live";
 import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
 import { chargeTitle, isFresh, markSeen, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
-import { Divider, errorText, formatDate, Screen } from "../ui";
+import { errorText, formatDate, Screen, ScreenEnd } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
 import { ContractBlock, type ContractHandle } from "./Contract";
 import {
@@ -33,6 +33,7 @@ import {
 import { canSend, leaseDraft, TermsPage, toDraft, type Draft } from "./PaperTerms";
 import { AllApplications, useActiveApplications } from "./AllApplications";
 import { LeaseContract, LeasePaper } from "./LeasePaper";
+import { MoveInPaper } from "./MoveInPaper";
 import { leaseAddress, offerToKeep, termsLines } from "./Leases";
 import { PaySheet } from "./Payments";
 import { PaymentsPaper } from "./PaymentsPaper";
@@ -45,7 +46,9 @@ const k = (key: string) => t(key as TextKey);
 
 // ------------------------------------------------------------ картка
 
-export type LeaseSection = "main" | "payments" | "contract";
+/** Розділи оренди, у яких свій екран. */
+export type LeasePart = "payments" | "contract" | "move-in";
+export type LeaseSection = "main" | LeasePart;
 
 const SIGNING = ["draft", "awaiting_tenant", "awaiting_signatures"];
 
@@ -324,8 +327,7 @@ export function LeaseBody({
       {children}
 
       {l.my_role === "landlord" && l.can_edit && (
-        <>
-          <Divider />
+        <ScreenEnd>
           <button
             className="link danger"
             disabled={busy}
@@ -336,17 +338,15 @@ export function LeaseBody({
           >
             {t("ls_cancel")}
           </button>
-        </>
+        </ScreenEnd>
       )}
       {l.my_role === "co_tenant" && beforeActive && (
-        <>
-          <Divider />
+        <ScreenEnd>
           {leave}
-        </>
+        </ScreenEnd>
       )}
       {iAmResponsible && ["awaiting_tenant", "awaiting_signatures"].includes(l.status) && (
-        <>
-          <Divider />
+        <ScreenEnd>
           <button
             className="link danger"
             disabled={busy}
@@ -354,11 +354,10 @@ export function LeaseBody({
           >
             {t("ls_decline")}
           </button>
-        </>
+        </ScreenEnd>
       )}
       {!open && (
-        <>
-          <Divider />
+        <ScreenEnd>
           <button
             className="link danger"
             disabled={busy}
@@ -372,7 +371,7 @@ export function LeaseBody({
           >
             {t("ls_delete")}
           </button>
-        </>
+        </ScreenEnd>
       )}
     </>
   );
@@ -382,6 +381,7 @@ export function LeaseBody({
       {error && <p className="error">{error}</p>}
       {section === "main" && main}
       {section === "payments" && <PaymentsPaper l={l} webApp={webApp} onMeters={onMeters} />}
+      {section === "move-in" && <MoveInPaper l={l} webApp={webApp} />}
       {section === "contract" && (
         <LeaseContract
           l={l}
@@ -406,7 +406,7 @@ export type LeaseNav = {
   onLease: (leaseId: string) => void;
   onChat: (leaseId: string) => void;
   onMeters: (leaseId: string) => void;
-  onSection: (leaseId: string, section: "payments" | "contract") => void;
+  onSection: (leaseId: string, section: LeasePart) => void;
   onEdit: (lease: Lease) => void;
   onInvite: (leaseId: string, invite: Invite) => void;
   onListing: (listingId: string) => void;
@@ -430,7 +430,7 @@ export function LeaseView({
   initial?: Lease | null;
 }) {
   const { data: l, error: failed, set: setL, reload: reloadLease } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]), initial, `lease:${id}`);
-  const { data: ov, reload: reloadOv } = useLiveData<LeaseOverview>(useCallback(() => api.leaseOverview(id), [id]), null, `lease-overview:${id}`);
+  const { data: ov, error: noOv, reload: reloadOv } = useLiveData<LeaseOverview>(useCallback(() => api.leaseOverview(id), [id]), null, `lease-overview:${id}`);
   const [paying, setPaying] = useState<Charge | null>(null);
   const [person, setPerson] = useState(false);
 
@@ -444,7 +444,8 @@ export function LeaseView({
     [setL, reloadLease, reloadOv, onCancelled],
   );
 
-  if (!l) return failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 200 }} />;
+  // Аркуш чекає огляду: інакше його рядки з'являлись би вже на очах. Не відповів — показуємо без них.
+  if (!l || (!ov && !noOv && !onPath(l))) return failed ? <p className="error">{failed}</p> : <div className="skeleton" style={{ height: 200 }} />;
 
   const who = l.my_role === "landlord" ? "landlord" : "tenant";
   const live = l.status === "active" || l.status === "ending";
@@ -465,7 +466,7 @@ export function LeaseView({
   return (
     <>
       {failed && <p className="error">{failed}</p>}
-      {!path && <LeasePaper l={l} life={life} onChat={() => nav.onChat(id)} onPay={setPaying} onSection={(section) => nav.onSection(id, section)} onMeters={() => nav.onMeters(id)} onPerson={() => setPerson(true)} />}
+      {!path && <LeasePaper l={l} life={life} moveIn={ov?.move_in} guideAt={ov?.guide_at} onChat={() => nav.onChat(id)} onPay={setPaying} onSection={(section) => nav.onSection(id, section)} onMeters={() => nav.onMeters(id)} onPerson={() => setPerson(true)} />}
       {path && charge && (
         <Strip
           title={chargeTitle(charge)}
@@ -491,6 +492,9 @@ export function LeaseView({
           <Rows>
             <SectionRow icon="wallet" label={t("pay_section")} line={paymentsLine(life, who)} {...payRow} mark={!!paid && payRow.mark} />
             <SectionRow icon="doc" label={t("ls_tab_contract")} {...opens("contract", life?.contract_signed_at ?? "1", () => nav.onSection(id, "contract"))} />
+            {ov?.move_in && (
+              <SectionRow icon="photo" label={t("mi_title")} mark={l.my_role === "responsible" && ov.move_in.status === "sent"} onClick={() => nav.onSection(id, "move-in")} />
+            )}
           </Rows>
         )}
       </LeaseBody>
@@ -538,7 +542,7 @@ export function LeaseCard({
   );
 }
 
-/** Розділ оренди окремим екраном: «Платежі» чи «Договір» — і власнику, і орендарю. */
+/** Розділ оренди окремим екраном: «Платежі», «Договір» чи «Стан при заселенні» — і власнику, і орендарю. */
 export function LeaseSectionScreen({
   id,
   section,
@@ -547,7 +551,7 @@ export function LeaseSectionScreen({
   onBack,
 }: {
   id: string;
-  section: "payments" | "contract";
+  section: LeasePart;
   webApp: WebApp;
   nav: LeaseNav;
   onBack: () => void;
