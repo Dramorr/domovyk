@@ -10,7 +10,7 @@ import { t, type TextKey } from "../i18n";
 import { useLiveData, useOnline } from "../live";
 import { recall, remember } from "../memory";
 import { confirm, type WebApp } from "../telegram";
-import { chargeTitle, isFresh, markSeen, metersLine, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
+import { chargeTitle, isFresh, markSeen, money, paymentsLine, Rows, SectionRow, StateLine, Strip } from "../sections";
 import { Divider, errorText, formatDate, Screen } from "../ui";
 import { AgreementSheet } from "./AgreementBar";
 import { ContractBlock, type ContractHandle } from "./Contract";
@@ -34,7 +34,8 @@ import { canSend, leaseDraft, TermsPage, toDraft, type Draft } from "./PaperTerm
 import { AllApplications, useActiveApplications } from "./AllApplications";
 import { LeaseContract, LeasePaper } from "./LeasePaper";
 import { leaseAddress, offerToKeep, termsLines } from "./Leases";
-import { PaymentsBlock, PaySheet } from "./Payments";
+import { PaySheet } from "./Payments";
+import { PaymentsPaper } from "./PaymentsPaper";
 import { dayOf } from "./ShowingDays";
 import { ShowingAsk, ShowingSheet } from "./Showings";
 import { leaseError } from "./TermsForm";
@@ -64,6 +65,7 @@ export function LeaseBody({
   onListing,
   onPerson,
   onApplication,
+  onMeters = () => undefined,
   children,
 }: {
   l: Lease;
@@ -81,6 +83,8 @@ export function LeaseBody({
   onPerson?: () => void;
   /** Інша заявка — з календаря оглядів. */
   onApplication: (id: string) => void;
+  /** «Лічильники» — з аркуша «Платежі». */
+  onMeters?: () => void;
   /** Рядки розділів — між кроками й небезпечною кнопкою внизу. */
   children?: ReactNode;
 }) {
@@ -113,7 +117,6 @@ export function LeaseBody({
   }
 
   const open = !["cancelled", "ended"].includes(l.status);
-  const isLive = l.status === "active" || l.status === "ending";
   const beforeActive = SIGNING.includes(l.status);
   const path = section === "main" && onPath(l);
   const iAmResponsible = l.my_role === "responsible";
@@ -374,7 +377,7 @@ export function LeaseBody({
     <>
       {error && <p className="error">{error}</p>}
       {section === "main" && main}
-      {section === "payments" && <PaymentsBlock leaseId={l.id} address={leaseAddress(l)} webApp={webApp} live={isLive} />}
+      {section === "payments" && <PaymentsPaper l={l} webApp={webApp} onMeters={onMeters} />}
       {section === "contract" && (
         <LeaseContract
           l={l}
@@ -439,9 +442,6 @@ export function LeaseView({
 
   const who = l.my_role === "landlord" ? "landlord" : "tenant";
   const live = l.status === "active" || l.status === "ending";
-  const ended = l.status === "ended";
-  // До активації розділів немає: усе — на аркушах шляху.
-  const signing = SIGNING.includes(l.status);
   const path = onPath(l);
   const life = ov?.life;
   const charge = who === "tenant" ? life?.next_charge : null;
@@ -455,12 +455,11 @@ export function LeaseView({
   });
   const paid = life?.last_payment_at ?? "";
   const payRow = opens("payments", paid, () => nav.onSection(id, "payments"));
-  const metersRow = opens("meters", "1", () => nav.onMeters(id));
 
   return (
     <>
       {failed && <p className="error">{failed}</p>}
-      {!path && <LeasePaper l={l} life={life} onChat={() => nav.onChat(id)} onPay={setPaying} onPayments={payRow.onClick} />}
+      {!path && <LeasePaper l={l} life={life} onChat={() => nav.onChat(id)} onPay={setPaying} onSection={(section) => nav.onSection(id, section)} />}
       {path && charge && (
         <Strip
           title={chargeTitle(charge)}
@@ -481,33 +480,13 @@ export function LeaseView({
         onListing={nav.onListing}
         onApplication={nav.onApplication}
       >
-        <Rows>
-            {(live || ended) && (
-              <SectionRow
-                icon="wallet"
-                label={t("pay_section")}
-                line={ended ? null : paymentsLine(life, who)}
-                {...payRow}
-                mark={!!paid && payRow.mark}
-              />
-            )}
-            {(live || ended) && (
-              <SectionRow
-                icon="meter"
-                label={t("mt_open")}
-                line={ended ? null : metersLine(life)}
-                {...metersRow}
-                mark={metersRow.mark || !!life?.meters_due}
-              />
-            )}
-            {!signing && (
-              <SectionRow
-                icon="doc"
-                label={t("ls_tab_contract")}
-                {...opens("contract", life?.contract_signed_at ?? "1", () => nav.onSection(id, "contract"))}
-              />
-            )}
-        </Rows>
+        {/* Договір підписано, заїзд попереду: розділи — рядками під шляхом. Далі вони вже на аркуші. */}
+        {path && live && (
+          <Rows>
+            <SectionRow icon="wallet" label={t("pay_section")} line={paymentsLine(life, who)} {...payRow} mark={!!paid && payRow.mark} />
+            <SectionRow icon="doc" label={t("ls_tab_contract")} {...opens("contract", life?.contract_signed_at ?? "1", () => nav.onSection(id, "contract"))} />
+          </Rows>
+        )}
       </LeaseBody>
       {paying && <PaySheet charge={paying} address={leaseAddress(l)} webApp={webApp} onClose={() => setPaying(null)} onDone={() => reload()} />}
     </>
@@ -569,8 +548,8 @@ export function LeaseSectionScreen({
   const { data: l, error, set: setL, reload: read } = useLiveData<Lease>(useCallback(() => api.lease(id), [id]), null, `lease:${id}`);
   const reload = (lease?: Lease) => (lease ? setL(lease) : void read());
   return (
-    // «Договір» — аркуш: назва й адреса вже на ньому.
-    <Screen onBack={onBack} title={section === "payments" ? t("pay_section") : undefined} subtitle={section === "payments" && l ? leaseAddress(l) : undefined}>
+    // Розділ — аркуш: назва й адреса вже на ньому.
+    <Screen onBack={onBack}>
       {error && <p className="error">{error}</p>}
       {l ? (
         <LeaseBody
@@ -584,6 +563,7 @@ export function LeaseSectionScreen({
           onChat={() => nav.onChat(id)}
           onListing={nav.onListing}
           onApplication={nav.onApplication}
+          onMeters={() => nav.onMeters(id)}
         />
       ) : (
         !error && <div className="skeleton" style={{ height: 200 }} />

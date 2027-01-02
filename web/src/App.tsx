@@ -85,7 +85,7 @@ function routeFromStart(param: string | null, isStaff: boolean): Route[] {
   if (UUID_RE.test(listing)) return [{ name: "search" }, { name: "listing-view", id: listing }];
   const meters = param.startsWith("meters_") ? param.slice(7) : "";
   if (UUID_RE.test(meters)) {
-    return [{ name: "home" }, { name: "lease", id: meters }, { name: "meters", leaseId: meters }];
+    return [{ name: "home" }, { name: "lease", id: meters }, { name: "lease-section", id: meters, section: "payments" }];
   }
   const propMeters = param.startsWith("pmeters_") ? param.slice(8) : "";
   if (UUID_RE.test(propMeters)) {
@@ -485,7 +485,6 @@ export function App() {
             onProfile: () => push({ name: "profile-form", id: route.id }),
             onTerms: () => push({ name: "rent-offer", id: route.id }),
             onApplications: () => push({ name: "property-section", id: route.id, section: "applications" }),
-            onMeters: () => push({ name: "meters", propertyId: route.id }),
             onHistory: () => push({ name: "property-section", id: route.id, section: "history" }),
           }}
           leaseNav={leaseNav}

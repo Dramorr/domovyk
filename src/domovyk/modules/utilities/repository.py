@@ -9,11 +9,18 @@ from decimal import Decimal
 from typing import Any, Protocol
 
 from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert
 
 from domovyk.core.tx import Tx, session_of
 from domovyk.domain.contracts import PartyRole
-from domovyk.domain.utilities import MeterKind
-from domovyk.modules.utilities.models import MeterRow, ProviderRow, ReadingRow
+from domovyk.domain.utilities import MeterKind, Rate
+from domovyk.modules.utilities.models import (
+    MeterRow,
+    MeterTariffRow,
+    ProviderRow,
+    ReadingRow,
+    TariffRow,
+)
 
 
 @dataclass(frozen=True)
@@ -38,7 +45,6 @@ class MeterRecord:
     label: str | None
     submits: PartyRole
     pays: PartyRole
-    tariff: Decimal | None
     is_active: bool
     created_at: datetime
     serial_number: str | None = None
@@ -53,7 +59,6 @@ class NewMeter:
     label: str | None
     submits: PartyRole
     pays: PartyRole
-    tariff: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -83,6 +88,12 @@ class NewReading:
 class UtilitiesRepository(Protocol):
     async def providers(self, city_code: str) -> list[ProviderRecord]: ...
     async def provider(self, provider_id: int) -> ProviderRecord | None: ...
+    async def tariffs(self, city_code: str) -> dict[tuple[int, MeterKind], list[Rate]]:
+        """Довідник міста: тарифи за постачальником і типом лічильника."""
+        ...
+
+    async def own_tariffs(self, meter_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[Rate]]: ...
+    async def set_own_tariff(self, meter_id: uuid.UUID, rate: Rate) -> None: ...
     async def meters(self, property_id: uuid.UUID) -> list[MeterRecord]: ...
     async def meter(self, meter_id: uuid.UUID) -> MeterRecord | None: ...
     async def active_meter_property_ids(self) -> list[uuid.UUID]: ...
@@ -122,7 +133,6 @@ def _meter(r: MeterRow) -> MeterRecord:
         label=r.label,
         submits=r.submits,
         pays=r.pays,
-        tariff=r.tariff,
         is_active=r.is_active,
         created_at=r.created_at,
         serial_number=r.serial_number,
@@ -157,6 +167,38 @@ class SqlUtilitiesRepository:
         row = await self._s.get(ProviderRow, provider_id)
         return _provider(row) if row else None
 
+    async def tariffs(self, city_code: str) -> dict[tuple[int, MeterKind], list[Rate]]:
+        rows = await self._s.scalars(
+            select(TariffRow)
+            .join(ProviderRow, ProviderRow.id == TariffRow.provider_id)
+            .where(ProviderRow.city_code == city_code)
+        )
+        out: dict[tuple[int, MeterKind], list[Rate]] = {}
+        for r in rows:
+            out.setdefault((r.provider_id, r.kind), []).append(Rate(r.valid_from, r.rate))
+        return out
+
+    async def own_tariffs(self, meter_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[Rate]]:
+        if not meter_ids:
+            return {}
+        rows = await self._s.scalars(
+            select(MeterTariffRow).where(MeterTariffRow.meter_id.in_(meter_ids))
+        )
+        out: dict[uuid.UUID, list[Rate]] = {}
+        for r in rows:
+            out.setdefault(r.meter_id, []).append(Rate(r.valid_from, r.rate))
+        return out
+
+    async def set_own_tariff(self, meter_id: uuid.UUID, rate: Rate) -> None:
+        row = insert(MeterTariffRow).values(
+            meter_id=meter_id, valid_from=rate.valid_from, rate=rate.rate
+        )
+        await self._s.execute(
+            row.on_conflict_do_update(
+                index_elements=["meter_id", "valid_from"], set_={"rate": rate.rate}
+            )
+        )
+
     async def meters(self, property_id: uuid.UUID) -> list[MeterRecord]:
         rows = await self._s.scalars(
             select(MeterRow)
@@ -184,7 +226,6 @@ class SqlUtilitiesRepository:
             label=data.label,
             submits=data.submits,
             pays=data.pays,
-            tariff=data.tariff,
         )
         self._s.add(row)
         await self._s.flush()

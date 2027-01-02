@@ -27,13 +27,18 @@ from domovyk.domain.utilities import (
     ACCOUNT_MAX,
     LABEL_MAX,
     PHOTO_MAX_BYTES,
+    MeterKind,
+    Rate,
     Window,
     check_not_less,
     clean_reading,
     clean_tariff,
     clean_text,
     current_or_next_window,
+    effective_rate,
     estimate,
+    rate_on,
+    reading_month,
     reminder_stage,
 )
 from domovyk.modules.leases.service import LeasesService
@@ -197,9 +202,9 @@ class UtilitiesService:
                     label=clean_text(data.label, "label", LABEL_MAX),
                     submits=data.submits,
                     pays=data.pays,
-                    tariff=clean_tariff(data.tariff),
                 )
             )
+            await self._set_tariff(repo, meter_id, clean_tariff(data.tariff))
             if initial is not None:
                 await repo.add_reading(self._new_reading(meter_id, viewer, initial, None))
         return await self._overview(viewer)
@@ -222,9 +227,9 @@ class UtilitiesService:
                 label=clean_text(data.label, "label", LABEL_MAX),
                 submits=data.submits,
                 pays=data.pays,
-                tariff=clean_tariff(data.tariff),
                 is_active=True,
             )
+            await self._set_tariff(repo, meter_id, clean_tariff(data.tariff))
         return await self._overview(viewer)
 
     async def remove_meter(self, telegram_uid: int, meter_id: uuid.UUID) -> MetersOverview:
@@ -445,6 +450,15 @@ class UtilitiesService:
             raise NotFound("Лічильник не знайдено")
         return meter
 
+    async def _set_tariff(
+        self, repo: UtilitiesRepository, meter_id: uuid.UUID, rate: Decimal | None
+    ) -> None:
+        """Новий власний тариф діє з цього місяця: минулі лишаються, як були."""
+        month = to_kyiv(self._clock.now()).date().replace(day=1)
+        now = rate_on((await repo.own_tariffs([meter_id])).get(meter_id, []), month)
+        if (now.rate if now else None) != rate:
+            await repo.set_own_tariff(meter_id, Rate(month, rate))
+
     @staticmethod
     async def _check_provider(repo: UtilitiesRepository, prop: PropertyOut, data: MeterIn) -> None:
         if data.provider_id is None:
@@ -513,6 +527,8 @@ class UtilitiesService:
             providers = await repo.providers(viewer.prop.city_code)
             meters = [m for m in await repo.meters(viewer.prop.id) if manage or m.is_active]
             readings = await repo.readings([m.id for m in meters])
+            tariffs = await repo.tariffs(viewer.prop.city_code)
+            own_tariffs = await repo.own_tariffs([m.id for m in meters])
         by_id = {p.id: p for p in providers}
         names: dict[uuid.UUID, str] = {}
         for r in readings:
@@ -523,20 +539,26 @@ class UtilitiesService:
         for m in meters:
             history = [r for r in readings if r.meter_id == m.id]
             provider = by_id.get(m.provider_id) if m.provider_id is not None else None
-            window = current_or_next_window(provider.window_rule, today) if provider else None
+            rule = provider.window_rule if provider else {}
+            window = current_or_next_window(rule, today)
+            own = own_tariffs.get(m.id, [])
+            common = tariffs.get((provider.id, m.kind), []) if provider else []
+            tariff = rate_on(own, today)
             items: list[ReadingOut] = []
             for i, r in enumerate(history):
                 if not _visible(r, viewer):
                     continue
                 prev = history[i + 1] if i + 1 < len(history) else None
                 consumed = r.value - prev.value if prev is not None else None
+                month, rate_day = reading_month(rule, r.reading_date)
                 items.append(
                     ReadingOut(
                         id=r.id,
                         value=r.value,
                         consumed=consumed,
-                        estimate=estimate(consumed, m.tariff),
+                        estimate=estimate(consumed, effective_rate(own, common, month, rate_day)),
                         reading_date=r.reading_date,
+                        month=month,
                         submitted_by_name=names.get(r.submitted_by, ""),
                         mine=r.submitted_by == viewer.user_id,
                         has_photo=r.photo_key is not None,
@@ -552,11 +574,11 @@ class UtilitiesService:
                     id=m.id,
                     kind=m.kind,
                     label=m.label,
-                    provider=_provider_out(provider) if provider else None,
+                    provider=_provider_out(provider, tariffs, today) if provider else None,
                     account_number=m.account_number,
                     submits=m.submits,
                     pays=m.pays,
-                    tariff=m.tariff,
+                    tariff=tariff.rate if tariff else None,
                     is_active=m.is_active,
                     window=WindowOut(start=window.start, end=window.end, open=is_open)
                     if window
@@ -579,7 +601,7 @@ class UtilitiesService:
             can_manage=manage,
             can_submit=viewer.can_submit,
             meters=out,
-            providers=[_provider_out(p) for p in providers] if manage else [],
+            providers=[_provider_out(p, tariffs, today) for p in providers] if manage else [],
         )
 
 
@@ -600,11 +622,15 @@ def _visible(reading: ReadingRecord, viewer: _Viewer) -> bool:
     return viewer.until is None or reading.reading_date <= viewer.until
 
 
-def _provider_out(p: ProviderRecord) -> ProviderOut:
+def _provider_out(
+    p: ProviderRecord, tariffs: dict[tuple[int, MeterKind], list[Rate]], today: date
+) -> ProviderOut:
+    now = {kind: rate_on(tariffs.get((p.id, kind), []), today) for kind in p.meter_kinds}
     return ProviderOut(
         id=p.id,
         name=p.name,
         meter_kinds=p.meter_kinds,
         cabinet_url=p.cabinet_url,
         payment_url=p.payment_url,
+        rates={kind: r.rate for kind, r in now.items() if r is not None and r.rate is not None},
     )

@@ -3031,7 +3031,7 @@
         "type": "object"
       },
       "LifeOut": {
-        "description": "Жива оренда одним поглядом: підписи в рядках «Платежі», «Комунальні платежі» (ADR 0036).",
+        "description": "Жива оренда одним поглядом: підписи в рядках «Платежі», «Договір» (ADR 0036).",
         "properties": {
           "contract_signed_at": {
             "anyOf": [
@@ -6855,6 +6855,17 @@
               }
             ],
             "title": "Payment Url"
+          },
+          "rates": {
+            "additionalProperties": {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/MeterKind"
+            },
+            "title": "Rates",
+            "type": "object"
           }
         },
         "required": [
@@ -6862,7 +6873,8 @@
           "name",
           "meter_kinds",
           "cabinet_url",
-          "payment_url"
+          "payment_url",
+          "rates"
         ],
         "title": "ProviderOut",
         "type": "object"
@@ -7013,6 +7025,11 @@
             "title": "Mine",
             "type": "boolean"
           },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
           "reading_date": {
             "format": "date",
             "title": "Reading Date",
@@ -7046,6 +7063,7 @@
           "consumed",
           "estimate",
           "reading_date",
+          "month",
           "submitted_by_name",
           "mine",
           "has_photo",

@@ -5,10 +5,11 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
-from domovyk.domain.utilities import MeterKind
+from domovyk.domain.utilities import MeterKind, Rate
 from domovyk.modules.utilities.repository import (
     MeterRecord,
     NewMeter,
@@ -55,9 +56,25 @@ def _providers() -> dict[int, ProviderRecord]:
     return {p.id: p for p in items}
 
 
+def _tariffs() -> dict[tuple[int, MeterKind], list[Rate]]:
+    """Вигадані ціни; у води з 1 січня 2027 — нова."""
+    return {
+        (1, MeterKind.WATER_COLD): [
+            Rate(date(2026, 8, 1), Decimal(50)),
+            Rate(date(2027, 1, 1), Decimal(70)),
+        ],
+        (2, MeterKind.ELECTRICITY): [
+            Rate(date(2026, 1, 1), Decimal(4)),
+            Rate(date(2027, 1, 1), Decimal(5)),
+        ],
+    }
+
+
 @dataclass
 class UtilityDb:
     providers: dict[int, ProviderRecord] = field(default_factory=_providers)
+    tariffs: dict[tuple[int, MeterKind], list[Rate]] = field(default_factory=_tariffs)
+    own_tariffs: dict[uuid.UUID, dict[date, Rate]] = field(default_factory=dict)
     meters: dict[uuid.UUID, MeterRecord] = field(default_factory=dict)
     readings: dict[uuid.UUID, ReadingRecord] = field(default_factory=dict)
 
@@ -71,6 +88,19 @@ class FakeUtilitiesRepository:
 
     async def provider(self, provider_id: int) -> ProviderRecord | None:
         return self.db.providers.get(provider_id)
+
+    async def tariffs(self, city_code: str) -> dict[tuple[int, MeterKind], list[Rate]]:
+        return {
+            key: rates
+            for key, rates in self.db.tariffs.items()
+            if self.db.providers[key[0]].city_code == city_code
+        }
+
+    async def own_tariffs(self, meter_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[Rate]]:
+        return {m: list(self.db.own_tariffs.get(m, {}).values()) for m in meter_ids}
+
+    async def set_own_tariff(self, meter_id: uuid.UUID, rate: Rate) -> None:
+        self.db.own_tariffs.setdefault(meter_id, {})[rate.valid_from] = rate
 
     async def meters(self, property_id: uuid.UUID) -> list[MeterRecord]:
         items = [m for m in self.db.meters.values() if m.property_id == property_id]

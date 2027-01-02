@@ -22,10 +22,13 @@ from domovyk.domain.leases import PayMethod
 from domovyk.domain.properties import OwnershipStatus, PropertyKind
 from domovyk.domain.utilities import (
     MeterKind,
+    Rate,
     Window,
     clean_reading,
     current_or_next_window,
+    effective_rate,
     estimate,
+    reading_month,
     reminder_stage,
     window_in_month,
 )
@@ -86,6 +89,37 @@ def test_clean_reading_and_estimate() -> None:
             clean_reading(bad)
     assert estimate(Decimal("12.5"), Decimal("4.3200")) == Decimal("54.00")
     assert estimate(None, Decimal(1)) is None and estimate(Decimal(1), None) is None
+
+
+def test_reading_month() -> None:
+    # Вікно світла через Новий рік: рахунок січневий, спожите — грудневе.
+    for day in (date(2026, 12, 30), date(2027, 1, 2)):
+        assert reading_month(AROUND_MONTH_END, day) == (date(2027, 1, 1), date(2026, 12, 28))
+    assert reading_month(FIRST_TO_FIFTH, date(2027, 1, 3)) == (date(2027, 1, 1), date(2026, 12, 31))
+    assert reading_month(TENTH_TO_LAST_WORKING, date(2027, 1, 20)) == (
+        date(2027, 1, 1),
+        date(2027, 1, 9),
+    )
+    # Поза вікном і без правила — сам день.
+    assert reading_month(FIRST_TO_FIFTH, date(2027, 1, 9)) == (date(2027, 1, 1), date(2027, 1, 9))
+    assert reading_month({}, date(2027, 1, 9)) == (date(2027, 1, 1), date(2027, 1, 9))
+
+
+def test_effective_rate() -> None:
+    dec, jan, feb = date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
+    listed = [Rate(date(2026, 8, 1), Decimal(50)), Rate(jan, Decimal(70))]
+    assert effective_rate([], listed, dec, date(2026, 12, 9)) == 50
+    assert effective_rate([], listed, jan, date(2027, 1, 9)) == 70
+    assert effective_rate([], listed, jan, date(2026, 12, 31)) == 50
+    # Свій тариф — з місяця, коли вписали; прибрали — знову довідник.
+    own = [Rate(jan, Decimal(30)), Rate(feb, None)]
+    assert effective_rate(own, listed, dec, date(2026, 12, 9)) == 50
+    assert effective_rate(own, listed, jan, date(2026, 12, 31)) == 30
+    assert effective_rate(own, listed, feb, date(2027, 2, 9)) == 70
+    # Без довідника свій тариф рахує й попередні місяці, але прибраний не повертається.
+    assert effective_rate(own, [], dec, date(2026, 12, 9)) == 30
+    assert effective_rate(own, [], feb, date(2027, 2, 9)) is None
+    assert effective_rate([], [], dec, date(2026, 12, 9)) is None
 
 
 # --------------------------------------------------------------- оточення
@@ -235,6 +269,44 @@ async def test_tenant_submits_reading(env: tuple[Services, FakeDb], clock: Fixed
     view = await s.utilities.delete_reading(OWNER, result.reading.id)
     assert view.meters[0].last is not None and view.meters[0].last.value == Decimal("100.000")
     assert not db.storage.files or all(not k.startswith("meters/") for k in db.storage.files)
+
+
+async def test_tariff_comes_from_directory(env: tuple[Services, FakeDb], clock: FixedClock) -> None:
+    s, db = env
+    prop_id, lease_id = await _active(s, db)
+
+    def water(tariff: Decimal | None, initial: Decimal | None = None) -> MeterIn:
+        return MeterIn(
+            kind=MeterKind.WATER_COLD, provider_id=WATER, tariff=tariff, initial_value=initial
+        )
+
+    view = await s.utilities.add_meter(OWNER, prop_id, water(None, Decimal(100)))
+    meter_id = view.meters[0].id
+    assert view.meters[0].tariff is None
+    assert view.providers[0].rates == {MeterKind.WATER_COLD: Decimal(50)}
+    assert view.providers[2].rates == {}  # у довіднику ціни газу немає
+
+    clock.advance(timedelta(days=40))  # 16.12
+    first = (await s.utilities.submit_reading(TENANT, meter_id, "102")).reading
+    assert (first.estimate, first.month) == (Decimal("100.00"), date(2026, 12, 1))
+    clock.advance(timedelta(days=30))  # 15.01 — вода подорожчала
+    second = (await s.utilities.submit_reading(TENANT, meter_id, "104")).reading
+    assert (second.estimate, second.month) == (Decimal("140.00"), date(2027, 1, 1))
+
+    async def estimates() -> list[Decimal | None]:
+        meter = (await s.utilities.for_lease(TENANT, lease_id)).meters[0]
+        return [r.estimate for r in meter.readings if r.consumed is not None]
+
+    # Власник вписав свій тариф: січень перерахувався, грудень — ні.
+    view = await s.utilities.update_meter(OWNER, meter_id, water(Decimal(30)))
+    assert view.meters[0].tariff == Decimal(30)
+    assert await estimates() == [Decimal("60.00"), Decimal("100.00")]
+    # Виправив того ж місяця — діє виправлене; прибрав — знову довідник.
+    await s.utilities.update_meter(OWNER, meter_id, water(Decimal(35)))
+    assert await estimates() == [Decimal("70.00"), Decimal("100.00")]
+    view = await s.utilities.update_meter(OWNER, meter_id, water(None))
+    assert view.meters[0].tariff is None
+    assert await estimates() == [Decimal("140.00"), Decimal("100.00")]
 
 
 async def test_reminders_go_to_submitter_once(

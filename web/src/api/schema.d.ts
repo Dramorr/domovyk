@@ -3557,7 +3557,7 @@ export interface components {
         };
         /**
          * LifeOut
-         * @description Жива оренда одним поглядом: підписи в рядках «Платежі», «Комунальні платежі» (ADR 0036).
+         * @description Жива оренда одним поглядом: підписи в рядках «Платежі», «Договір» (ADR 0036).
          */
         LifeOut: {
             /** Contract Signed At */
@@ -4723,6 +4723,10 @@ export interface components {
             name: string;
             /** Payment Url */
             payment_url: string | null;
+            /** Rates */
+            rates: {
+                [key: string]: string;
+            };
         };
         /**
          * PulseOut
@@ -4785,6 +4789,11 @@ export interface components {
             id: string;
             /** Mine */
             mine: boolean;
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
             /**
              * Reading Date
              * Format: date

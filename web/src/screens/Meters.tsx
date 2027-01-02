@@ -34,7 +34,7 @@ const ICON: Record<MeterKind, IconName> = {
   heat: "thermo",
 };
 
-function num(v: string | number): string {
+export function num(v: string | number): string {
   return Number(v).toLocaleString("uk-UA", { maximumFractionDigits: 3 });
 }
 
@@ -46,7 +46,7 @@ function dayMonth(iso: string): string {
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
 }
 
-function meterName(m: Pick<Meter, "kind" | "label">): string {
+export function meterName(m: Pick<Meter, "kind" | "label">): string {
   const kind = k(`mt_kind_${m.kind}`);
   return m.label ? `${kind} · ${m.label}` : kind;
 }
@@ -64,7 +64,7 @@ async function readImage(file: File): Promise<Blob> {
 
 // ---------------------------------------------------------------- подача показника
 
-function ReadingSheet({
+export function ReadingSheet({
   meter,
   webApp,
   onClose,
@@ -190,6 +190,7 @@ function ReadingSheet({
                   onChange={(e) => setValue(e.target.value)}
                 />
               </Field>
+              {meter.account_number && <p className="hint small">{t("mt_account", { n: meter.account_number })}</p>}
               {previous !== undefined && !error && (
                 <p className="hint small">{t("mt_value_hint", { value: num(previous) })}</p>
               )}
@@ -236,6 +237,7 @@ function MeterSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const listed = providers.find((p) => p.id === providerId)?.rates[kind];
   const forKind = providers.filter((p) => p.meter_kinds.includes(kind));
   // Змінили тип — підставляємо єдиного постачальника міста для нього.
   useEffect(() => {
@@ -330,8 +332,8 @@ function MeterSheet({
                 onPick={setPays}
               />
             </div>
-            <Field label={t("mt_form_tariff")} hint={t("mt_form_tariff_hint")}>
-              <input className="input" inputMode="decimal" value={tariff} onChange={(e) => setTariff(e.target.value)} />
+            <Field label={t("mt_form_tariff")} hint={listed ? t("mt_form_tariff_listed", { rate: num(listed) }) : t("mt_form_tariff_hint")}>
+              <input className="input" inputMode="decimal" placeholder={listed ? num(listed) : undefined} value={tariff} onChange={(e) => setTariff(e.target.value)} />
             </Field>
             {!meter && (
               <Field label={`${t("mt_form_initial")}, ${k(`mt_unit_${kind}`)}`} hint={t("mt_form_initial_hint")}>

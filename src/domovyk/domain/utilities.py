@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import calendar
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -105,6 +106,48 @@ def current_or_next_window(rule: dict[str, Any], today: date) -> Window | None:
     return min(candidates, key=lambda w: w.start) if candidates else None
 
 
+def reading_month(rule: dict[str, Any], day: date) -> tuple[date, date]:
+    """До якого місяця належить показник і за яким днем брати тариф (ADR 0060).
+
+    Вікно може перетинати межу місяців: показник за 30 грудня — 3 січня йде в січневий рахунок,
+    але спожите — ще грудневе. Тому місяць — той, де вікно закривається, а тариф — той, що діяв
+    напередодні вікна. Поза вікном — просто день показника.
+    """
+    for delta in (-1, 0):
+        w = window_in_month(rule, *_shift_month(day.year, day.month, delta))
+        if w is not None and w.contains(day):
+            return w.end.replace(day=1), w.start - timedelta(days=1)
+    return day.replace(day=1), day
+
+
+@dataclass(frozen=True)
+class Rate:
+    """Тариф, що діє з цього дня; None — власний тариф прибрали."""
+
+    valid_from: date
+    rate: Decimal | None
+
+
+def rate_on(rates: Sequence[Rate], day: date) -> Rate | None:
+    known = [r for r in rates if r.valid_from <= day]
+    return max(known, key=lambda r: r.valid_from) if known else None
+
+
+def effective_rate(
+    own: Sequence[Rate], common: Sequence[Rate], month: date, day: date
+) -> Decimal | None:
+    """Власний тариф (з місяця, коли його вписали), інакше — з довідника на цей день."""
+    mine = rate_on(own, month)
+    if mine is not None and mine.rate is not None:
+        return mine.rate
+    listed = rate_on(common, day)
+    if listed is not None:
+        return listed.rate
+    # У довіднику тарифу немає — місяці до першого власного рахуємо за ним.
+    given = [r for r in own if r.rate is not None] if mine is None else []
+    return min(given, key=lambda r: r.valid_from).rate if given else None
+
+
 def reminder_stage(window: Window | None, today: date) -> Literal["open", "last"] | None:
     """Коли нагадувати тому, хто подає: протягом вікна (раз) і ще раз в останні два дні."""
     if window is None or not window.contains(today):
@@ -150,7 +193,7 @@ def clean_text(raw: str | None, field: str, limit: int) -> str | None:
 
 
 def estimate(consumed: Decimal | None, tariff: Decimal | None) -> Decimal | None:
-    """FR-UTL-4: орієнтовна сума за спожите (лише якщо власник задав тариф)."""
+    """FR-UTL-4: орієнтовна сума за спожите (якщо тариф відомий)."""
     if consumed is None or tariff is None:
         return None
     return (consumed * tariff).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

@@ -19,6 +19,7 @@ class ProviderOut(BaseModel):
     meter_kinds: list[MeterKind]
     cabinet_url: str | None
     payment_url: str | None
+    rates: dict[MeterKind, Decimal]  # чинні тарифи з довідника (ADR 0060)
 
 
 class WindowOut(BaseModel):
@@ -33,8 +34,9 @@ class ReadingOut(BaseModel):
     id: uuid.UUID
     value: Decimal
     consumed: Decimal | None  # різниця з попереднім показником
-    estimate: Decimal | None  # орієнтовна сума за тарифом власника (FR-UTL-4)
+    estimate: Decimal | None  # орієнтовна сума за тарифом того місяця (FR-UTL-4)
     reading_date: date
+    month: date  # у рахунок якого місяця йде показник (перше число)
     submitted_by_name: str
     mine: bool
     has_photo: bool
@@ -50,7 +52,7 @@ class MeterOut(BaseModel):
     account_number: str | None
     submits: PartyRole
     pays: PartyRole
-    tariff: Decimal | None
+    tariff: Decimal | None  # власний тариф; None — за довідником
     is_active: bool
     window: WindowOut | None
     due: bool  # вікно відкрите, а показника в ньому ще немає
